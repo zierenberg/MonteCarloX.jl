@@ -35,7 +35,7 @@ nothing #hide
 
 L    = 32
 seed = 42
-Ts   = collect(2.0:0.5:10.0)
+Ts   = collect(2.0:0.25:4.0)
 κs   = (0.0, 0.5, 1.0)
 nothing # hide
 
@@ -48,7 +48,7 @@ sweep!(sys, alg, n_sweeps) =
     (for _ in 1:n_sweeps, _ in 1:length(sys.spins); spin_flip!(sys, alg); end)
 
 function mean_abs_m(κ, T; L=L, warmup=100_000, samples=100_000, seed=seed)
-    sys = VisionConeIsingSystem([L, L]; κ=κ*T)
+    sys = VisionConeIsingSystem([L, L]; κ=κ)
     init!(sys, :up)
     alg = GlauberAlgorithm(Xoshiro(seed); β=1/T)
     sweep!(sys, alg, warmup)
