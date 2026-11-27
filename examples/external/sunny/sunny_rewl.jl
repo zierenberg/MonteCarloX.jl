@@ -84,7 +84,7 @@ end
 function window_ensemble(win)
     lo = round(Int, win[1] * L^2 / 4) * 4        # snap window bounds to the integer energy spectrum
     hi = round(Int, win[2] * L^2 / 4) * 4
-    WangLandauEnsemble(BinnedObject(lo:4:hi, 0.0; boundary=NegInfBoundary()))  # discrete integer energies
+    WangLandauEnsemble(lo:4:hi; boundary=NegInfBoundary())  # discrete integer energies
 end
 
 # Metropolis quench/heat a system into [E_min, E_max] before Wang-Landau starts sampling it.

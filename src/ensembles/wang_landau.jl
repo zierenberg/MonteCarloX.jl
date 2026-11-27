@@ -14,8 +14,9 @@ WangLandauEnsemble(logweight::BO, histogram::BO, logf::Real) where {BO<:BinnedOb
 WangLandauEnsemble(logweight::BO; logf::Real=1.0) where {BO<:BinnedObject} =
     WangLandauEnsemble(logweight, zero(logweight), Float64(logf))
 
-function WangLandauEnsemble(bins; init::Real=0.0, logf::Real=1.0)
-    logweight = bins isa BinnedObject ? bins : BinnedObject(bins, float(init))
+function WangLandauEnsemble(bins; init::Real=0.0, logf::Real=1.0,
+        boundary::AbstractBoundary=ErrorBoundary())
+    logweight = bins isa BinnedObject ? bins : BinnedObject(bins, float(init); boundary=boundary)
     return WangLandauEnsemble(logweight; logf=logf)
 end
 

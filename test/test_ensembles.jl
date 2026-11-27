@@ -111,6 +111,10 @@ function test_wang_landau_ensemble_constructor()
     ens4 = WangLandauEnsemble(bins; init=-1.0)
     pass &= check(all(w -> isapprox(w, -1.0), ens4.logweight.values), "from bins with init\n")
 
+    ens5 = WangLandauEnsemble(bins; boundary=NegInfBoundary())
+    pass &= check(isinf(ens5.logweight(10.0)) && ens5.logweight(10.0) < 0,
+                  "from bins with boundary\n")
+
     # logweight methods
     ens = WangLandauEnsemble(bins, init=-2.0)
     pass &= check(logweight(ens)(2.0) === logweight(ens, 2.0), "logweight(ens, x) consistent\n")
