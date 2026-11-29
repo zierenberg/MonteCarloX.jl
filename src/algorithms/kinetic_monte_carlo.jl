@@ -1,10 +1,3 @@
-# ── Kinetic Monte Carlo ───────────────────────────────────────────────────────
-#
-# Continuous-time event-driven sampling: draw a Poissonian waiting time from the total rate,
-# draw an event proportional to its rate, apply it. The event source is anything that answers
-# `total_rate` and `next_event` — a plain rate vector, one of the event handlers
-# (src/event_handler/), or a time-dependent function.
-
 """
     reset!(alg::AbstractKineticMonteCarlo)
 

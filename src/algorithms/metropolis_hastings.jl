@@ -1,8 +1,3 @@
-# The MetropolisHastingsAlgorithm engine — the accept/reject core shared by every algorithm built from
-# propose + balance-accept (Metropolis, Glauber, Metropolis-Hastings, Multicanonical, Wang-Landau,
-# …). The three orthogonal slots are the ensemble (what target), the balance function (which
-# dynamics), and — supplied by the caller — the proposal (which move). The friendly named
-# constructors live in metropolis.jl / glauber.jl / multicanonical.jl / wang_landau.jl.
 """
     MetropolisHastingsAlgorithm{E,B,RNG} <: AbstractMarkovChainMonteCarlo
 
@@ -147,6 +142,7 @@ separate type — an asymmetric proposal folds into the `correction` keyword of 
 """
 MetropolisAlgorithm(rng::AbstractRNG, ensemble) =
     MetropolisHastingsAlgorithm(rng, ensemble, MetropolisBalance())
+#@REVIEW: should we even allow this? JZ votes for no, because not explicit. ParallelTempering it would be different due to naming. And even there, it is maybe better to adhere to the readability and clear API than to some unclear helper
 MetropolisAlgorithm(rng::AbstractRNG; β::Real) =
     MetropolisHastingsAlgorithm(rng, BoltzmannEnsemble(β=β), MetropolisBalance())
 
