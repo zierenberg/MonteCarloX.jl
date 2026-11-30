@@ -18,7 +18,11 @@
 using Random, StatsBase, Plots, DelimitedFiles
 using MonteCarloX, MCXSpins
 
-outdir = isempty(ARGS) ? nothing : ARGS[1]
+# Positional argument only: skip flags such as --rerun, which runners pass to every
+# example and which would otherwise be taken for an output directory and created.
+outdir = let pos = filter(a -> !startswith(a, "-"), ARGS)
+    isempty(pos) ? nothing : pos[1]
+end
 outdir === nothing || mkpath(outdir)
 
 function writetsv(name, header, data)

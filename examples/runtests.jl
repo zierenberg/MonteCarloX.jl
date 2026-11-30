@@ -45,6 +45,7 @@ function discover_scripts(root::String)
         for f in files
             endswith(f, ".jl")             || continue
             f == "runtests.jl"             && continue
+            f == "benchtimes.jl"           && continue   # a runner, not an example
             f == "defaults.jl"             && continue
             occursin("_mpi", lowercase(f)) && continue
             occursin("_threads", lowercase(f)) && continue
@@ -87,4 +88,9 @@ function main()
     n_fail > 0 && exit(1)
 end
 
-main()
+# Only run the suite when invoked as a script: `benchtimes.jl` includes this file to reuse
+# `discover_scripts` and its skip rules, so the two runners can never disagree about which
+# examples exist.
+if abspath(PROGRAM_FILE) == @__FILE__
+    main()
+end
