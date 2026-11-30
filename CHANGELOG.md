@@ -5,6 +5,35 @@ All notable changes to MonteCarloX.jl will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## ongoing
+
+### Planned — API redesign (design settled in `brainstorm.md`, nothing implemented yet)
+- Ensembles composed from terms: `Linear`, `Binned`, `Window`, `LogFactorial`, `Func`,
+  each naming the observable it acts on (`ln w = Σ f_k(O_k)`).
+- Standard ensembles as named sums of terms: `Boltzmann(β)`, `GrandCanonical(; β, μ, V)`,
+  microcanonical.
+- Linearity becomes structural instead of a hand-set `linear=true` flag.
+- Flat-histogram weights split from their learning: a `Binned` term plus a
+  `Multicanonical` / `WangLandau` adaptation scheme.
+- One `accept!` payload — a `Real` delta or an `old => new` pair per observable — replacing
+  the separate `accept!(alg, ΔE)` and `accept!(alg, new, old)` shapes.
+- Convenience constructors that *build* an ensemble are removed
+  (`MetropolisAlgorithm(rng; β=…)`): the target is always explicit at the call site.
+- `ParallelChains` → `Population`; the `Base.merge!` extension replaced by
+  direction-named collectives.
+- Parked: `@ensemble ens(E, N) = -β*E + Binned(N, w)` formula syntax.
+
+### Added
+- `examples/benchtimes.jl`: per-machine wall-clock timing of every example, recorded under
+  `benchmarks/timings/` as a reference across API changes.
+
+### TODO
+- n-fold kMC convention
+- convention clean up (naming)
+- comments clean up
+- docstring clean up
+- documentation clean up
+
 ## [0.3.0] - 2026-08-25
 
 ### Added
