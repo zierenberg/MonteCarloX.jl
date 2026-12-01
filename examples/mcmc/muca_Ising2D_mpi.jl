@@ -30,7 +30,7 @@ exact_logdos.values .-= exact_logdos[0]
 mask                  = .!isnan.(exact_logdos.values)
 
 function rmse_exact(lw)
-    est = -deepcopy(lw.values) .+ lw[0]
+    est = -deepcopy(get_values(lw)) .+ lw[0]
     return sqrt(mean((est[mask] .- exact_logdos.values[mask]).^2))
 end
 nothing #hide

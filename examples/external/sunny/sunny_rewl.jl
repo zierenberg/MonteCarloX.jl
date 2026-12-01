@@ -181,7 +181,7 @@ function run_rewl_mcx()
             flat = fill(false, n)
             Threads.@threads for r in 1:n
                 h = MonteCarloX.histogram(ensemble(algs[r]))
-                flat[r] = maximum(h.values) > 0 &&
+                flat[r] = maximum(get_values(h)) > 0 &&
                           flatness(h, extrema(get_centers(h))...; criterion=:mean_over_min) <= 1/flatness_p
             end
             all(flat) && break

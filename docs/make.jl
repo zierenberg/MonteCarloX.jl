@@ -106,6 +106,7 @@ makedocs(;
                 "Glauber (nonreciprocal Ising 2D)"    => "generated/glauber_nonreciprocal_Ising2D.md",
                 "Parallel Tempering (Ising 2D)"       => "generated/pt_Ising2D.md",
                 "Multicanonical (Ising 2D)"           => "generated/muca_Ising2D.md",
+                "Wang-Landau (Ising 2D)"              => "generated/wl_Ising2D.md",
                 "Multicanonical (Blume-Capel)"        => "generated/muca_BlumeCapel.md",
                 "Multicanonical (LJ gas)"             => "generated/muca_LJgas.md",
                 "Multicanonical (Ornstein-Uhlenbeck)" => "generated/muca_OU.md",

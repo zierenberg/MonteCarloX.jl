@@ -116,9 +116,9 @@ normalisation does not separate the names. Consequences:
   Bayesian users keep their vocabulary and the LogDensityProblems bridge attaches there.
 - Reverts `ddbf817 "refactor API to ensembles"` (2026-03-11), whose message records no
   rationale. `docs/API_DESIGN.md` still documents the old `AbstractLogWeight` names.
-- **Still to confirm:** whether the accessor becomes `logweight(alg)` (repo-wide rename of
-  `ensemble(alg)`) or `ensemble(alg)` is kept as the accessor name over a `LogWeight` object.
-  "Ensemble" survives regardless in prose and in `Boltzmann` / `GrandCanonical`.
+- The accessor becomes `logweight(alg)`, with `ensemble` a deprecated alias — landed in
+  **step 4a**, not step 1, because it changes the return type rather than just the name.
+  "Ensemble" survives in prose and in `BoltzmannEnsemble` / `GrandCanonicalEnsemble`.
 
 ## 3. Design decisions
 
@@ -295,32 +295,42 @@ Re-derived 2026-12-01 from the §2/§3 decisions. Two ordering rules: **every no
 change comes before every breaking one**, and **each example is edited once**, on names that
 stay valid afterwards. Each step ends green on `julia benchmarks/regression.jl`.
 
-### Step 1 — accessors and renames, no behaviour change
+### Step 1 — accessors, no behaviour change  *(done 2026-12-01)*
 
-- `MonteCarloX.histogram(ens)` and `MonteCarloX.visited(ens)` — defined, **not exported**
-  (`histogram` collides with Plots in 5 examples; `visited` stays internal so it cannot
-  confuse anyone, and reads fine beside the existing `visited_range`).
-- `modification_factor(ens)` / `set_modification_factor!(ens, v)` — exported; the WL schedule
-  is user-facing, and one test writes the field.
-- Rename `ensemble(alg)` → `logweight(alg)`, with `ensemble` kept as a deprecated alias.
-- Rewrite the 20 field reads in `examples/` (incl. the 5 in `examples/external/sunny/`, which
-  no gate covers) and the 4 in `test/`.
-- Delete the `Multicanonical` / `WangLandau` deprecation bindings — they are now live type
-  names.
-- Add `examples/mcmc/wl_Ising2D.jl`, refereed against Beale's exact DOS as `muca_Ising2D` is,
-  then refresh the baseline (`--record`) because the example set changed.
+**1a** — `MonteCarloX.histogram(ens)` and `MonteCarloX.visited(ens)`, defined but **not
+exported** (`histogram` collides with Plots in 5 examples that call it unqualified; `visited`
+stays internal so it cannot be confused with `visited_range`). `modification_factor(ens)` /
+`set_modification_factor!(ens, v)` exported, since the WL schedule is user-facing and one test
+writes the field. All ensemble field reads rewritten — 24 sites across 9 examples (incl. the 5
+in `examples/external/sunny/`, which no gate covers) and 5 test files, plus
+`flat_histogram.jl` internally. `Multicanonical` / `WangLandau` deprecation bindings deleted,
+since they become live type names.
 
-**Why first:** every later step moves these fields. Doing it now means each example is touched
-once, on spellings that survive step 4, and it converts F7 (field access as de facto API, with
-silent breakage) into a mechanical refactor whose gate — byte-identity — is *guaranteed* to
-pass. If it fails, an accessor is wrong. The WL example lands here so Wang–Landau is
-stream-covered for every later step rather than only from 4b on.
+**1b** — `examples/mcmc/wl_Ising2D.jl`, refereed against Beale's exact DOS as `muca_Ising2D`
+is, registered in the docs nav, cache committed. Plus the three field reads whose receiver
+comes from an accessor (`logweight(alg).values`, `h.values`, `lw.values`), which would
+otherwise break when step 4a changes that return type.
+
+**Why first:** every later step moves these fields, so doing it now converts F7 (field access
+as the de facto API, breaking silently) into a mechanical refactor whose gate — byte-identity
+— is *guaranteed* to pass; if it fails, an accessor is wrong. The WL example lands here so
+Wang–Landau is stream-covered for every later step rather than only from 4b on.
+
+*Verified:* 4 suites pass; 43 regenerated caches byte-identical, 0 differing; the new example
+byte-reproducible across two runs and monotonic to 1.7 % of the exact DOS.
+
+*One trap found writing the WL example, worth keeping:* `flatness` inspects **occupied bins
+only**, so a histogram covering three bins reads as perfectly flat, and a flat histogram with
+20 counts per bin is flat by luck rather than convergence. Both an all-reachable-bins check
+and a minimum occupancy are needed — `sunny_wl.jl` and `sunny_rewl.jl` each guard this
+differently and neither guards occupancy.
 
 ### Step 2 — the two abstract driver types
 
 `AbstractPairwiseAlgorithm` / `AbstractSelectionAlgorithm`; retype `spin_flip!`,
 `spin_exchange!`, `translate!`; `reset!` to the umbrella; delete `TableMetropolis`'s duplicate
-`spin_flip!` and give it a `BoltzmannEnsemble(β)` field so `logweight(alg)` stops lying.
+`spin_flip!` and give it a `BoltzmannEnsemble(β)` field so `ensemble(alg)` stops lying
+(the accessor is still called `ensemble` until 4a).
 
 **Why here:** non-breaking and completely independent of the weight layer, so it cannot
 conflict with anything later. It also pays immediately — ~8 lines leave `mcmc_Ising2D.jl` —
@@ -343,6 +353,17 @@ again at step 4.
 and the `linear=` flag so linearity becomes structural; the §3.2 directory moves. **Reparent
 `MulticanonicalEnsemble` / `WangLandauEnsemble` onto `AbstractLogWeight` without touching
 their internals.**
+
+**Also the accessor rename here, not in step 1:** `ensemble(alg)` → `logweight(alg)`, with
+`ensemble` kept as a deprecated alias (~90 call sites). Moved out of step 1 because it is not
+a rename — it changes what the function *returns*. Six sites depend on getting the **inner**
+`BinnedObject` or function today: `lw[arg_vis] -= …` (`flat_histogram.jl:64`),
+`set!(logweight(alg), …)` (`parallel_chains_{threads,mpi}.jl`), and
+`logweight(alg) === logdensity` (`test_markov_chain_monte_carlo.jl:18`). Doing it in step 1
+would mean bolting callable / `getindex` / `setindex!` / `set!` forwarding onto the two types
+4b deletes; here it is free, because `LinearLogWeight` and friends are callable by design and
+`BinnedLogWeight` is indexable by value (§3.5). Step 1's "edit each example once" rationale
+does not apply, since 1a already touched those files.
 
 **Why split from 4b:** this half is mechanical and brings everything under one hierarchy. If
 the latency gate (G3) trips — the most likely failure in the whole plan, since every distinct
