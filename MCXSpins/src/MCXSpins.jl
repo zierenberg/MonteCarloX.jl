@@ -41,8 +41,8 @@ using SparseArrays: SparseMatrixCSC, sparse
 using LinearAlgebra: issymmetric, dot
 using StaticArrays: SVector
 using MonteCarloX: AbstractSystem,
-                   MetropolisHastingsAlgorithm,
-                   HeatBathAlgorithm,
+                   AbstractAcceptAlgorithm,
+                   AbstractSelectAlgorithm,
                    BoltzmannEnsemble,
                    BinnedObject,
                    accept!,
@@ -59,7 +59,8 @@ import MonteCarloX: modify!, init!, delta_energy, partners, local_states, nsites
 # -- Abstractions ---------------------------------------------------------------
 
 include("abstractions.jl")
-export  AbstractSpinSystem,
+export  accept_local!,
+        AbstractSpinSystem,
         pick_site,
         propose_state
 

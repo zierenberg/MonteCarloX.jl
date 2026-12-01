@@ -22,8 +22,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Four `accept!` shapes: a `Real` delta, a tracked `Ref` plus delta, an `old => new` pair, or
   a `NamedTuple` over several observables — replacing `accept!(alg, new, old)`, whose removal
   is a hard error rather than a deprecation (the argument order inverts).
-- Two abstract driver types, one per primitive: `AbstractPairwiseAlgorithm` (`accept!`) and
-  `AbstractSelectionAlgorithm` (`select!`).
+- Two abstract driver types, one per primitive: `AbstractAcceptAlgorithm` (`accept!`) and
+  `AbstractSelectAlgorithm` (`select!`).
 - Convenience constructors that *build* a log-weight are removed
   (`MetropolisAlgorithm(rng; β=…)`): the target is always explicit at the call site.
 - `ParallelChains` → `Population` (serial by default); the `Base.merge!` extension replaced by
@@ -42,6 +42,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `modification_factor` / `set_modification_factor!` (exported), and
   `MonteCarloX.histogram` / `MonteCarloX.visited` (defined but **not** exported, since
   `histogram` collides with Plots).
+
+### Changed
+- Two driver families under `AbstractMarkovChainMonteCarlo`, named after their primitives:
+  `AbstractAcceptAlgorithm` (`accept!`) and `AbstractSelectAlgorithm` (`select!`/`resample!`).
+  `spin_flip!`, `spin_exchange!` and `translate!` dispatch on the family, so a custom driver
+  inherits the hook chain instead of reimplementing it.
+- `accepted(alg)` beside `steps(alg)`; `acceptance_rate` and `reset!` defined once per family.
+  `reset!` is universal across drivers, so callers no longer guard with `hasmethod`.
+- MCXSpins: `accept_local!(alg, sys, ΔE)` is the documented hook a custom accept/reject driver
+  overrides to declare that a local delta suffices.
 
 ### Removed
 - The deprecated bindings `Multicanonical` and `WangLandau` (aliases of

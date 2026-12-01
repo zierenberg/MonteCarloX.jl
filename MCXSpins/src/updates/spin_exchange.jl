@@ -13,7 +13,7 @@ pair term whose partner table defines locality. Proposing the unordered pair (i,
 i-then-j or j-then-i is symmetric even for varying degree, so detailed balance holds.
 Identity swaps (equal spins) are skipped without counting an attempt.
 """
-@inline function spin_exchange!(sys::SpinSystem, alg::MetropolisHastingsAlgorithm;
+@inline function spin_exchange!(sys::SpinSystem, alg::AbstractAcceptAlgorithm;
                                 topology::PairInteraction=first(sys.interactions))
     spins = sys.spins
     i = pick_site(alg.rng, length(spins))
@@ -24,7 +24,7 @@ Identity swaps (equal spins) are skipped without counting an attempt.
     si == sj && return nothing
     δs = delta(sys.interactions, spins, (i, j), (sj, si))
     ΔE = delta_energy(sys.interactions, δs)
-    if _accept_delta!(alg, sys, ΔE)
+    if accept_local!(alg, sys, ΔE)
         commit!(sys.interactions, δs)
         @inbounds spins[i] = sj
         @inbounds spins[j] = si

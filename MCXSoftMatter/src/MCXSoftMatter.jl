@@ -2,7 +2,7 @@ module MCXSoftMatter
 
 using StaticArrays
 using MonteCarloX: AbstractSystem,
-                   AbstractMarkovChainMonteCarlo,
+                   AbstractAcceptAlgorithm,
                    accept!,
                    ensemble,
                    logweight,

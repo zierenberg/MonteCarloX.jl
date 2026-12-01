@@ -7,10 +7,10 @@
 Heat-bath (single-site Gibbs) sampler: draw the new local state directly from the exact
 conditional via [`resample!`](@ref). There is no accept/reject step and hence no `accepted`
 counter — which is why this is a sibling of the accept/reject engine
-[`MetropolisHastingsAlgorithm`](@ref) under [`AbstractMarkovChainMonteCarlo`](@ref), not an
+[`AbstractAcceptAlgorithm`](@ref) under [`AbstractMarkovChainMonteCarlo`](@ref), not an
 instance of it. For a two-state update the conditional coincides with [`GlauberBalance`](@ref).
 """
-mutable struct HeatBathAlgorithm{E,RNG<:AbstractRNG} <: AbstractMarkovChainMonteCarlo
+mutable struct HeatBathAlgorithm{E,RNG<:AbstractRNG} <: AbstractSelectAlgorithm
     rng::RNG
     ensemble::E
     steps::Int

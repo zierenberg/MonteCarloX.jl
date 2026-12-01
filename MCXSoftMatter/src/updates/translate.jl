@@ -1,4 +1,4 @@
-function translate!(sys::ParticleSystem{D,T}, alg::AbstractMarkovChainMonteCarlo, Δ::T; chain::Bool=false) where {D,T}
+function translate!(sys::ParticleSystem{D,T}, alg::AbstractAcceptAlgorithm, Δ::T; chain::Bool=false) where {D,T}
     if chain
         _translate_chain!(sys, alg, Δ)
     else
@@ -10,7 +10,7 @@ end
 # ensemble takes the O(1) local ΔE (accept!(alg, dE), no energy(sys) call); a nonlinear ensemble
 # takes the absolute energies around the move and drives record_visit!. linear_logweight(ens) is a
 # compile-time constant, so the branch folds away and the linear path stays allocation-free.
-@inline function _accept_delta!(alg::AbstractMarkovChainMonteCarlo, sys, dE)
+@inline function _accept_delta!(alg::AbstractAcceptAlgorithm, sys, dE)
     if linear_logweight(ensemble(alg))
         return accept!(alg, dE)
     else
@@ -21,7 +21,7 @@ end
 
 #### Monomer translate ####
 
-function _translate_monomer!(sys::ParticleSystem{D,T}, alg::AbstractMarkovChainMonteCarlo, Δ::T) where {D,T}
+function _translate_monomer!(sys::ParticleSystem{D,T}, alg::AbstractAcceptAlgorithm, Δ::T) where {D,T}
     rng = alg.rng
     idx = rand(rng, 1:length(sys.positions))
 
@@ -39,7 +39,7 @@ end
 
 #### Chain translate ####
 
-function _translate_chain!(sys::ParticleSystem{D,T,TEnv,P,<:Polymer}, alg::AbstractMarkovChainMonteCarlo, Δ::T) where {D,T,TEnv,P}
+function _translate_chain!(sys::ParticleSystem{D,T,TEnv,P,<:Polymer}, alg::AbstractAcceptAlgorithm, Δ::T) where {D,T,TEnv,P}
     rng = alg.rng
     n = rand(rng, 1:length(sys.molecules))
     mol = sys.molecules[n]

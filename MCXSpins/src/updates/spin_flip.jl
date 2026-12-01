@@ -17,9 +17,14 @@
 # half-width: spin_flip!(sys, alg; Δθ) or spin_flip!(sys, alg, i; Δθ). The width is forwarded to
 # that spin type's propose_state; a discrete propose_state simply takes no extra argument.
 
-# logR assembly shared by spin_flip! and spin_exchange!. linear_logweight(ens) is a
-# compile-time constant, so the branch folds away and the linear path stays allocation-free.
-@inline function _accept_delta!(alg::MetropolisHastingsAlgorithm, sys, ΔE)
+"""
+    accept_local!(alg, sys, ΔE) -> Bool
+
+Adapter from a local energy change to an [`accept!`](@ref) decision. A linear log-weight takes
+`ΔE` directly; a nonlinear one needs the absolute energies. The branch is a compile-time
+constant. Override it for a driver that decides from the delta alone and carries no log-weight.
+"""
+@inline function accept_local!(alg::AbstractAcceptAlgorithm, sys, ΔE)
     if linear_logweight(ensemble(alg))
         return accept!(alg, ΔE)
     else
@@ -29,24 +34,24 @@
 end
 
 # Apply a proposed new state at `site` through the shared hooks (delta_sys → accept → modify!).
-@inline function _flip!(sys, alg::MetropolisHastingsAlgorithm, site, s_new)
+@inline function _flip!(sys, alg::AbstractAcceptAlgorithm, site, s_new)
     δs = delta_sys(sys, site, s_new)
     ΔE = delta_energy(sys, site, s_new, δs)
-    _accept_delta!(alg, sys, ΔE) && modify!(sys, site, s_new, δs)
+    accept_local!(alg, sys, ΔE) && modify!(sys, site, s_new, δs)
     return nothing
 end
 
 # Parameter-free proposal (discrete spins): site primitive + random-site wrapper.
-@inline spin_flip!(sys::AbstractSpinSystem, alg::MetropolisHastingsAlgorithm, site::Integer) =
+@inline spin_flip!(sys::AbstractSpinSystem, alg::AbstractAcceptAlgorithm, site::Integer) =
     _flip!(sys, alg, site, propose_state(alg.rng, sys, site))
-@inline spin_flip!(sys::AbstractSpinSystem, alg::MetropolisHastingsAlgorithm) =
+@inline spin_flip!(sys::AbstractSpinSystem, alg::AbstractAcceptAlgorithm) =
     spin_flip!(sys, alg, pick_site(alg.rng, length(sys.spins)))
 
 # XY: the rotation half-width Δθ lives at the update call — same site-primitive/random-wrapper
 # split, with Δθ forwarded to the XY propose_state.
-@inline spin_flip!(sys::SpinSystem{<:Any, <:XYSpin}, alg::MetropolisHastingsAlgorithm, site::Integer; Δθ::Real) =
+@inline spin_flip!(sys::SpinSystem{<:Any, <:XYSpin}, alg::AbstractAcceptAlgorithm, site::Integer; Δθ::Real) =
     _flip!(sys, alg, site, propose_state(alg.rng, sys, site, Δθ))
-@inline spin_flip!(sys::SpinSystem{<:Any, <:XYSpin}, alg::MetropolisHastingsAlgorithm; Δθ::Real) =
+@inline spin_flip!(sys::SpinSystem{<:Any, <:XYSpin}, alg::AbstractAcceptAlgorithm; Δθ::Real) =
     spin_flip!(sys, alg, pick_site(alg.rng, length(sys.spins)); Δθ)
 
 # ── Heat bath ─────────────────────────────────────────────────────────────────
@@ -55,11 +60,11 @@ end
 # interface — no logweight in this package). Same site-primitive/random-wrapper split as
 # above: the primitive decides, this update applies (raw-state modify!).
 
-@inline function spin_flip!(sys::SpinSystem{<:Any, <:Spin}, alg::HeatBathAlgorithm, site::Integer)
+@inline function spin_flip!(sys::SpinSystem{<:Any, <:Spin}, alg::AbstractSelectAlgorithm, site::Integer)
     s_new = resample!(alg, sys, site)
     s_new === nothing || modify!(sys, site, s_new)
     return nothing
 end
 
-@inline spin_flip!(sys::SpinSystem{<:Any, <:Spin}, alg::HeatBathAlgorithm) =
+@inline spin_flip!(sys::SpinSystem{<:Any, <:Spin}, alg::AbstractSelectAlgorithm) =
     spin_flip!(sys, alg, pick_site(alg.rng, length(sys.spins)))

@@ -20,7 +20,7 @@ Unified view of the ensemble score:
 - `balance::B`: balance function (`MetropolisBalance`, `GlauberBalance`, …)
 - `steps::Int`, `accepted::Int`: acceptance counters
 """
-mutable struct MetropolisHastingsAlgorithm{E,B<:BalanceFunction,RNG<:AbstractRNG} <: AbstractMarkovChainMonteCarlo
+mutable struct MetropolisHastingsAlgorithm{E,B<:BalanceFunction,RNG<:AbstractRNG} <: AbstractAcceptAlgorithm
     rng::RNG
     ensemble::E
     balance::B
@@ -109,25 +109,6 @@ flow order source → target instead.) See the one-argument form for the meaning
         record_visit!(ens, accepted ? arg_new : arg_old)
     end
     return accepted
-end
-
-"""
-    acceptance_rate(alg::MetropolisHastingsAlgorithm)
-
-Fraction of accepted moves, `accepted / steps` (0.0 before any step).
-"""
-acceptance_rate(alg::MetropolisHastingsAlgorithm) =
-    alg.steps > 0 ? alg.accepted / alg.steps : 0.0
-
-"""
-    reset!(alg::MetropolisHastingsAlgorithm)
-
-Reset the `steps` and `accepted` counters to zero.
-"""
-@inline reset!(alg::MetropolisHastingsAlgorithm) = _reset!(alg)
-function _reset!(alg::MetropolisHastingsAlgorithm)
-    alg.steps = 0
-    alg.accepted = 0
 end
 
 # ── Named dynamics: the classic points in ensemble × balance space ────────────

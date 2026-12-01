@@ -67,8 +67,8 @@ balance families pair by construction:
 
 ```
 AbstractMarkovChainMonteCarlo          steps, ensemble, reset!
-├── AbstractPairwiseAlgorithm          accept!, accept_logratio!, acceptance_rate
-└── AbstractSelectionAlgorithm         select!
+├── AbstractAcceptAlgorithm          accept!, accept_logratio!, acceptance_rate
+└── AbstractSelectAlgorithm         select!
 ```
 
 `spin_flip!` is currently typed to the *concrete* `MetropolisHastingsAlgorithm`, which is
@@ -325,16 +325,44 @@ only**, so a histogram covering three bins reads as perfectly flat, and a flat h
 and a minimum occupancy are needed — `sunny_wl.jl` and `sunny_rewl.jl` each guard this
 differently and neither guards occupancy.
 
-### Step 2 — the two abstract driver types
+### Step 2 — the two driver families  *(done 2026-12-01)*
 
-`AbstractPairwiseAlgorithm` / `AbstractSelectionAlgorithm`; retype `spin_flip!`,
-`spin_exchange!`, `translate!`; `reset!` to the umbrella; delete `TableMetropolis`'s duplicate
-`spin_flip!` and give it a `BoltzmannEnsemble(β)` field so `ensemble(alg)` stops lying
-(the accessor is still called `ensemble` until 4a).
+Named after their primitives: `AbstractAcceptAlgorithm` (`accept!`) and
+`AbstractSelectAlgorithm` (`select!` / `resample!`), matching `accept.jl` / `select.jl`.
+Rejected `AbstractRejectionAlgorithm` — `RejectionSampling` already exists as a *direct*
+sampling method, and the primitive is named for acceptance, not rejection.
 
-**Why here:** non-breaking and completely independent of the weight layer, so it cannot
-conflict with anything later. It also pays immediately — ~8 lines leave `mcmc_Ising2D.jl` —
-which exercises the gate on a real change before anything risky.
+`accepted(alg)` added beside `steps(alg)`, so `acceptance_rate` is defined once per family.
+`reset!` moved to the umbrella (counters only for select drivers, counters + `accepted` for
+accept drivers), retiring `run_chain!`'s `hasmethod` guard. `spin_flip!` / `spin_exchange!`
+and `translate!` retyped to the families.
+
+MCXSpins' private `_accept_delta!` became the documented hook `accept_local!`, which is the
+single method a custom accept/reject driver overrides. `IsingTableMetropolis` (renamed from
+`TableMetropolis`, since it hard-codes ΔE ∈ {−8,−4,0,4,8}) therefore carries **no log-weight
+at all** — one line declares that the delta suffices:
+
+```julia
+MCXSpins.accept_local!(alg::IsingTableMetropolis, sys, ΔE) = accept!(alg, ΔE)
+```
+
+An earlier attempt gave it a `BoltzmannEnsemble(β)` field instead, purely so the
+linearity branch had something to ask. Rejected: an algorithm-level `linear_logweight(alg)`
+would be a **global** Bool, and §3.1 settled that linearity is **per observable** — a composite
+is linear in `:E` and not in `:M2`. The hook override asserts nothing about the weight and so
+does not collide with step 6.
+
+*Two things worth keeping.* `translate!` was typed to the **umbrella**, so it would have
+accepted a select driver with no `accept!` — retyping closed a latent hole. And
+`mcmc_Ising2D.jl` **writes no cache**, so byte-identity does not gate the one example this step
+changes; verified instead by driving 2×10⁶ steps through the old hand-rolled loop and the
+inherited chain side by side — identical configurations, energy and accept counts.
+
+*Deferred:* `MCXSoftMatter` holds a byte-identical copy of the hook, still private as
+`_accept_delta!`. Making it public in both packages would put two same-named generics in
+sibling packages (the `delta` trap, brainstorm §6.4). Unifying needs `accept_local!` *and*
+`energy` promoted to MonteCarloX generics — `delta_energy` already is one, so the asymmetry is
+pre-existing. Open.
 
 ### Step 3 — `accept!(alg, x::Ref, Δ)`
 

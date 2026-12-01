@@ -60,14 +60,14 @@ println("Matrix-coupling Ising:")
 
 # ## Custom acceptance rule
 #
-# For the 2D Ising model ``\Delta E \in \{-8,-4,0,4,8\}``, so we can precompute
-# the two non-trivial acceptance probabilities and avoid calling `exp` at every
-# step. This shows how to extend **MonteCarloX.jl** with a custom algorithm:
-# implement `accept!` (here the scalar it receives is the integer ``\Delta E``
-# itself, not a log-ratio — a specialized fast path with no ensemble object)
-# and the corresponding `spin_flip!` method driving the standard hook chain.
+# For the 2D Ising model ``\Delta E \in \{-8,-4,0,4,8\}``, so the two non-trivial
+# acceptance probabilities can be precomputed and `exp` never called in the loop. Extending
+# **MonteCarloX.jl** with such a driver takes two methods: `accept!`, and `accept_local!` to
+# say the delta alone suffices. `spin_flip!` dispatches on `AbstractAcceptAlgorithm`, so the
+# hook chain (`propose_state` → `delta_sys` → `delta_energy` → `accept!` → `modify!`) is
+# inherited.
 
-mutable struct TableMetropolis{R<:AbstractRNG} <: AbstractMarkovChainMonteCarlo
+mutable struct IsingTableMetropolis{R<:AbstractRNG} <: AbstractAcceptAlgorithm
     rng      :: R
     p4       :: Float64
     p8       :: Float64
@@ -75,34 +75,27 @@ mutable struct TableMetropolis{R<:AbstractRNG} <: AbstractMarkovChainMonteCarlo
     accepted :: Int
 end
 
-TableMetropolis(rng::AbstractRNG; β::Real) =
-    TableMetropolis(rng, exp(-4β), exp(-8β), 0, 0)
+IsingTableMetropolis(rng::AbstractRNG; β::Real) =
+    IsingTableMetropolis(rng, exp(-4β), exp(-8β), 0, 0)
 
-@inline function MonteCarloX.accept!(alg::TableMetropolis, dE::Int)
+@inline function MonteCarloX.accept!(alg::IsingTableMetropolis, dE::Int)
     alg.steps += 1
     dE <= 0 && (alg.accepted += 1; return true)
-    p        = dE == 4 ? alg.p4 : alg.p8
-    accepted = rand(alg.rng) < p
-    alg.accepted += accepted
-    return accepted
+    p   = dE == 4 ? alg.p4 : alg.p8
+    acc = rand(alg.rng) < p
+    alg.accepted += acc
+    return acc
 end
 
-@inline function MCXSpins.spin_flip!(sys::MCXSpins.AbstractSpinSystem, alg::TableMetropolis)
-    i = pick_site(alg.rng, length(sys.spins))
-    s_new = propose_state(alg.rng, sys, i)
-    δs = MCXSpins.delta_sys(sys, i, s_new)
-    ΔE = delta_energy(sys, i, s_new, δs)
-    MonteCarloX.accept!(alg, ΔE) && modify!(sys, i, s_new, δs)
-    return nothing
-end
+@inline MCXSpins.accept_local!(alg::IsingTableMetropolis, sys, ΔE) = MonteCarloX.accept!(alg, ΔE)
 
 sys_table = IsingSystem([L, L])
 init!(sys_table, :random, rng=Xoshiro(seed))
-alg_table = TableMetropolis(Xoshiro(seed); β=β)
+alg_table = IsingTableMetropolis(Xoshiro(seed); β=β)
 
 println("Standard Metropolis + Xoshiro:")
 @btime spin_flip!($sys_lattice, $alg_bench)
-println("TableMetropolis + Xoshiro:")
+println("IsingTableMetropolis + Xoshiro:")
 @btime spin_flip!($sys_table, $alg_table)
 
 # ## Simulation helper
@@ -114,7 +107,7 @@ function run_chain!(sys, alg)
         :magnetization => magnetization => Float64[],
     ], interval=measure_interval)
     for _ in 1:(N * therm_sweeps); spin_flip!(sys, alg); end
-    hasmethod(reset!, Tuple{typeof(alg)}) && reset!(alg)
+    reset!(alg)
     for i in 1:(N * prod_sweeps)
         spin_flip!(sys, alg)
         measure!(measurements, sys, i)

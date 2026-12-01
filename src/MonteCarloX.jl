@@ -27,8 +27,11 @@ export  AbstractEnsemble,
 include("algorithms/abstract_algorithm.jl")
 export  AbstractAlgorithm,
         AbstractMarkovChainMonteCarlo,
+        AbstractAcceptAlgorithm,
+        AbstractSelectAlgorithm,
         AbstractKineticMonteCarlo,
         steps,
+        accepted,
         ensemble,
         logweight
 
