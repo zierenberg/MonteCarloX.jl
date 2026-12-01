@@ -1,0 +1,8 @@
+key	value
+host	NST-Grensholm.lfpn.ds.mpg.de
+cpu	Apple M1
+julia	1.12.6
+threads	1
+context	vscode
+quick	false
+date	2026-12-01T10:40:21
