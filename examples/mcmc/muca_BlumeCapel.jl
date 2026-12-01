@@ -51,7 +51,8 @@ end
 end
 
 @inline function reset_histogram!(lw::CustomEnsemble)
-    fill!(lw.spin2.histogram.values, zero(eltype(lw.spin2.histogram.values)))
+    h = get_values(MonteCarloX.histogram(lw.spin2))
+    fill!(h, zero(eltype(h)))
     return nothing
 end
 
@@ -112,7 +113,7 @@ N_sites = length(sys.spins)
 s2_min, s2_max = 0, N_sites
 rt = Roundtrips(s2_min + 0.01 * N_sites, s2_max - 0.01 * N_sites)
 
-s2 = collect(get_centers(ensemble(alg).spin2.histogram))
+s2 = collect(get_centers(MonteCarloX.histogram(ensemble(alg).spin2)))
 H  = zeros(length(s2), num_iter)      # recorded histogram of each iteration
 W  = zeros(length(s2), num_iter)      # log-weights after each iteration
 acceptrate    = zeros(num_iter)
@@ -128,10 +129,10 @@ for iter in 1:num_iter
     muca_ens = ensemble(alg).spin2
     update_logweight!(muca_ens; mode = :recursive)
     smooth!(muca_ens, (s2_min, s2_max); window = 3)
-    H[:, iter]       = muca_ens.histogram.values
-    W[:, iter]       = muca_ens.logweight.values
+    H[:, iter]       = get_values(MonteCarloX.histogram(muca_ens))
+    W[:, iter]       = get_values(logweight(muca_ens))
     acceptrate[iter]    = acceptance_rate(alg)
-    flatness_log[iter]  = flatness(muca_ens.histogram, s2_min, s2_max)
+    flatness_log[iter]  = flatness(MonteCarloX.histogram(muca_ens), s2_min, s2_max)
     roundtrip_log[iter] = rt.count
 end
 

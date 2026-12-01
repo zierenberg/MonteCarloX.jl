@@ -175,7 +175,7 @@ for it in 1:n_iter
     update_logweight!(ensemble(alg_iter); mode = :simple)
     set_logweight!(ensemble(alg_iter), (first(cs), x_left),  x -> logweight(alg_iter)(x_left)  + (x - x_left)  * 2.0)
     set_logweight!(ensemble(alg_iter), (x_right, last(cs)),  x -> logweight(alg_iter)(x_right) - (x - x_right) * 2.0)
-    iter_hist[:, it]  = ensemble(alg_iter).histogram.values
+    iter_hist[:, it]  = get_values(MonteCarloX.histogram(ensemble(alg_iter)))
     iter_lw[:, it]    = logweight(alg_iter).values
     iter_accept[it]   = acceptance_rate(alg_iter)
 end

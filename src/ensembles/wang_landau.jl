@@ -23,6 +23,14 @@ end
 @inline logweight(e::WangLandauEnsemble) = e.logweight
 @inline logweight(e::WangLandauEnsemble, arg) = e.logweight(arg)
 
+@inline histogram(e::WangLandauEnsemble) = e.histogram
+@inline visited(e::WangLandauEnsemble) = e.visited
+@inline modification_factor(e::WangLandauEnsemble) = e.logf
+function set_modification_factor!(e::WangLandauEnsemble, logf::Real)
+    e.logf = Float64(logf)
+    return e
+end
+
 @inline MonteCarloX.should_record_visit(e::WangLandauEnsemble) = true
 @inline function MonteCarloX.record_visit!(e::WangLandauEnsemble, x_vis)
     e.histogram[x_vis] += 1

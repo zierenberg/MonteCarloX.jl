@@ -52,14 +52,14 @@ function test_wang_landau_update_mechanics()
     x = 1.2
     w0 = lw[x]
     pass &= check(accept!(wl, x, x) == true, "self-move accepted\n")
-    pass &= check(lw[x] == w0 - ensemble(wl).logf, "weight updated by logf\n")
+    pass &= check(lw[x] == w0 - modification_factor(ensemble(wl)), "weight updated by logf\n")
 
     # update! halves logf
-    logf0 = ensemble(wl).logf
+    logf0 = modification_factor(ensemble(wl))
     pass &= check(update_logweight!(ensemble(wl)) === nothing, "update! returns nothing\n")
-    pass &= check(ensemble(wl).logf == 0.5 * logf0, "logf halved\n")
-    pass &= check(minimum(ensemble(wl).logweight.values) == 0.0, "logweight normalized\n")
-    pass &= check(ensemble(wl).logweight.values[1] == 0.0, "unvisited logweight unchanged\n")
+    pass &= check(modification_factor(ensemble(wl)) == 0.5 * logf0, "logf halved\n")
+    pass &= check(minimum(get_values(logweight(ensemble(wl)))) == 0.0, "logweight normalized\n")
+    pass &= check(get_values(logweight(ensemble(wl)))[1] == 0.0, "unvisited logweight unchanged\n")
 
     return pass
 end

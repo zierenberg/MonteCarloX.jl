@@ -121,7 +121,9 @@ export  MulticanonicalEnsemble,
         visited_range
 
 include("ensembles/wang_landau.jl")
-export  WangLandauEnsemble
+export  WangLandauEnsemble,
+        modification_factor,
+        set_modification_factor!
 
 # ── Reweighting ─────────────────────────────────────────────────────────────
 
@@ -239,10 +241,8 @@ export  RejectionSampling
 Base.@deprecate_binding MetropolisHastings MetropolisHastingsAlgorithm
 Base.@deprecate_binding Metropolis MetropolisAlgorithm
 Base.@deprecate_binding Glauber GlauberAlgorithm
-Base.@deprecate_binding Multicanonical MulticanonicalAlgorithm
-Base.@deprecate_binding WangLandau WangLandauAlgorithm
 Base.@deprecate_binding HeatBath HeatBathAlgorithm
-export  HeatBath, MetropolisHastings, Metropolis, Glauber, Multicanonical, WangLandau
+export  HeatBath, MetropolisHastings, Metropolis, Glauber
 
 # Deprecated ensemble-mutation names: logweight is read-only, mutations are explicit.
 Base.@deprecate update!(ens::MulticanonicalEnsemble; kwargs...) update_logweight!(ens; kwargs...)

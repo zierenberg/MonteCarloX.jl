@@ -1,0 +1,36 @@
+  Activating project at `~/git/areas/MonteCarloX-api/examples`
+Precompiling packages...
+   1661.6 ms  ✓ MonteCarloX → LogDensityProblemsExt
+   2469.0 ms  ✓ MCXSoftMatter
+  2 dependencies successfully precompiled in 12 seconds. 373 already precompiled.
+examples : 20
+mode     : --rerun, caches in /var/folders/1n/3p6th0xd5058w0ldlcm64jcm0000gn/T/jl_db4MVq
+
+  __load_core__                                           1.037 s
+  __load_full__                                           3.207 s
+  inference/coin_flip.jl                                  4.709 s
+  inference/eight_schools.jl                              6.706 s
+  inference/gaussian.jl                                   5.432 s
+  inference/house_price_prediction.jl                     5.215 s
+  inference/sir.jl                                       12.591 s
+  infrastructure/checkpoint_Ising2D.jl                    2.465 s
+  kinetic/contact_process.jl                              5.106 s
+  kinetic/gillespie_birth_death.jl                        3.007 s
+  kinetic/gillespie_dimerization.jl                       3.033 s
+  kinetic/hawkes_process.jl                               4.187 s
+  kinetic/kmc_poisson.jl                                  7.286 s
+  mcmc/glauber_nonreciprocal_Ising2D.jl                 134.468 s
+  mcmc/mcmc_Ising2D.jl                                     15.7 s
+  mcmc/muca_BlumeCapel.jl                                12.527 s
+  mcmc/muca_Ising2D.jl                                    7.833 s
+  mcmc/muca_LJgas.jl                                      45.35 s
+  mcmc/muca_OU.jl                                        36.196 s
+  mcmc/muca_sum_gaussian.jl                              20.426 s
+  mcmc/pt_Ising2D.jl                                      6.794 s
+  reweighting.jl                                          7.495 s
+
+total 350.8 s over 20 examples, 0 failed
+wrote benchmarks/timings/NST-Grensholm.tsv
+
+cache comparison vs docs/src/data: 23 identical, 0 differing, 20 not regenerated
+recomputed data kept in /var/folders/1n/3p6th0xd5058w0ldlcm64jcm0000gn/T/jl_db4MVq

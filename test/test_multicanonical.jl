@@ -34,7 +34,7 @@ function test_multicanonical_accept_and_reset()
     pass &= check(acceptance_rate(alg) == 1.0, "acceptance rate == 1.0 (flat weights)\n")
 
     # accept! records visits in histogram
-    pass &= check(sum(ensemble(alg).histogram.values) == alg.steps, "histogram total == steps\n")
+    pass &= check(sum(get_values(MonteCarloX.histogram(ensemble(alg)))) == alg.steps, "histogram total == steps\n")
 
     # out-of-bounds proposal throws BoundsError, state unchanged
     steps_before = alg.steps
@@ -45,7 +45,7 @@ function test_multicanonical_accept_and_reset()
     # reset clears counters and histogram
     reset!(alg)
     pass &= check(alg.accepted == 0, "accepted reset\n")
-    pass &= check(all(iszero, ensemble(alg).histogram.values), "histogram reset\n")
+    pass &= check(all(iszero, get_values(MonteCarloX.histogram(ensemble(alg)))), "histogram reset\n")
 
     return pass
 end
@@ -59,23 +59,23 @@ function test_multicanonical_weight_update()
     alg = MulticanonicalAlgorithm(rng, lw)
 
     # in-place weight update from histogram
-    w_before = copy(ensemble(alg).logweight.values)
-    ensemble(alg).histogram.values .= [0.2, 0.8, 1.1, 2.5]
+    w_before = copy(get_values(logweight(ensemble(alg))))
+    get_values(MonteCarloX.histogram(ensemble(alg))) .= [0.2, 0.8, 1.1, 2.5]
     pass &= check(update_logweight!(ensemble(alg)) === nothing, "update! returns nothing\n")
 
     expected = copy(w_before)
     for i in eachindex(expected)
-        h = ensemble(alg).histogram.values[i]
+        h = get_values(MonteCarloX.histogram(ensemble(alg)))[i]
         if h > 0
             expected[i] -= log(h)
         end
     end
-    pass &= check(all(isapprox.(ensemble(alg).logweight.values, expected)), "logweight updated correctly\n")
+    pass &= check(all(isapprox.(get_values(logweight(ensemble(alg))), expected)), "logweight updated correctly\n")
 
     # d_logweight should be synchronized after simple update
     ens = ensemble(alg)
     for k in 1:length(ens.d_logweight)
-        pass &= check(ens.d_logweight[k] ≈ ens.logweight.values[k+1] - ens.logweight.values[k],
+        pass &= check(ens.d_logweight[k] ≈ get_values(logweight(ens))[k+1] - get_values(logweight(ens))[k],
                        "d_logweight synchronized after simple update (k=$k)\n")
     end
 
@@ -95,20 +95,20 @@ function test_multicanonical_set_logweight()
     set_logweight!(ensemble(alg), (1.0, 4.0), x -> 10.0 + x)
     ens = ensemble(alg)
     for k in 1:length(ens.d_logweight)
-        pass &= check(ens.d_logweight[k] ≈ ens.logweight.values[k+1] - ens.logweight.values[k],
+        pass &= check(ens.d_logweight[k] ≈ get_values(logweight(ens))[k+1] - get_values(logweight(ens))[k],
                        "d_logweight sync after set! on ensemble (k=$k)\n")
     end
 
     # set! on BinnedObject directly (via logweight accessor) also works
-    fill!(ensemble(alg).logweight.values, 0.0)
+    fill!(get_values(logweight(ensemble(alg))), 0.0)
     pass &= check(set_logweight!(ensemble(alg), (1.0, 4.0), x -> 10.0 + x) === nothing, "set! returns nothing\n")
     expected = [0.0, 11.5, 12.5, 13.5, 0.0, 0.0]
-    pass &= check(all(isapprox.(ensemble(alg).logweight.values, expected)), "set! restricted range\n")
+    pass &= check(all(isapprox.(get_values(logweight(ensemble(alg))), expected)), "set! restricted range\n")
 
     # set! on full range
     set_logweight!(ensemble(alg), 0.0:1.0:6.0, x -> -x^2)
-    centers = get_centers(ensemble(alg).histogram)
-    pass &= check(all(isapprox.(ensemble(alg).logweight.values, -centers.^2)), "set! full range values\n")
+    centers = get_centers(MonteCarloX.histogram(ensemble(alg)))
+    pass &= check(all(isapprox.(get_values(logweight(ensemble(alg))), -centers.^2)), "set! full range values\n")
 
     # out-of-range set! throws
     threw = try; set_logweight!(ensemble(alg), (100.0, 200.0), x -> x); false; catch err; err isa ArgumentError; end
@@ -213,7 +213,7 @@ function test_extend()
 
     extend!(ens, :low; anchor=3, slope=-0.5)
     # lw(3) = 1.0, so lw(x) = 1.0 + (-0.5)*(x - 3) for x <= 3
-    lw = ens.logweight
+    lw = logweight(ens)
     pass &= check(lw.values[1] ≈ 1.0 + (-0.5) * (0.0 - 3.0), "discrete :low: bin 0\n")
     pass &= check(lw.values[2] ≈ 1.0 + (-0.5) * (1.0 - 3.0), "discrete :low: bin 1\n")
     pass &= check(lw.values[3] ≈ 1.0 + (-0.5) * (2.0 - 3.0), "discrete :low: bin 2\n")
@@ -228,7 +228,7 @@ function test_extend()
 
     extend!(ens2, :high; anchor=3, slope=0.5)
     # lw(3) = 3.0, so lw(x) = 3.0 + 0.5*(x - 3) for x >= 3
-    lw2 = ens2.logweight
+    lw2 = logweight(ens2)
     pass &= check(lw2.values[1] ≈ 0.0, "discrete :high: lower bin untouched\n")
     pass &= check(lw2.values[4] ≈ 3.0 + 0.5 * (3.0 - 3.0), "discrete :high: anchor bin\n")
     pass &= check(lw2.values[5] ≈ 3.0 + 0.5 * (4.0 - 3.0), "discrete :high: bin 4\n")
@@ -241,7 +241,7 @@ function test_extend()
 
     extend!(ens_c, :low; anchor=3.5, slope=-0.5)
     # lw(3.5) = 1.0, so lw(x) = 1.0 + (-0.5)*(x - 3.5) for x <= 3.5
-    lw_c = ens_c.logweight
+    lw_c = logweight(ens_c)
     pass &= check(lw_c.values[1] ≈ 1.0 + (-0.5) * (0.5 - 3.5), "continuous :low: bin 0.5\n")
     pass &= check(lw_c.values[2] ≈ 1.0 + (-0.5) * (1.5 - 3.5), "continuous :low: bin 1.5\n")
     pass &= check(lw_c.values[3] ≈ 1.0 + (-0.5) * (2.5 - 3.5), "continuous :low: bin 2.5\n")
@@ -253,7 +253,7 @@ function test_extend()
     ens_lim = MulticanonicalEnsemble(BinnedObject(bins, 0.0); record_visits=false)
     set_logweight!(ens_lim, 0:1:5, x -> x >= 3 ? Float64(x - 2) : 0.0)
     extend!(ens_lim, :low; anchor=3, slope=-0.5, limit=1)
-    lw_lim = ens_lim.logweight
+    lw_lim = logweight(ens_lim)
     # bins at 0 is beyond limit — untouched
     pass &= check(lw_lim.values[1] ≈ 0.0, "limit :low: bin 0 untouched\n")
     # bins at 1,2,3 are within [limit, anchor]
@@ -267,7 +267,7 @@ function test_extend()
     ens_lim2 = MulticanonicalEnsemble(BinnedObject(bins, 0.0); record_visits=false)
     set_logweight!(ens_lim2, 0:1:5, x -> x <= 3 ? Float64(x) : 0.0)
     extend!(ens_lim2, :high; anchor=3, slope=0.5, limit=4)
-    lw_lim2 = ens_lim2.logweight
+    lw_lim2 = logweight(ens_lim2)
     # bins below anchor untouched
     pass &= check(lw_lim2.values[1] ≈ 0.0, "limit :high: lower untouched\n")
     # bins at 3,4 within [anchor, limit]
@@ -304,11 +304,11 @@ function test_smooth()
     pass &= check(ens.d_logweight[3] ≈ 0.0, "smoothed d_logweight[3]\n")
     pass &= check(ens.d_logweight[4] ≈ -5.0, "smoothed d_logweight[4]\n")
     # logweight reconstructed from smoothed d_logweight
-    pass &= check(ens.logweight.values[1] ≈ 0.0, "smoothed logweight[1]\n")
-    pass &= check(ens.logweight.values[2] ≈ 5.0, "smoothed logweight[2]\n")
-    pass &= check(ens.logweight.values[3] ≈ 5.0, "smoothed logweight[3]\n")
-    pass &= check(ens.logweight.values[4] ≈ 5.0, "smoothed logweight[4]\n")
-    pass &= check(ens.logweight.values[5] ≈ 0.0, "smoothed logweight[5]\n")
+    pass &= check(get_values(logweight(ens))[1] ≈ 0.0, "smoothed logweight[1]\n")
+    pass &= check(get_values(logweight(ens))[2] ≈ 5.0, "smoothed logweight[2]\n")
+    pass &= check(get_values(logweight(ens))[3] ≈ 5.0, "smoothed logweight[3]\n")
+    pass &= check(get_values(logweight(ens))[4] ≈ 5.0, "smoothed logweight[4]\n")
+    pass &= check(get_values(logweight(ens))[5] ≈ 0.0, "smoothed logweight[5]\n")
 
     return pass
 end
@@ -341,11 +341,11 @@ function test_smooth_window()
     #   W[3] = W[2] + smooth(2) = 5 + 0 = 5
     #   W[4] = W[3] + smooth(3) = 5 + 0 = 5
     #   W[5] = W[4] + smooth(4) = 5 + (-5) = 0
-    pass &= check(ens.logweight.values[1] ≈ 0.0, "smooth_window logweight[1]\n")
-    pass &= check(ens.logweight.values[2] ≈ 5.0, "smooth_window logweight[2]\n")
-    pass &= check(ens.logweight.values[3] ≈ 5.0, "smooth_window logweight[3]\n")
-    pass &= check(ens.logweight.values[4] ≈ 5.0, "smooth_window logweight[4]\n")
-    pass &= check(ens.logweight.values[5] ≈ 0.0, "smooth_window logweight[5]\n")
+    pass &= check(get_values(logweight(ens))[1] ≈ 0.0, "smooth_window logweight[1]\n")
+    pass &= check(get_values(logweight(ens))[2] ≈ 5.0, "smooth_window logweight[2]\n")
+    pass &= check(get_values(logweight(ens))[3] ≈ 5.0, "smooth_window logweight[3]\n")
+    pass &= check(get_values(logweight(ens))[4] ≈ 5.0, "smooth_window logweight[4]\n")
+    pass &= check(get_values(logweight(ens))[5] ≈ 0.0, "smooth_window logweight[5]\n")
 
     # raw d_logweight is NOT modified by _integrate!
     pass &= check(ens.d_logweight[1] ≈ 0.0, "raw d_logweight[1] still preserved\n")
@@ -363,24 +363,24 @@ function test_recursive_weight_update()
     ens = MulticanonicalEnsemble(bins)
 
     # first iteration: uniform-ish histogram
-    ens.histogram.values .= [10.0, 20.0, 30.0, 20.0, 10.0]
+    get_values(MonteCarloX.histogram(ens)) .= [10.0, 20.0, 30.0, 20.0, 10.0]
     update_logweight!(ens; mode=:recursive)
     pass &= check(all(isfinite.(ens.log_cumweight)), "log_cumweight initialized\n")
-    w1 = copy(ens.logweight.values)
+    w1 = copy(get_values(logweight(ens)))
 
     # second iteration: biased histogram (walker stuck at high end)
-    ens.histogram.values .= [0.0, 0.0, 5.0, 50.0, 100.0]
+    get_values(MonteCarloX.histogram(ens)) .= [0.0, 0.0, 5.0, 50.0, 100.0]
     update_logweight!(ens; mode=:recursive)
-    w2 = copy(ens.logweight.values)
+    w2 = copy(get_values(logweight(ens)))
 
     # the recursive update should preserve shape in unvisited region better
     # than simple update would.
     pass &= check(all(isfinite.(w2)), "all weights finite after recursive update\n")
 
     # third iteration: now bias the other way
-    ens.histogram.values .= [100.0, 50.0, 5.0, 0.0, 0.0]
+    get_values(MonteCarloX.histogram(ens)) .= [100.0, 50.0, 5.0, 0.0, 0.0]
     update_logweight!(ens; mode=:recursive)
-    w3 = copy(ens.logweight.values)
+    w3 = copy(get_values(logweight(ens)))
     pass &= check(all(isfinite.(w3)), "all weights finite after third recursive update\n")
 
     # verify accumulated precision grows across iterations
@@ -403,7 +403,7 @@ function test_recursive_weight_correction()
     # logweight = [0, 1, 2], d_logweight = [1, 1]
 
     # flat histogram under these weights means density of states is NOT flat
-    ens.histogram.values .= [100.0, 100.0, 100.0]
+    get_values(MonteCarloX.histogram(ens)) .= [100.0, 100.0, 100.0]
     update_logweight!(ens; mode=:recursive)
 
     # with flat histogram and initial d_lw = [1, 1], the measured d_lw_ideal is:
@@ -463,7 +463,7 @@ function test_warn_overwrite_toggle()
     pass &= check(ens.warn_overwrite == false, "warn_overwrite can be set to false\n")
 
     # accumulate some precision
-    ens.histogram.values .= [10.0, 20.0, 30.0, 20.0, 10.0]
+    get_values(MonteCarloX.histogram(ens)) .= [10.0, 20.0, 30.0, 20.0, 10.0]
     update_logweight!(ens; mode=:recursive)
     pass &= check(ens.log_cumweight[1] > -Inf, "precision accumulated\n")
 

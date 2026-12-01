@@ -66,19 +66,19 @@ function test_multicanonical_ensemble_constructor()
     bins = 0.0:1.0:4.0
     lw = BinnedObject(bins, 0.0)
     ens1 = MulticanonicalEnsemble(lw)
-    pass &= check(ens1.logweight === lw, "from BinnedObject\n")
-    pass &= check(ens1.histogram isa BinnedObject, "histogram created\n")
-    pass &= check(all(iszero, ens1.histogram.values), "histogram zeroed\n")
+    pass &= check(logweight(ens1) === lw, "from BinnedObject\n")
+    pass &= check(MonteCarloX.histogram(ens1) isa BinnedObject, "histogram created\n")
+    pass &= check(all(iszero, get_values(MonteCarloX.histogram(ens1))), "histogram zeroed\n")
 
     hist = BinnedObject(bins, 0.0)
     ens2 = MulticanonicalEnsemble(lw, hist)
-    pass &= check(ens2.logweight === lw, "explicit logweight\n")
-    pass &= check(ens2.histogram === hist, "explicit histogram\n")
+    pass &= check(logweight(ens2) === lw, "explicit logweight\n")
+    pass &= check(MonteCarloX.histogram(ens2) === hist, "explicit histogram\n")
 
     ens3 = MulticanonicalEnsemble(bins; init=-1.0, record_visits=false)
     pass &= check(ens3.record_visits == false, "record_visits=false\n")
-    pass &= check(ens3.logweight isa BinnedObject, "from bins\n")
-    pass &= check(all(w -> isapprox(w, -1.0), ens3.logweight.values), "from bins with init\n")
+    pass &= check(logweight(ens3) isa BinnedObject, "from bins\n")
+    pass &= check(all(w -> isapprox(w, -1.0), get_values(logweight(ens3))), "from bins with init\n")
 
     # mismatched domains
     other_lw = BinnedObject(0.0:1.0:5.0, 0.0)
@@ -98,21 +98,21 @@ function test_wang_landau_ensemble_constructor()
     bins = 0.0:1.0:4.0
     lw = BinnedObject(bins, 0.0)
     ens1 = WangLandauEnsemble(lw)
-    pass &= check(ens1.logweight === lw, "from BinnedObject\n")
+    pass &= check(logweight(ens1) === lw, "from BinnedObject\n")
     pass &= check(isapprox(ens1.logf, 1.0), "default logf=1.0\n")
 
     ens2 = WangLandauEnsemble(lw; logf=0.5)
-    pass &= check(isapprox(ens2.logf, 0.5), "custom logf\n")
+    pass &= check(isapprox(modification_factor(ens2), 0.5), "custom logf\n")
 
     ens3 = WangLandauEnsemble(bins)
-    pass &= check(ens3.logweight isa BinnedObject, "from bins\n")
-    pass &= check(all(iszero, ens3.logweight.values), "logweight zeroed\n")
+    pass &= check(logweight(ens3) isa BinnedObject, "from bins\n")
+    pass &= check(all(iszero, get_values(logweight(ens3))), "logweight zeroed\n")
 
     ens4 = WangLandauEnsemble(bins; init=-1.0)
-    pass &= check(all(w -> isapprox(w, -1.0), ens4.logweight.values), "from bins with init\n")
+    pass &= check(all(w -> isapprox(w, -1.0), get_values(logweight(ens4))), "from bins with init\n")
 
     ens5 = WangLandauEnsemble(bins; boundary=NegInfBoundary())
-    pass &= check(isinf(ens5.logweight(10.0)) && ens5.logweight(10.0) < 0,
+    pass &= check(isinf(logweight(ens5)(10.0)) && logweight(ens5)(10.0) < 0,
                   "from bins with boundary\n")
 
     # logweight methods

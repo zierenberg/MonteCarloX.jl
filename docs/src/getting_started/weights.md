@@ -53,7 +53,7 @@ including multidimensional bin tuples.
 
 ## How to choose
 - Known canonical target: `BoltzmannEnsemble`
-- Exploratory generalized-ensemble run: `BinnedObject` + `Multicanonical` or `WangLandau`
+- Exploratory generalized-ensemble run: `BinnedObject` + `MulticanonicalAlgorithm` or `WangLandauAlgorithm`
 
 ## API reference
 ```@docs

@@ -83,20 +83,20 @@ function test_parallel_multicanonical()
     pass &= check(is_root(pmuca), "is root\n")
 
     # merge histograms (single rank: unchanged)
-    ensemble(muca).histogram.values .= [1.0, 2.0, 3.0, 4.0]
+    get_values(MonteCarloX.histogram(ensemble(muca))) .= [1.0, 2.0, 3.0, 4.0]
     merge_histograms!(pmuca)
-    pass &= check(all(ensemble(muca).histogram.values .== [1.0, 2.0, 3.0, 4.0]), "merge histograms unchanged\n")
+    pass &= check(all(get_values(MonteCarloX.histogram(ensemble(muca))) .== [1.0, 2.0, 3.0, 4.0]), "merge histograms unchanged\n")
 
     # distribute logweight (single rank: unchanged)
-    ensemble(muca).logweight.values .= [10.0, 20.0, 30.0, 40.0]
+    get_values(logweight(ensemble(muca))) .= [10.0, 20.0, 30.0, 40.0]
     distribute_logweight!(pmuca)
-    pass &= check(all(ensemble(muca).logweight.values .== [10.0, 20.0, 30.0, 40.0]), "distribute logweight unchanged\n")
+    pass &= check(all(get_values(logweight(ensemble(muca))) .== [10.0, 20.0, 30.0, 40.0]), "distribute logweight unchanged\n")
 
     # Threads backend
     alg1 = MulticanonicalAlgorithm(MersenneTwister(1), BinnedObject(bins, 0.0))
     alg2 = MulticanonicalAlgorithm(MersenneTwister(2), BinnedObject(bins, 0.0))
-    ensemble(alg1).histogram.values .= [1.0, 2.0, 3.0, 4.0]
-    ensemble(alg2).histogram.values .= [4.0, 3.0, 2.0, 1.0]
+    get_values(MonteCarloX.histogram(ensemble(alg1))) .= [1.0, 2.0, 3.0, 4.0]
+    get_values(MonteCarloX.histogram(ensemble(alg2))) .= [4.0, 3.0, 2.0, 1.0]
     pmucav = ParallelMulticanonical(ThreadsBackend(2), [alg1, alg2])
     pass &= check(pmucav isa ParallelChains{ThreadsBackend}, "Threads type\n")
     pass &= check(rank(pmucav) == 0, "Threads rank == 0\n")
@@ -105,12 +105,12 @@ function test_parallel_multicanonical()
 
     merge_histograms!(pmucav)
     # merge_histograms! only populates the root chain; other chains are unchanged
-    pass &= check(all(ensemble(alg1).histogram.values .== [5.0, 5.0, 5.0, 5.0]), "Threads merge root (alg1)\n")
-    pass &= check(all(ensemble(alg2).histogram.values .== [4.0, 3.0, 2.0, 1.0]), "Threads merge non-root unchanged (alg2)\n")
+    pass &= check(all(get_values(MonteCarloX.histogram(ensemble(alg1))) .== [5.0, 5.0, 5.0, 5.0]), "Threads merge root (alg1)\n")
+    pass &= check(all(get_values(MonteCarloX.histogram(ensemble(alg2))) .== [4.0, 3.0, 2.0, 1.0]), "Threads merge non-root unchanged (alg2)\n")
 
-    ensemble(alg1).logweight.values .= [1.0, 2.0, 3.0, 4.0]
+    get_values(logweight(ensemble(alg1))) .= [1.0, 2.0, 3.0, 4.0]
     distribute_logweight!(pmucav)
-    pass &= check(all(ensemble(alg2).logweight.values .== [1.0, 2.0, 3.0, 4.0]), "Threads distribute logweight\n")
+    pass &= check(all(get_values(logweight(ensemble(alg2))) .== [1.0, 2.0, 3.0, 4.0]), "Threads distribute logweight\n")
 
     return pass
 end

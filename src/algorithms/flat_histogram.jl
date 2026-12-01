@@ -29,9 +29,8 @@ MulticanonicalAlgorithm(rng::AbstractRNG, ens::MulticanonicalEnsemble) = Metropo
 MulticanonicalAlgorithm(ens::MulticanonicalEnsemble) = MulticanonicalAlgorithm(Random.GLOBAL_RNG, ens)
 
 function reset!(alg::MetropolisHastingsAlgorithm{<:MulticanonicalEnsemble})
-    ens = ensemble(alg)
-    h = ens.histogram
-    fill!(h.values, zero(eltype(h.values)))
+    h = get_values(histogram(ensemble(alg)))
+    fill!(h, zero(eltype(h)))
     _reset!(alg) # reset acceptance stats
     return nothing
 end
@@ -56,7 +55,7 @@ WangLandauAlgorithm(bins_or_logweight; init::Real=0.0, logf::Real=1.0) =
     accept!(alg::MetropolisHastingsAlgorithm{<:WangLandauEnsemble}, arg_new, arg_old; correction=0) -> Bool
 
 Metropolis acceptance followed by the Wang-Landau adaptation: decrement the tabulated logweight
-at the visited argument by `ens.logf`. `arg_new`/`arg_old` are the ensemble's logweight arguments
+at the visited argument by its [`modification_factor`](@ref). `arg_new`/`arg_old` are the ensemble's logweight arguments
 (typically the reaction coordinate), not the full state; `correction` carries any proposal
 asymmetry, as elsewhere.
 """
@@ -66,7 +65,7 @@ function accept!(alg::MetropolisHastingsAlgorithm{<:WangLandauEnsemble}, arg_new
     log_ratio = lw(arg_new) - lw(arg_old)
     accepted = accept_logratio!(alg, iszero(correction) ? log_ratio : log_ratio + correction)
     arg_vis = accepted ? arg_new : arg_old
-    lw[arg_vis] -= ens.logf
+    lw[arg_vis] -= modification_factor(ens)
     record_visit!(ens, arg_vis)
     return accepted
 end
@@ -78,7 +77,8 @@ Reset the visit histogram and acceptance counters. Does NOT reset the logweight
 (accumulated density-of-states estimate) or `logf`.
 """
 function reset!(alg::MetropolisHastingsAlgorithm{<:WangLandauEnsemble})
-    fill!(ensemble(alg).histogram.values, zero(eltype(ensemble(alg).histogram.values)))
+    h = get_values(histogram(ensemble(alg)))
+    fill!(h, zero(eltype(h)))
     _reset!(alg)
     return nothing
 end
@@ -112,16 +112,16 @@ Use `distribute_logweight!` to propagate the refined weights back.
 function merge_histograms!(pc::ParallelChains{ThreadsBackend, <:Vector{<:MetropolisHastingsAlgorithm{<:MulticanonicalEnsemble}}})
     n = size(pc)
     r = root_chain(pc)
-    h_root = ensemble(algorithm(pc, r)).histogram.values
+    h_root = get_values(histogram(ensemble(algorithm(pc, r))))
     for i in 1:n
         i == r && continue
-        h_root .+= ensemble(algorithm(pc, i)).histogram.values
+        h_root .+= get_values(histogram(ensemble(algorithm(pc, i))))
     end
     return nothing
 end
 
 function merge_histograms!(pc::ParallelChains{<:MPIBackend, <:MetropolisHastingsAlgorithm{<:MulticanonicalEnsemble}})
-    MPI.Reduce!(ensemble(algorithm(pc)).histogram.values, +, pc.backend.comm; root=pc.backend.root)
+    MPI.Reduce!(get_values(histogram(ensemble(algorithm(pc)))), +, pc.backend.comm; root=pc.backend.root)
     return nothing
 end
 
@@ -132,16 +132,16 @@ Broadcast logweights from the root chain to all other chains.
 """
 function distribute_logweight!(pc::ParallelChains{ThreadsBackend, <:Vector{<:MetropolisHastingsAlgorithm{<:MulticanonicalEnsemble}}})
     r = root_chain(pc)
-    root_lw = ensemble(algorithm(pc, r)).logweight.values
+    root_lw = get_values(logweight(ensemble(algorithm(pc, r))))
     n = size(pc)
     for i in 1:n
         i == r && continue
-        ensemble(algorithm(pc, i)).logweight.values .= root_lw
+        get_values(logweight(ensemble(algorithm(pc, i)))) .= root_lw
     end
     return nothing
 end
 
 function distribute_logweight!(pc::ParallelChains{<:MPIBackend, <:MetropolisHastingsAlgorithm{<:MulticanonicalEnsemble}})
-    MPI.Bcast!(ensemble(algorithm(pc)).logweight.values, pc.backend.root, pc.backend.comm)
+    MPI.Bcast!(get_values(logweight(ensemble(algorithm(pc)))), pc.backend.root, pc.backend.comm)
     return nothing
 end

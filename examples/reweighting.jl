@@ -128,7 +128,7 @@ source_m = ensemble(alg_m)
 # thinned muca energies + the converged multicanonical log-weights W(E), so the
 # docs page can reconstruct the muca source and reweight live
 writetsv("reweighting_energies_muca.tsv", ("E",), reshape(thin(energies_m), :, 1))
-writetsv("reweighting_muca_logweight.tsv", ("E", "logW"), hcat(Es, source_m.logweight.values))
+writetsv("reweighting_muca_logweight.tsv", ("E", "logW"), hcat(Es, get_values(logweight(source_m))))
 βscan    = collect(range(0.10, 0.60; length = 51))
 E_muca   = [avgE(energies_m, source_m, β) for β in βscan]
 writetsv("reweighting_muca_avgE.tsv", ("beta", "avgE_reweight"), hcat(βscan, E_muca))

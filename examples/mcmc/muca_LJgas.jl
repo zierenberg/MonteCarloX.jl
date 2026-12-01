@@ -67,7 +67,7 @@ ens = ensemble(alg)
 rt  = Roundtrips(E_min, E_max)
 set_logweight!(ens, E -> -E / T_max)
 
-E = collect(get_centers(ens.histogram))
+E = collect(get_centers(MonteCarloX.histogram(ens)))
 H = zeros(length(E), num_iter)
 W = zeros(length(E), num_iter)
 acceptrate    = zeros(num_iter)
@@ -85,10 +85,10 @@ for iter in 1:num_iter
     update_logweight!(ens; mode = :recursive)
     extend!(ens, :high; anchor = E_max, slope = -1 / T_max)   # temperature ramps outside range
     extend!(ens, :low;  anchor = E_min, slope = -1 / T_min)
-    H[:, iter]          = ens.histogram.values
-    W[:, iter]          = ens.logweight.values
+    H[:, iter]          = get_values(MonteCarloX.histogram(ens))
+    W[:, iter]          = get_values(logweight(ens))
     acceptrate[iter]    = acceptance_rate(alg)
-    flatness_log[iter]  = flatness(ens.histogram, E_min, E_max)
+    flatness_log[iter]  = flatness(MonteCarloX.histogram(ens), E_min, E_max)
     roundtrip_log[iter] = rt.count
 end
 

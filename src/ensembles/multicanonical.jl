@@ -47,6 +47,8 @@ end
 @inline logweight(e::MulticanonicalEnsemble) = e.logweight # this is already a callable BinnedObject, so we can just return it
 @inline logweight(e::MulticanonicalEnsemble, arg) = e.logweight(arg)
 
+@inline histogram(e::MulticanonicalEnsemble) = e.histogram
+
 @inline should_record_visit(ens::MulticanonicalEnsemble) = ens.record_visits
 
 """

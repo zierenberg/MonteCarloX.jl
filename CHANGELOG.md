@@ -7,25 +7,47 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## ongoing
 
-### Planned — API redesign (design settled in `brainstorm.md`, nothing implemented yet)
-- Ensembles composed from terms: `Linear`, `Binned`, `Window`, `LogFactorial`, `Func`,
-  each naming the observable it acts on (`ln w = Σ f_k(O_k)`).
-- Standard ensembles as named sums of terms: `Boltzmann(β)`, `GrandCanonical(; β, μ, V)`,
-  microcanonical.
-- Linearity becomes structural instead of a hand-set `linear=true` flag.
-- Flat-histogram weights split from their learning: a `Binned` term plus a
-  `Multicanonical` / `WangLandau` adaptation scheme.
-- One `accept!` payload — a `Real` delta or an `old => new` pair per observable — replacing
-  the separate `accept!(alg, ΔE)` and `accept!(alg, new, old)` shapes.
-- Convenience constructors that *build* an ensemble are removed
+### Planned — API redesign (design settled in `brainstorm.md` + `plan.md`)
+- **Log-weight is the central object**, not "ensemble": `AbstractLogWeight` with
+  `LinearLogWeight`, `BinnedLogWeight`, `LogDensity`, `CompositeLogWeight`, each carrying the
+  observable it acts on as a type parameter (`ln w = Σ f_k(O_k)`).
+- Ensembles and log-densities build *on* log-weights, as constructors:
+  `BoltzmannEnsemble(β) == LinearLogWeight(:E, -β)`, `GrandCanonicalEnsemble(; β, μ, V)`,
+  `MicrocanonicalEnsemble(E0, ΔE)`, `LogDensity(f; dimension)`.
+- Linearity becomes structural instead of a hand-set `linear=true` flag; `FunctionEnsemble`
+  is deleted (a log-posterior is just the weight object).
+- Flat-histogram weights keep their learning state but are log-weights too:
+  `MulticanonicalLogWeight` / `WangLandauLogWeight` wrap a `BinnedLogWeight` and add
+  `record!` / `update_logweight!` / `merge_state!`, with `records` as a trait.
+- Four `accept!` shapes: a `Real` delta, a tracked `Ref` plus delta, an `old => new` pair, or
+  a `NamedTuple` over several observables — replacing `accept!(alg, new, old)`, whose removal
+  is a hard error rather than a deprecation (the argument order inverts).
+- Two abstract driver types, one per primitive: `AbstractPairwiseAlgorithm` (`accept!`) and
+  `AbstractSelectionAlgorithm` (`select!`).
+- Convenience constructors that *build* a log-weight are removed
   (`MetropolisAlgorithm(rng; β=…)`): the target is always explicit at the call site.
-- `ParallelChains` → `Population`; the `Base.merge!` extension replaced by
-  direction-named collectives.
-- Parked: `@ensemble ens(E, N) = -β*E + Binned(N, w)` formula syntax.
+- `ParallelChains` → `Population` (serial by default); the `Base.merge!` extension replaced by
+  direction-named collectives `reduce_to_root!` / `broadcast_from_root!`.
+- `ensemble(alg)` → `logweight(alg)`.
+- Parked: the box/range log-weight's final name, and `@ensemble` formula syntax.
 
 ### Added
 - `examples/benchtimes.jl`: per-machine wall-clock timing of every example, recorded under
   `benchmarks/timings/` as a reference across API changes.
+- `benchmarks/regression.jl`: one entry point for the API-change gate — the four unit suites,
+  byte-identity of every regenerated example cache, byte-identity of the spin-benchmark
+  physics columns, and advisory timings. `--record` captures the reference under
+  `benchmarks/regression/`.
+- Accessors replacing direct field access on flat-histogram ensembles:
+  `modification_factor` / `set_modification_factor!` (exported), and
+  `MonteCarloX.histogram` / `MonteCarloX.visited` (defined but **not** exported, since
+  `histogram` collides with Plots).
+
+### Removed
+- The deprecated bindings `Multicanonical` and `WangLandau` (aliases of
+  `MulticanonicalAlgorithm` / `WangLandauAlgorithm`). They are needed as log-weight type
+  names in the redesign, so they are gone one step before being reused rather than silently
+  changing meaning.
 
 ### TODO
 - n-fold kMC convention

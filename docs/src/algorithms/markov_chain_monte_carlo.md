@@ -181,7 +181,7 @@ Only the ensemble, the algorithm carrier, and the form of `accept!` differ.
 | Sample equilibrium at fixed temperature or a fixed posterior | [`Metropolis`](metropolis.md) (also: `Glauber`) |
 | Update one coordinate at a time from its exact conditional distribution | `HeatBath` (also: Gibbs sampling) |
 | Sample across free-energy barriers using pre-computed flat-histogram weights | [`Multicanonical`](multicanonical.md) |
-| Estimate the density of states without prior knowledge of the weights | `WangLandau` |
+| Estimate the density of states without prior knowledge of the weights | `WangLandauAlgorithm` |
 | Overcome critical slowing-down with parallel chains at different parameters | `ReplicaExchange` (also: `ParallelTempering`) |
 
 ## Diagnostics

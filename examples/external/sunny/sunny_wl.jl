@@ -81,7 +81,7 @@ end
 # Shared MCX pieces: a local sweep, the flatness test, and the ln-g readout. Notice here the energy is not normalized per site, so the histogram is binned on the integer spectrum of the 2D Ising model.
 
 sweep!(sys, alg, n) = (for _ in 1:n, _ in 1:L^2; spin_flip!(sys, alg); end)
-isflat(alg) = flatness(ensemble(alg).histogram, -2L^2, 2L^2; criterion=:mean_over_min) <= 1/flatness_threshold
+isflat(alg) = flatness(MonteCarloX.histogram(ensemble(alg)), -2L^2, 2L^2; criterion=:mean_over_min) <= 1/flatness_threshold
 
 function run_wl_bridge()
     sys = SunnyIsing(L)
@@ -95,8 +95,8 @@ function run_wl_bridge()
         it < n_iters && reset!(alg)
     end
     ens = ensemble(alg)
-    sampled = ens.histogram.values .> 0
-    get_centers(ens.logweight)[sampled], -ens.logweight.values[sampled]
+    sampled = get_values(MonteCarloX.histogram(ens)) .> 0
+    get_centers(logweight(ens))[sampled], -get_values(logweight(ens))[sampled]
 end
 
 # ## 3. Full MCX
@@ -117,8 +117,8 @@ function run_wl_mcx()
         it < n_iters && reset!(alg)
     end
     ens = ensemble(alg)
-    sampled = ens.histogram.values .> 0
-    get_centers(ens.logweight)[sampled], -ens.logweight.values[sampled]
+    sampled = get_values(MonteCarloX.histogram(ens)) .> 0
+    get_centers(logweight(ens))[sampled], -get_values(logweight(ens))[sampled]
 end
 
 # ## 4. Comparison
