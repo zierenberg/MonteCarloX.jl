@@ -4,31 +4,31 @@
 # cores	8
 # julia	1.12.6
 # threads	1
-# git	6a80551 (api-0.4)+dirty
-# date	2026-12-01T17:26:40
+# git	454c5ef (api-0.4)+dirty
+# date	2026-12-01T19:14:34
 # mode	--rerun, one process per example, caches in scratch
 # note	seconds include process start and package load, bracketed by the __load_* rows
 example	seconds	status
-__load_core__	1.005	ok
-__load_full__	2.683	ok
-inference/coin_flip.jl	4.692	ok
-inference/eight_schools.jl	6.291	ok
-inference/gaussian.jl	5.259	ok
-inference/house_price_prediction.jl	5.016	ok
-inference/sir.jl	12.758	ok
-infrastructure/checkpoint_Ising2D.jl	2.328	ok
-kinetic/contact_process.jl	4.891	ok
-kinetic/gillespie_birth_death.jl	2.906	ok
-kinetic/gillespie_dimerization.jl	2.919	ok
-kinetic/hawkes_process.jl	4.014	ok
-kinetic/kmc_poisson.jl	6.876	ok
-mcmc/glauber_nonreciprocal_Ising2D.jl	133.303	ok
-mcmc/mcmc_Ising2D.jl	12.996	ok
-mcmc/muca_BlumeCapel.jl	10.907	ok
-mcmc/muca_Ising2D.jl	7.087	ok
-mcmc/muca_LJgas.jl	43.301	ok
-mcmc/muca_OU.jl	33.207	ok
-mcmc/muca_sum_gaussian.jl	20.275	ok
-mcmc/pt_Ising2D.jl	7.429	ok
-mcmc/wl_Ising2D.jl	6.168	ok
-reweighting.jl	7.463	ok
+__load_core__	0.965	ok
+__load_full__	4.338	ok
+inference/coin_flip.jl	4.652	ok
+inference/eight_schools.jl	6.297	ok
+inference/gaussian.jl	5.21	ok
+inference/house_price_prediction.jl	5.019	ok
+inference/sir.jl	11.883	ok
+infrastructure/checkpoint_Ising2D.jl	2.367	ok
+kinetic/contact_process.jl	4.9	ok
+kinetic/gillespie_birth_death.jl	2.881	ok
+kinetic/gillespie_dimerization.jl	2.939	ok
+kinetic/hawkes_process.jl	3.973	ok
+kinetic/kmc_poisson.jl	6.94	ok
+mcmc/glauber_nonreciprocal_Ising2D.jl	131.662	ok
+mcmc/mcmc_Ising2D.jl	12.582	ok
+mcmc/muca_BlumeCapel.jl	10.689	ok
+mcmc/muca_Ising2D.jl	6.794	ok
+mcmc/muca_LJgas.jl	43.909	ok
+mcmc/muca_OU.jl	34.254	ok
+mcmc/muca_sum_gaussian.jl	20.897	ok
+mcmc/pt_Ising2D.jl	6.942	ok
+mcmc/wl_Ising2D.jl	5.868	ok
+reweighting.jl	7.604	ok

@@ -1,36 +1,38 @@
   Activating project at `~/git/areas/MonteCarloX-api/examples`
 Precompiling packages...
-   1661.6 ms  ✓ MonteCarloX → LogDensityProblemsExt
-   2469.0 ms  ✓ MCXSoftMatter
-  2 dependencies successfully precompiled in 12 seconds. 373 already precompiled.
-examples : 20
-mode     : --rerun, caches in /var/folders/1n/3p6th0xd5058w0ldlcm64jcm0000gn/T/jl_db4MVq
+   1703.8 ms  ✓ MonteCarloX → LogDensityProblemsExt
+   2264.5 ms  ✓ MonteCarloX → DistributionsExt
+   2535.5 ms  ✓ MCXSoftMatter
+  3 dependencies successfully precompiled in 8 seconds. 372 already precompiled.
+examples : 21
+mode     : --rerun, caches in /var/folders/1n/3p6th0xd5058w0ldlcm64jcm0000gn/T/jl_sID1K3
 
-  __load_core__                                           1.037 s
-  __load_full__                                           3.207 s
-  inference/coin_flip.jl                                  4.709 s
-  inference/eight_schools.jl                              6.706 s
-  inference/gaussian.jl                                   5.432 s
-  inference/house_price_prediction.jl                     5.215 s
-  inference/sir.jl                                       12.591 s
-  infrastructure/checkpoint_Ising2D.jl                    2.465 s
-  kinetic/contact_process.jl                              5.106 s
-  kinetic/gillespie_birth_death.jl                        3.007 s
-  kinetic/gillespie_dimerization.jl                       3.033 s
-  kinetic/hawkes_process.jl                               4.187 s
-  kinetic/kmc_poisson.jl                                  7.286 s
-  mcmc/glauber_nonreciprocal_Ising2D.jl                 134.468 s
-  mcmc/mcmc_Ising2D.jl                                     15.7 s
-  mcmc/muca_BlumeCapel.jl                                12.527 s
-  mcmc/muca_Ising2D.jl                                    7.833 s
-  mcmc/muca_LJgas.jl                                      45.35 s
-  mcmc/muca_OU.jl                                        36.196 s
-  mcmc/muca_sum_gaussian.jl                              20.426 s
-  mcmc/pt_Ising2D.jl                                      6.794 s
-  reweighting.jl                                          7.495 s
+  __load_core__                                           0.965 s
+  __load_full__                                           4.338 s
+  inference/coin_flip.jl                                  4.652 s
+  inference/eight_schools.jl                              6.297 s
+  inference/gaussian.jl                                    5.21 s
+  inference/house_price_prediction.jl                     5.019 s
+  inference/sir.jl                                       11.883 s
+  infrastructure/checkpoint_Ising2D.jl                    2.367 s
+  kinetic/contact_process.jl                                4.9 s
+  kinetic/gillespie_birth_death.jl                        2.881 s
+  kinetic/gillespie_dimerization.jl                       2.939 s
+  kinetic/hawkes_process.jl                               3.973 s
+  kinetic/kmc_poisson.jl                                   6.94 s
+  mcmc/glauber_nonreciprocal_Ising2D.jl                 131.662 s
+  mcmc/mcmc_Ising2D.jl                                   12.582 s
+  mcmc/muca_BlumeCapel.jl                                10.689 s
+  mcmc/muca_Ising2D.jl                                    6.794 s
+  mcmc/muca_LJgas.jl                                     43.909 s
+  mcmc/muca_OU.jl                                        34.254 s
+  mcmc/muca_sum_gaussian.jl                              20.897 s
+  mcmc/pt_Ising2D.jl                                      6.942 s
+  mcmc/wl_Ising2D.jl                                      5.868 s
+  reweighting.jl                                          7.604 s
 
-total 350.8 s over 20 examples, 0 failed
+total 343.6 s over 21 examples, 0 failed
 wrote benchmarks/timings/NST-Grensholm.tsv
 
-cache comparison vs docs/src/data: 23 identical, 0 differing, 20 not regenerated
-recomputed data kept in /var/folders/1n/3p6th0xd5058w0ldlcm64jcm0000gn/T/jl_db4MVq
+cache comparison vs docs/src/data: 25 identical, 0 differing, 20 not regenerated
+recomputed data kept in /var/folders/1n/3p6th0xd5058w0ldlcm64jcm0000gn/T/jl_sID1K3
