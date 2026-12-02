@@ -127,7 +127,7 @@ dist_direct = normalize(fit(Histogram, direct_samples, bins_T); mode = :pdf).wei
 ## biased Metropolis at several β — keep the x(T) time series, histogram, final trajectory
 function run_metropolis(β)
     sys  = OUTrajectory(Xoshiro(123); x0 = x0, μ = μ, D = D, θ = θ, dt = dt, T = T)
-    alg  = MetropolisAlgorithm(Xoshiro(42); β = β)
+    alg  = MetropolisAlgorithm(Xoshiro(42), BoltzmannEnsemble(β = β))
     meas_ts   = Measurements([:x_T => x_T => Float64[]], interval = 100)
     meas_hist = Measurements([:x_T => x_T => fit(Histogram, [], bins_T)], interval = 1)
     for _ in 1:n_therm; update!(sys, alg); end
@@ -153,7 +153,7 @@ end
 
 ## multicanonical with flat weights
 sys_muca0 = OUTrajectory(Xoshiro(123); x0 = x0, μ = μ, D = D, θ = θ, dt = dt, T = T)
-alg_muca0 = MulticanonicalAlgorithm(Xoshiro(100), BinnedObject(bins_T, 0.0))
+alg_muca0 = MetropolisHastingsAlgorithm(Xoshiro(100), MulticanonicalEnsemble(BinnedObject(bins_T, 0.0)))
 meas_muca0 = Measurements([:x_T => x_T => fit(Histogram, [], bins_T)], interval = 1)
 sweep!(sys_muca0, alg_muca0, n_therm)
 measured_sweeps!(sys_muca0, alg_muca0, meas_muca0, n_muca)
@@ -161,7 +161,7 @@ dist_flat = density(meas_muca0[:x_T].data.weights)
 
 ## multicanonical iteration
 sys_iter = OUTrajectory(Xoshiro(42); x0 = x0, μ = μ, D = D, θ = θ, dt = dt, T = T)
-alg_iter = MulticanonicalAlgorithm(Xoshiro(42), BinnedObject(bins_T, 0.0))
+alg_iter = MetropolisHastingsAlgorithm(Xoshiro(42), MulticanonicalEnsemble(BinnedObject(bins_T, 0.0)))
 x_left  = first(bins_T) + std_T
 x_right = last(bins_T)  - std_T
 cs      = get_centers(logweight(alg_iter))

@@ -60,7 +60,7 @@ spins        = rand([-1, 1], L)
 local_dE(s, i) = 2 * s[i] * (s[mod1(i-1, L)] + s[mod1(i+1, L)])
 
 rng = Xoshiro(1)
-alg = MetropolisAlgorithm(rng; β=1.0)
+alg = MetropolisAlgorithm(rng, BoltzmannEnsemble(β=1.0))
 
 for _ in 1:200_000
     i  = rand(rng, 1:L)
@@ -82,7 +82,7 @@ Companion packages bundle this loop body. For richer spin systems, [`MCXSpins`](
 ```julia
 using MonteCarloX, MCXSpins, Random
 sys = IsingSystem([32, 32]; J=1); init!(sys, :random; rng=Xoshiro(1))
-alg = MetropolisAlgorithm(Xoshiro(1); β=0.44)
+alg = MetropolisAlgorithm(Xoshiro(1), BoltzmannEnsemble(β=0.44))
 for _ in 1:1_000_000
     spin_flip!(sys, alg)
 end

@@ -59,10 +59,10 @@ function logweight end
 
 """
     delta_logweight(lw, Δ) -> Real
-    delta_logweight(lw, old, new) -> Real
 
-Change in log weight. The one-argument form needs [`islinear`](@ref); the two-argument form
-works for every log-weight and is the only allocation-free shape for a non-scalar observable.
+Log-weight change implied by a bare delta. **Defined only for linear log-weights** — for any
+other, a delta does not determine the change, so this is a `MethodError` rather than a silent
+bias. That is what gates [`accept!`](@ref)`(alg, Δ)`.
 """
 function delta_logweight end
 
@@ -80,10 +80,11 @@ function Base.:(==)(a::T, b::T) where {T<:AbstractLogWeight}
 end
 
 """
-    assert_linear(lw, what)
+    MonteCarloX.assert_linear(lw, what)
 
-Gate for anything that factorizes weights from differences alone — the heat-bath conditional,
-local event rates, cluster bond probabilities.
+Construction-time gate for the algorithms that factorize weights from differences alone — the
+heat-bath conditional, local event rates, cluster bond probabilities. Not exported: the hot
+path gates by dispatch on [`delta_logweight`](@ref) instead.
 """
 assert_linear(lw, what) =
     islinear(lw) ? nothing : throw(ArgumentError(

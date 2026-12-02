@@ -85,7 +85,7 @@ isflat(alg) = flatness(MonteCarloX.histogram(alg), -2L^2, 2L^2; criterion=:mean_
 
 function run_wl_bridge()
     sys = SunnyIsing(L)
-    alg = WangLandauAlgorithm(Xoshiro(SEED), -2L^2:4:2L^2)
+    alg = MetropolisHastingsAlgorithm(Xoshiro(SEED), WangLandauEnsemble(-2L^2:4:2L^2))
     for it in 1:n_iters
         for _ in 1:max_hchecks_per_iter
             sweep!(sys, alg, nsweeps_per_check)
@@ -106,7 +106,7 @@ end
 function run_wl_mcx()
     sys = IsingSystem([L, L])
     init!(sys, :up)
-    alg = WangLandauAlgorithm(Xoshiro(SEED), -2L^2:4:2L^2)
+    alg = MetropolisHastingsAlgorithm(Xoshiro(SEED), WangLandauEnsemble(-2L^2:4:2L^2))
     for it in 1:n_iters
         for _ in 1:max_hchecks_per_iter
             sweep!(sys, alg, nsweeps_per_check)

@@ -103,7 +103,7 @@ function run_ising_bridge(Ts, therm, prod)
             rand(rng_init, Bool) && Sunny.setspin!(s.sys, Sunny.propose_flip(s.sys, site), site)
         end
         s.energy = Sunny.energy_per_site(s.sys) * L^2
-        alg = MetropolisAlgorithm(Xoshiro(SEED + 200 + i); β=1/T)
+        alg = MetropolisAlgorithm(Xoshiro(SEED + 200 + i), BoltzmannEnsemble(β=1/T))
         for _ in 1:therm; sweep!(s, alg, L^2); end
         reset!(alg)
         t = @elapsed begin
@@ -129,7 +129,7 @@ function run_ising_mcx(Ts, therm, prod)
     for (i, T) in enumerate(Ts)
         sys = IsingSystem([L, L])
         init!(sys, :random, rng=MersenneTwister(SEED + i))
-        alg = MetropolisAlgorithm(Xoshiro(SEED + 100 + i); β=1/T)
+        alg = MetropolisAlgorithm(Xoshiro(SEED + 100 + i), BoltzmannEnsemble(β=1/T))
         for _ in 1:therm; sweep!(sys, alg, L^2); end
         reset!(alg)
         t = @elapsed begin

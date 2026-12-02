@@ -27,7 +27,7 @@ mcx_sweep_seq!(sys, alg, nsweeps) = (for _ in 1:nsweeps, i in eachindex(sys.spin
 function mcx_ising_em(L, β; therm=10^4, sweeps=10^3)
     sys = IsingSystem([L, L]); N = L * L
     init!(sys, :random, rng=MersenneTwister(3))
-    alg = MetropolisAlgorithm(Xoshiro(4); β=β)
+    alg = MetropolisAlgorithm(Xoshiro(4), BoltzmannEnsemble(β=β))
     mcx_sweep!(sys, alg, therm * N)
     e = m = 0.0
     for _ in 1:sweeps
@@ -40,7 +40,7 @@ end
 function mcx_ising_time_seq(L, β; sweeps=5_000)
     sys = IsingSystem([L, L]); N = L * L
     init!(sys, :random, rng=MersenneTwister(2))
-    alg = MetropolisAlgorithm(Xoshiro(1); β=β)
+    alg = MetropolisAlgorithm(Xoshiro(1), BoltzmannEnsemble(β=β))
     mcx_sweep_seq!(sys, alg, 200)
     return ns_per_flip(() -> mcx_sweep_seq!(sys, alg, sweeps), sweeps * N)
 end

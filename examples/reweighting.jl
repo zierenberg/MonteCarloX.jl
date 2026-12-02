@@ -85,7 +85,7 @@ end
 
 β0    = 0.30
 sys_c = IsingSystem([L, L]); init!(sys_c, :random, rng = Xoshiro(seed))
-alg_c = MetropolisAlgorithm(Xoshiro(seed); β = β0)
+alg_c = MetropolisAlgorithm(Xoshiro(seed), BoltzmannEnsemble(β = β0))
 sweep!(sys_c, alg_c, sweeps_therm)
 meas_c = Measurements([:E => energy => Float64[]], interval = 1)
 measured_sweeps!(sys_c, alg_c, meas_c, sweeps_prod)
@@ -112,7 +112,7 @@ scatter!(p1, βwin, E_sh; ms = 3, color = 1, label = "reweighted")
 # whole spectrum and reweight to any β.
 
 sys_m = IsingSystem([L, L]); init!(sys_m, :random, rng = Xoshiro(seed))
-alg_m = MulticanonicalAlgorithm(Xoshiro(seed), Es)
+alg_m = MetropolisHastingsAlgorithm(Xoshiro(seed), MulticanonicalEnsemble(Es))
 for _ in 1:muca_iter
     sweep!(sys_m, alg_m, sweeps_therm)
     reset!(alg_m)

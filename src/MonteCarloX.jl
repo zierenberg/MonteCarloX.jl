@@ -38,12 +38,28 @@ include("logweights/binned.jl")
 include("logweights/function.jl")
 include("logweights/composite.jl")
 include("logweights/box.jl")
+include("logweights/statistics.jl")
+include("logweights/protocols.jl")
+include("logweights/adaptive.jl")
 export  AbstractLogWeight,
         LinearLogWeight,
         BinnedLogWeight,
         FunctionLogWeight,
         CompositeLogWeight,
         BoxLogWeight,
+        AdaptiveLogWeight,
+        VisitHistogram,
+        Multicanonical,
+        WangLandau,
+        SAMC,
+        statistics,
+        protocol,
+        d_logweight,
+        log_cumweight,
+        merge_statistics!,
+        visited_range,
+        extend!,
+        smooth!,
         logweight,
         delta_logweight,
         obsname,
@@ -55,7 +71,6 @@ export  AbstractLogWeight,
         table,
         coef,
         validate,
-        assert_linear,
         set_logweight!,
         update_logweight!,
         modification_factor,
@@ -65,6 +80,9 @@ include("ensembles/physics.jl")
 export  BoltzmannEnsemble,
         MicrocanonicalEnsemble,
         GrandCanonicalEnsemble,
+        MulticanonicalEnsemble,
+        WangLandauEnsemble,
+        SAMCEnsemble,
         update!
 
 include("algorithms/abstract_algorithm.jl")
@@ -111,9 +129,7 @@ export  CheckpointSession,
 
 include("infrastructure/monitoring.jl")
 export  Roundtrips,
-        flatness,
-        extend!,
-        smooth!
+        flatness
 
 # ── Measurements ────────────────────────────────────────────────────────────
 
@@ -136,13 +152,6 @@ export  Measurement,
         is_complete
 
 # ── Ensembles ───────────────────────────────────────────────────────────────
-
-include("ensembles/multicanonical.jl")
-export  MulticanonicalEnsemble,
-        visited_range
-
-include("ensembles/wang_landau.jl")
-export  WangLandauEnsemble
 
 # ── Reweighting ─────────────────────────────────────────────────────────────
 
@@ -196,9 +205,7 @@ export  HeatBathAlgorithm,
         resample!
 
 include("algorithms/flat_histogram.jl")
-export  MulticanonicalAlgorithm,
-        WangLandauAlgorithm,
-        ParallelMulticanonical,
+export  ParallelMulticanonical,
         merge_histograms!,
         distribute_logweight!
 

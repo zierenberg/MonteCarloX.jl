@@ -55,7 +55,7 @@ ckpt_file = joinpath(run_dir, "ckpt_rank$(rank(backend)).mcx")
 print("Rank $(rank(backend))) with checkpoint file: $(ckpt_file)\n")
 
 # ## Reference run (uninterrupted)
-ref_alg = MetropolisAlgorithm(Xoshiro(seed + rank(backend) + 1); β=β)
+ref_alg = MetropolisAlgorithm(Xoshiro(seed + rank(backend) + 1), BoltzmannEnsemble(β=β))
 ref_pc  = ParallelChains(backend, ref_alg)
 ref_sys = System(0.0)
 ref_xs  = Vector{Float64}(undef, n_total)
@@ -79,7 +79,7 @@ end
 # a fresh backend on restore (MPI communicators are not serializable).
 
 # ### First half
-alg = MetropolisAlgorithm(Xoshiro(seed + rank(backend) + 1); β=β)
+alg = MetropolisAlgorithm(Xoshiro(seed + rank(backend) + 1), BoltzmannEnsemble(β=β))
 pc  = ParallelChains(backend, alg)
 sys = System(0.0)
 

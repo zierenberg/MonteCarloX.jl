@@ -280,20 +280,20 @@ function ParallelTempering(betas::AbstractVector{<:Real};
     # if nothing: create a threads backend with one thread per beta
     if backend === nothing
         backend = ThreadsBackend(n)
-        alg = [MetropolisAlgorithm(rng(seed + i); β=vals[i]) for i in 1:n]
+        alg = [MetropolisAlgorithm(rng(seed + i), BoltzmannEnsemble(β=vals[i])) for i in 1:n]
         return ReplicaExchange(backend, alg)
     end
 
     if backend isa ThreadsBackend
         size(backend) == n || throw(ArgumentError("size(backend) (=$(size(backend))) must equal length(betas) (=$n)"))
-        alg = [MetropolisAlgorithm(rng(seed + i); β=vals[i]) for i in 1:n]
+        alg = [MetropolisAlgorithm(rng(seed + i), BoltzmannEnsemble(β=vals[i])) for i in 1:n]
         return ReplicaExchange(backend, alg)
     end
 
     if backend isa MPIBackend
         size(backend) == n || throw(ArgumentError("size(backend) (=$(size(backend))) must equal length(betas) (=$n)"))
         i = rank(backend) + 1
-        alg = MetropolisAlgorithm(rng(seed + i); β=vals[i])
+        alg = MetropolisAlgorithm(rng(seed + i), BoltzmannEnsemble(β=vals[i]))
         return ReplicaExchange(backend, alg)
     end
 

@@ -2,7 +2,6 @@
     HeatBathAlgorithm{E,RNG} <: AbstractMarkovChainMonteCarlo
 
     HeatBathAlgorithm(rng, ensemble)
-    HeatBathAlgorithm(rng; beta|β|T)
 
 Heat-bath (single-site Gibbs) sampler: draw the new local state directly from the exact
 conditional via [`resample!`](@ref). There is no accept/reject step and hence no `accepted`
@@ -20,7 +19,6 @@ function HeatBathAlgorithm(rng::AbstractRNG, lw)
     assert_linear(lw, "heat bath")   # resample!'s shift trick needs linearity
     return HeatBathAlgorithm(rng, _as_logweight(lw), 0)
 end
-HeatBathAlgorithm(rng::AbstractRNG; kwargs...) = HeatBathAlgorithm(rng, BoltzmannEnsemble(; kwargs...))
 
 """
     resample!(alg::HeatBathAlgorithm, sys, i) -> s_new or nothing

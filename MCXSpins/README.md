@@ -55,7 +55,7 @@ rng = MersenneTwister(42)
 sys = IsingSystem([8, 8]; J=1)
 init!(sys, :random, rng=rng)
 
-alg = MetropolisAlgorithm(rng; β=0.4)
+alg = MetropolisAlgorithm(rng, BoltzmannEnsemble(β=0.4))
 
 measurements = Measurements([
     :energy => energy => Float64[],

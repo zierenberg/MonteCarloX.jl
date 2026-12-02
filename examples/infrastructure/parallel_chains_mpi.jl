@@ -62,7 +62,7 @@ betas_pt = set_betas(size(backend), 0.1, beta_ref, :geometric)
 # Merging samples from all chains does NOT fix this — you just get a
 # biased mixture of trapped chains.
 
-pc_alg = MetropolisAlgorithm(Xoshiro(1000 + rank(backend) + 1); β=beta_ref)
+pc_alg = MetropolisAlgorithm(Xoshiro(1000 + rank(backend) + 1), BoltzmannEnsemble(β=beta_ref))
 pc     = ParallelChains(backend, pc_alg)
 pc_sys = System(0.0)
 
@@ -102,7 +102,7 @@ end
 # changes over time, each rank's samples cover many ladder indices — we
 # store them in a ragged per-ladder vector and gather to root for plots.
 
-pt_alg = MetropolisAlgorithm(Xoshiro(2000 + rank(backend) + 1); β=betas_pt[rank(backend) + 1])
+pt_alg = MetropolisAlgorithm(Xoshiro(2000 + rank(backend) + 1), BoltzmannEnsemble(β=betas_pt[rank(backend) + 1]))
 pt     = ParallelTempering(backend, pt_alg)
 pt_sys = System(0.0)
 
@@ -155,7 +155,7 @@ end
 # Each rank runs a multicanonical sampler; after each iteration we merge
 # histograms to root, refine the logweight on root, and distribute the
 # new logweight back to all ranks.
-pmuca_alg = MulticanonicalAlgorithm(Xoshiro(3000 + rank(backend) + 1), Ebins)
+pmuca_alg = MetropolisHastingsAlgorithm(Xoshiro(3000 + rank(backend) + 1), MulticanonicalEnsemble(Ebins))
 pmuca     = ParallelMulticanonical(backend, pmuca_alg)
 pmuca_sys = System(0.0)
 

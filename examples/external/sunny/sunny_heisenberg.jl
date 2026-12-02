@@ -87,7 +87,7 @@ function run_heisenberg_bridge(Ts, therm, prod)
         Sunny.randomize_spins!(s.sys)
         s.energy = Sunny.energy_per_site(s.sys) * N
         copy!(s.sys.rng, Xoshiro(SEED + 100 + i))
-        alg = MetropolisAlgorithm(Xoshiro(SEED + 200 + i); β=1/T)
+        alg = MetropolisAlgorithm(Xoshiro(SEED + 200 + i), BoltzmannEnsemble(β=1/T))
         for _ in 1:therm; sweep!(s, alg, N); end
         reset!(alg)
         t = @elapsed begin
@@ -116,7 +116,7 @@ function run_heisenberg_mcx(Ts, therm, prod)
     for (i, T) in enumerate(Ts)
         sys = HeisenbergSystem([L, L, L])
         init!(sys, :random, rng=MersenneTwister(SEED + i))
-        alg = MetropolisAlgorithm(Xoshiro(SEED + 100 + i); β=1/T)
+        alg = MetropolisAlgorithm(Xoshiro(SEED + 100 + i), BoltzmannEnsemble(β=1/T))
         for _ in 1:therm; sweep!(sys, alg, N); end
         reset!(alg)
         t = @elapsed begin

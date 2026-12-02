@@ -50,7 +50,7 @@ sweep!(sys, alg, n_sweeps) =
 function mean_abs_m(κ, T; L=L, warmup=100_000, samples=100_000, seed=seed)
     sys = VisionConeIsingSystem([L, L]; κ=κ)
     init!(sys, :up)
-    alg = GlauberAlgorithm(Xoshiro(seed); β=1/T)
+    alg = GlauberAlgorithm(Xoshiro(seed), BoltzmannEnsemble(β=1/T))
     sweep!(sys, alg, warmup)
     acc = 0.0
     for _ in 1:samples

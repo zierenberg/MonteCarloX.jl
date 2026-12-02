@@ -94,7 +94,7 @@ end
 @testset "resample! (heat bath over the site interface)" begin
     β, h, N = 0.7, 0.8, 64
     sys = ToyParamagnet(ones(Int8, N), h)
-    alg = HeatBathAlgorithm(MersenneTwister(11); β=β)
+    alg = HeatBathAlgorithm(MersenneTwister(11), BoltzmannEnsemble(β=β))
     heat_bath_update!(alg, sys) = begin                              # the MCMC template:
         i = rand(alg.rng, 1:nsites(sys))                             # pick, decide, apply
         s_new = resample!(alg, sys, i)

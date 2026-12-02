@@ -93,7 +93,7 @@ function seed_window!(sys, alg, energies, r)
     E_min, E_max = extrema(get_centers(logweight(alg)))
     E0 = Float64(MCXSpins.energy(sys))
     if !(E_min <= E0 <= E_max)
-        drive = MetropolisAlgorithm(alg.rng; β = E0 < E_min ? 0.0 : 100.0)
+        drive = MetropolisAlgorithm(alg.rng, BoltzmannEnsemble(β = E0 < E_min ? 0.0 : 100.0))
         for _ in 1:200
             for _ in 1:L^2; spin_flip!(sys, drive); end
             E_min <= Float64(MCXSpins.energy(sys)) <= E_max && break

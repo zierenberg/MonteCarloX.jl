@@ -10,12 +10,12 @@ function test_multicanonical_accept_and_reset()
     lw = BinnedObject(bins, 0.0)
 
     # default RNG constructor
-    alg_default = MulticanonicalAlgorithm(lw)
+    alg_default = MetropolisHastingsAlgorithm(Random.default_rng(), MulticanonicalEnsemble(lw))
     pass &= check(alg_default.rng === Random.GLOBAL_RNG, "default RNG is GLOBAL_RNG\n")
 
     # flat weights: acceptance rate should be 1.0
     rng = MersenneTwister(42)
-    alg = MulticanonicalAlgorithm(rng, lw)
+    alg = MetropolisHastingsAlgorithm(rng, MulticanonicalEnsemble(lw))
 
     step = 0.1
     function update!(x::Float64, alg::AbstractMarkovChainMonteCarlo)::Float64
@@ -56,7 +56,7 @@ function test_multicanonical_weight_update()
 
     bins = 0.0:1.0:4.0
     lw = BinnedObject(bins, 0.0)
-    alg = MulticanonicalAlgorithm(rng, lw)
+    alg = MetropolisHastingsAlgorithm(rng, MulticanonicalEnsemble(lw))
 
     # in-place weight update from histogram
     w_before = copy(get_values(logweight(alg)))
@@ -74,8 +74,8 @@ function test_multicanonical_weight_update()
 
     # d_logweight should be synchronized after simple update
     ens = logweight(alg)
-    for k in 1:length(ens.d_logweight)
-        pass &= check(ens.d_logweight[k] ≈ get_values(logweight(ens))[k+1] - get_values(logweight(ens))[k],
+    for k in 1:length(d_logweight(ens))
+        pass &= check(d_logweight(ens)[k] ≈ get_values(logweight(ens))[k+1] - get_values(logweight(ens))[k],
                        "d_logweight synchronized after simple update (k=$k)\n")
     end
 
@@ -88,14 +88,14 @@ end
 
 function test_multicanonical_set_logweight()
     bins = 0.0:1.0:6.0
-    alg = MulticanonicalAlgorithm(MulticanonicalEnsemble(bins))
+    alg = MetropolisHastingsAlgorithm(Random.default_rng(), MulticanonicalEnsemble(bins))
     pass = true
 
     # set! on ensemble synchronizes d_logweight
     set_logweight!(logweight(alg), (1.0, 4.0), x -> 10.0 + x)
     ens = logweight(alg)
-    for k in 1:length(ens.d_logweight)
-        pass &= check(ens.d_logweight[k] ≈ get_values(logweight(ens))[k+1] - get_values(logweight(ens))[k],
+    for k in 1:length(d_logweight(ens))
+        pass &= check(d_logweight(ens)[k] ≈ get_values(logweight(ens))[k+1] - get_values(logweight(ens))[k],
                        "d_logweight sync after set! on ensemble (k=$k)\n")
     end
 
@@ -207,7 +207,7 @@ function test_extend()
 
     # --- discrete binning, :low ---
     bins = 0:1:5  # centers at 0,1,2,3,4,5
-    ens = MulticanonicalEnsemble(BinnedObject(bins, 0.0); record_visits=false)
+    ens = MulticanonicalEnsemble(BinnedObject(bins, 0.0))
     # set! via ensemble to keep d_logweight synchronized
     set_logweight!(ens, 0:1:5, x -> x >= 3 ? Float64(x - 2) : 0.0)
 
@@ -223,7 +223,7 @@ function test_extend()
     pass &= check(lw[6] ≈ 3.0, "discrete :low: last bin untouched\n")
 
     # --- discrete binning, :high ---
-    ens2 = MulticanonicalEnsemble(BinnedObject(bins, 0.0); record_visits=false)
+    ens2 = MulticanonicalEnsemble(BinnedObject(bins, 0.0))
     set_logweight!(ens2, 0:1:5, x -> x <= 3 ? Float64(x) : 0.0)
 
     extend!(ens2, :high; anchor=3, slope=0.5)
@@ -236,7 +236,7 @@ function test_extend()
 
     # --- continuous binning, :low ---
     bins_c = 0.0:1.0:6.0  # 7 edges -> 6 bins, centers at 0.5, 1.5, 2.5, 3.5, 4.5, 5.5
-    ens_c = MulticanonicalEnsemble(BinnedObject(bins_c, 0.0); record_visits=false)
+    ens_c = MulticanonicalEnsemble(BinnedObject(bins_c, 0.0))
     set_logweight!(ens_c, 0.0:1.0:6.0, x -> x >= 3.5 ? Float64(x - 2.5) : 0.0)
 
     extend!(ens_c, :low; anchor=3.5, slope=-0.5)
@@ -250,7 +250,7 @@ function test_extend()
     pass &= check(lw_c[5] ≈ 2.0, "continuous :low: upper bin untouched\n")
 
     # --- limit keyword, :low ---
-    ens_lim = MulticanonicalEnsemble(BinnedObject(bins, 0.0); record_visits=false)
+    ens_lim = MulticanonicalEnsemble(BinnedObject(bins, 0.0))
     set_logweight!(ens_lim, 0:1:5, x -> x >= 3 ? Float64(x - 2) : 0.0)
     extend!(ens_lim, :low; anchor=3, slope=-0.5, limit=1)
     lw_lim = get_values(ens_lim)
@@ -264,7 +264,7 @@ function test_extend()
     pass &= check(lw_lim[5] ≈ 2.0, "limit :low: upper untouched\n")
 
     # --- limit keyword, :high ---
-    ens_lim2 = MulticanonicalEnsemble(BinnedObject(bins, 0.0); record_visits=false)
+    ens_lim2 = MulticanonicalEnsemble(BinnedObject(bins, 0.0))
     set_logweight!(ens_lim2, 0:1:5, x -> x <= 3 ? Float64(x) : 0.0)
     extend!(ens_lim2, :high; anchor=3, slope=0.5, limit=4)
     lw_lim2 = get_values(ens_lim2)
@@ -288,7 +288,7 @@ function test_smooth()
 
     # smooth! modifies d_logweight directly
     bins = 0:1:4  # discrete binning: centers at 0,1,2,3,4; 4 d_logweight entries
-    ens = MulticanonicalEnsemble(BinnedObject(bins, 0.0); record_visits=false, warn_overwrite=false)
+    ens = MulticanonicalEnsemble(BinnedObject(bins, 0.0); warn_overwrite=false)
     # set logweight: [0, 0, 10, 0, 0] → d_logweight: [0, 10, -10, 0]
     set_logweight!(ens, 0:1:4, x -> x == 2 ? 10.0 : 0.0)
 
@@ -299,10 +299,10 @@ function test_smooth()
     #   k=2: avg of d_lw[1:3] = (0+10-10)/3 = 0
     #   k=3: avg of d_lw[2:4] = (10-10+0)/3 = 0
     #   k=4: avg of d_lw[3:4] = (-10+0)/2 = -5     (clipped at right boundary)
-    pass &= check(ens.d_logweight[1] ≈ 5.0, "smoothed d_logweight[1]\n")
-    pass &= check(ens.d_logweight[2] ≈ 0.0, "smoothed d_logweight[2]\n")
-    pass &= check(ens.d_logweight[3] ≈ 0.0, "smoothed d_logweight[3]\n")
-    pass &= check(ens.d_logweight[4] ≈ -5.0, "smoothed d_logweight[4]\n")
+    pass &= check(d_logweight(ens)[1] ≈ 5.0, "smoothed d_logweight[1]\n")
+    pass &= check(d_logweight(ens)[2] ≈ 0.0, "smoothed d_logweight[2]\n")
+    pass &= check(d_logweight(ens)[3] ≈ 0.0, "smoothed d_logweight[3]\n")
+    pass &= check(d_logweight(ens)[4] ≈ -5.0, "smoothed d_logweight[4]\n")
     # logweight reconstructed from smoothed d_logweight
     pass &= check(get_values(logweight(ens))[1] ≈ 0.0, "smoothed logweight[1]\n")
     pass &= check(get_values(logweight(ens))[2] ≈ 5.0, "smoothed logweight[2]\n")
@@ -318,14 +318,14 @@ function test_smooth_window()
 
     # smooth_window on the ensemble smooths during _integrate! without modifying raw d_logweight
     bins = 0:1:4
-    ens = MulticanonicalEnsemble(BinnedObject(bins, 0.0); record_visits=false, smooth_window=3)
+    ens = MulticanonicalEnsemble(BinnedObject(bins, 0.0); smooth_window=3)
     # set raw d_logweight: [0, 10, -10, 0]
     set_logweight!(ens, 0:1:4, x -> x == 2 ? 10.0 : 0.0)
     # d_logweight should be [0, 10, -10, 0]
-    pass &= check(ens.d_logweight[1] ≈ 0.0, "raw d_logweight[1] preserved\n")
-    pass &= check(ens.d_logweight[2] ≈ 10.0, "raw d_logweight[2] preserved\n")
-    pass &= check(ens.d_logweight[3] ≈ -10.0, "raw d_logweight[3] preserved\n")
-    pass &= check(ens.d_logweight[4] ≈ 0.0, "raw d_logweight[4] preserved\n")
+    pass &= check(d_logweight(ens)[1] ≈ 0.0, "raw d_logweight[1] preserved\n")
+    pass &= check(d_logweight(ens)[2] ≈ 10.0, "raw d_logweight[2] preserved\n")
+    pass &= check(d_logweight(ens)[3] ≈ -10.0, "raw d_logweight[3] preserved\n")
+    pass &= check(d_logweight(ens)[4] ≈ 0.0, "raw d_logweight[4] preserved\n")
 
     # set! uses _differentiate!, not _integrate!, so logweight still matches direct values.
     # Trigger _integrate! to see the smooth_window effect.
@@ -348,10 +348,10 @@ function test_smooth_window()
     pass &= check(get_values(logweight(ens))[5] ≈ 0.0, "smooth_window logweight[5]\n")
 
     # raw d_logweight is NOT modified by _integrate!
-    pass &= check(ens.d_logweight[1] ≈ 0.0, "raw d_logweight[1] still preserved\n")
-    pass &= check(ens.d_logweight[2] ≈ 10.0, "raw d_logweight[2] still preserved\n")
-    pass &= check(ens.d_logweight[3] ≈ -10.0, "raw d_logweight[3] still preserved\n")
-    pass &= check(ens.d_logweight[4] ≈ 0.0, "raw d_logweight[4] still preserved\n")
+    pass &= check(d_logweight(ens)[1] ≈ 0.0, "raw d_logweight[1] still preserved\n")
+    pass &= check(d_logweight(ens)[2] ≈ 10.0, "raw d_logweight[2] still preserved\n")
+    pass &= check(d_logweight(ens)[3] ≈ -10.0, "raw d_logweight[3] still preserved\n")
+    pass &= check(d_logweight(ens)[4] ≈ 0.0, "raw d_logweight[4] still preserved\n")
 
     return pass
 end
@@ -365,7 +365,7 @@ function test_recursive_weight_update()
     # first iteration: uniform-ish histogram
     get_values(MonteCarloX.histogram(ens)) .= [10.0, 20.0, 30.0, 20.0, 10.0]
     update_logweight!(ens; mode=:recursive)
-    pass &= check(all(isfinite.(ens.log_cumweight)), "log_cumweight initialized\n")
+    pass &= check(all(isfinite.(log_cumweight(ens))), "log_cumweight initialized\n")
     w1 = copy(get_values(logweight(ens)))
 
     # second iteration: biased histogram (walker stuck at high end)
@@ -386,7 +386,7 @@ function test_recursive_weight_update()
     # verify accumulated precision grows across iterations
     # log_cumweight[1] covers the transition between bins 0-1, sampled in
     # iterations 1 and 3 — should have accumulated more than after iter 1
-    pass &= check(ens.log_cumweight[1] > -Inf, "accumulated precision is finite for sampled transitions\n")
+    pass &= check(log_cumweight(ens)[1] > -Inf, "accumulated precision is finite for sampled transitions\n")
 
     return pass
 end
@@ -409,8 +409,8 @@ function test_recursive_weight_correction()
     # with flat histogram and initial d_lw = [1, 1], the measured d_lw_ideal is:
     # d_lw_actual + log(H[k]) - log(H[k+1]) = 1 + 0 = 1 for both transitions
     # so d_lw should not change (the weights are already consistent with flat histogram)
-    pass &= check(ens.d_logweight[1] ≈ 1.0, "flat histogram preserves d_logweight[1]\n")
-    pass &= check(ens.d_logweight[2] ≈ 1.0, "flat histogram preserves d_logweight[2]\n")
+    pass &= check(d_logweight(ens)[1] ≈ 1.0, "flat histogram preserves d_logweight[1]\n")
+    pass &= check(d_logweight(ens)[2] ≈ 1.0, "flat histogram preserves d_logweight[2]\n")
 
     return pass
 end
@@ -420,7 +420,7 @@ function test_visited_range()
 
     bins = 0:1:10
     rng = MersenneTwister(42)
-    alg = MulticanonicalAlgorithm(rng, bins)
+    alg = MetropolisHastingsAlgorithm(rng, MulticanonicalEnsemble(bins))
     ens = logweight(alg)
 
     # initially empty
@@ -465,7 +465,7 @@ function test_warn_overwrite_toggle()
     # accumulate some precision
     get_values(MonteCarloX.histogram(ens)) .= [10.0, 20.0, 30.0, 20.0, 10.0]
     update_logweight!(ens; mode=:recursive)
-    pass &= check(ens.log_cumweight[1] > -Inf, "precision accumulated\n")
+    pass &= check(log_cumweight(ens)[1] > -Inf, "precision accumulated\n")
 
     # extend! should NOT warn when warn_overwrite=false
     # (just verify no error is thrown)

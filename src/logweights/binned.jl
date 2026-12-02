@@ -18,7 +18,6 @@ BinnedLogWeight(bins; kwargs...) = BinnedLogWeight(DEFAULT_OBSERVABLE, bins; kwa
 @inline obsname(::BinnedLogWeight{name}) where {name} = name
 
 @inline logweight(lw::BinnedLogWeight, x) = lw.table(x)
-@inline delta_logweight(lw::BinnedLogWeight, old, new) = lw.table[new] - lw.table[old]
 
 @inline table(lw::BinnedLogWeight) = lw.table
 @inline Base.getindex(lw::BinnedLogWeight, x) = lw.table[x]
@@ -26,3 +25,4 @@ BinnedLogWeight(bins; kwargs...) = BinnedLogWeight(DEFAULT_OBSERVABLE, bins; kwa
 @inline get_values(lw::BinnedLogWeight) = get_values(lw.table)
 @inline get_centers(lw::BinnedLogWeight, dim::Int=1) = get_centers(lw.table, dim)
 @inline get_edges(lw::BinnedLogWeight, dim::Int=1) = get_edges(lw.table, dim)
+@inline set!(lw::BinnedLogWeight, args...; kwargs...) = set!(lw.table, args...; kwargs...)

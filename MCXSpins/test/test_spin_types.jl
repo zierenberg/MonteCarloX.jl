@@ -46,7 +46,7 @@ end
 @testset "XY proposal width lives with the update call" begin
     sys = XYSystem([4, 4]; J=1.0)
     init!(sys, :random, rng=MersenneTwister(2))
-    alg = MetropolisAlgorithm(MersenneTwister(3); β=0.7)
+    alg = MetropolisAlgorithm(MersenneTwister(3), BoltzmannEnsemble(β=0.7))
     before = copy(sys.spins)
     for _ in 1:2000
         spin_flip!(sys, alg; Δθ=0.5)

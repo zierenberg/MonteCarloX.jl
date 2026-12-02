@@ -24,7 +24,6 @@ BoxLogWeight(lo::Real, hi::Real) = BoxLogWeight{DEFAULT_OBSERVABLE}(lo, hi)
 @inline obsname(::BoxLogWeight{name}) where {name} = name
 @inline isinside(lw::BoxLogWeight, x) = lw.lo <= x <= lw.hi
 @inline logweight(lw::BoxLogWeight, x) = isinside(lw, x) ? 0.0 : -Inf
-@inline delta_logweight(lw::BoxLogWeight, old, new) = logweight(lw, new)
 
 """
     validate(lw, x)

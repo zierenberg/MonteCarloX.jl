@@ -198,7 +198,7 @@ nothing #hide
 
 function hmc(logposterior, s0; n = 2_000, warmup = 500, seed = 42)
     rng  = Xoshiro(seed)
-    alg  = MetropolisAlgorithm(rng; β = 1.0)                  # judges ΔH, an energy difference
+    alg  = MetropolisAlgorithm(rng, BoltzmannEnsemble(β = 1.0))                  # judges ΔH, an energy difference
     step = AdaptiveStep(0.1; target = 0.65)
     s    = copy(s0)
 

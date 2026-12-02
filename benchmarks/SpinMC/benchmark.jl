@@ -42,7 +42,7 @@ end
 function mcx_heisenberg_m(T; L=8, therm=2_000, sweeps=5_000)
     sys = HeisenbergSystem([L, L, L]); N = L^3
     init!(sys, :random, rng=MersenneTwister(3))
-    alg = MetropolisAlgorithm(Xoshiro(4); β=1 / T)
+    alg = MetropolisAlgorithm(Xoshiro(4), BoltzmannEnsemble(β=1 / T))
     mcx_sweep!(sys, alg, therm * N)
     ms = [(mcx_sweep!(sys, alg, N); sqrt(sum(abs2, magnetization(sys))) / N) for _ in 1:sweeps]
     return mean(ms), std(ms) / sqrt(length(ms) / 100)
@@ -65,7 +65,7 @@ function main()
         end
         sys = HeisenbergSystem([8, 8, 8])
         init!(sys, :random, rng=MersenneTwister(2))
-        alg = MetropolisAlgorithm(Xoshiro(1); β=1 / T)
+        alg = MetropolisAlgorithm(Xoshiro(1), BoltzmannEnsemble(β=1 / T))
         mcx_sweep!(sys, alg, 200 * N)
         t_mcx = ns_per_flip(() -> mcx_sweep!(sys, alg, sweeps * N), sweeps * N)
         recfactor("SpinMC.jl (Heisenberg 8×8×8)", "T=$T", t_ref, t_mcx)

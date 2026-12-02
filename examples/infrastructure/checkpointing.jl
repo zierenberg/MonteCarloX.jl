@@ -42,7 +42,7 @@ seed = 42
 # Run the full simulation in one go and record the time series.
 
 ref_sys = System(0.0)
-ref_alg = MetropolisAlgorithm(Xoshiro(seed); β=β)
+ref_alg = MetropolisAlgorithm(Xoshiro(seed), BoltzmannEnsemble(β=β))
 
 ref_xs = Vector{Float64}(undef, n_total)
 for j in 1:n_total
@@ -61,7 +61,7 @@ ckpt_file = joinpath(ckpt_dir, "ckpt.mcx")
 # ### First half
 
 sys = System(0.0)
-alg = MetropolisAlgorithm(Xoshiro(seed); β=β)
+alg = MetropolisAlgorithm(Xoshiro(seed), BoltzmannEnsemble(β=β))
 
 ckpt = init_checkpoint(ckpt_file, (sys=sys, alg=alg, sample=0))
 

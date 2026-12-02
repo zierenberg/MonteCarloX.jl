@@ -23,14 +23,14 @@ function test_mcmc_constructors()
 
     # MetropolisAlgorithm convenience constructor with BoltzmannEnsemble
     β = 0.75
-    met = MetropolisAlgorithm(MersenneTwister(500); β=β)
+    met = MetropolisAlgorithm(MersenneTwister(500), BoltzmannEnsemble(β=β))
     pass &= check(logweight(met) isa LinearLogWeight, "LinearLogWeight created\n")
     pass &= check(balance(met) === MetropolisBalance(), "MetropolisAlgorithm uses Metropolis balance\n")
     pass &= check(met.steps == 0, "Metropolis steps == 0\n")
     pass &= check(met.accepted == 0, "Metropolis accepted == 0\n")
 
     # GlauberAlgorithm — same engine, Glauber balance
-    glauber = GlauberAlgorithm(MersenneTwister(777); β=0.8)
+    glauber = GlauberAlgorithm(MersenneTwister(777), BoltzmannEnsemble(β=0.8))
     pass &= check(glauber isa MetropolisHastingsAlgorithm, "Glauber builds MetropolisHastingsAlgorithm\n")
     pass &= check(balance(glauber) === GlauberBalance(), "GlauberAlgorithm uses Glauber balance\n")
     pass &= check(glauber.rng isa MersenneTwister, "Glauber rng stored\n")
@@ -38,7 +38,7 @@ function test_mcmc_constructors()
     pass &= check(glauber.accepted == 0, "Glauber accepted == 0\n")
 
     # HeatBathAlgorithm now carries an ensemble (no raw β field)
-    hb = HeatBathAlgorithm(MersenneTwister(778); β=0.8)
+    hb = HeatBathAlgorithm(MersenneTwister(778), BoltzmannEnsemble(β=0.8))
     pass &= check(hb isa AbstractMarkovChainMonteCarlo, "HeatBath is MCMC (under the umbrella)\n")
     pass &= check(hb.rng isa MersenneTwister, "HeatBath rng stored\n")
     pass &= check(logweight(hb) isa LinearLogWeight && coef(logweight(hb)) == -0.8, "HeatBath beta stored as the slope\n")
@@ -49,7 +49,7 @@ end
 
 function test_glauber_acceptance()
     rng = MersenneTwister(777)
-    glauber = GlauberAlgorithm(rng; β=0.8)
+    glauber = GlauberAlgorithm(rng, BoltzmannEnsemble(β=0.8))
 
     # strongly favorable move (large positive logR) should almost always be accepted
     logR = logweight(glauber)(-8.0)      # -β·ΔE with ΔE = -8 ⇒ logR ≈ +6.4
@@ -193,7 +193,7 @@ function test_metropolis_temperature()
 
         energy(x) = x^2
 
-        alg = MetropolisAlgorithm(rng; β=β)
+        alg = MetropolisAlgorithm(rng, BoltzmannEnsemble(β=β))
 
         measurements = Measurements([
             :timeseries => (x -> x) => Float64[]

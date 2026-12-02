@@ -56,7 +56,7 @@ if rerun || !isfile(lw_file)                                    # hide
 sys = IsingSystem([L, L])
 init!(sys, :random, rng = Xoshiro(1000))
 lw0 = BinnedObject(E, 0.0; boundary = NegInfBoundary())
-alg = WangLandauAlgorithm(Xoshiro(1000), lw0; logf = 1.0)
+alg = MetropolisHastingsAlgorithm(Xoshiro(1000), WangLandauEnsemble(lw0; logf = 1.0))
 ens = logweight(alg)
 
 W    = zeros(length(E), n_iter)   # accumulated log-weights after each iteration

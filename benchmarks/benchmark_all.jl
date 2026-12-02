@@ -66,7 +66,7 @@ nothing # hide
 function mcx_ising_time_seq(L, β; sweeps=5_000)
     sys = IsingSystem([L, L]); N = L * L
     init!(sys, :random, rng=MersenneTwister(2))
-    alg = MetropolisAlgorithm(Xoshiro(1); β=β)
+    alg = MetropolisAlgorithm(Xoshiro(1), BoltzmannEnsemble(β=β))
     mcx_sweep_seq!(sys, alg, 200)
     return ns_per_flip(() -> mcx_sweep_seq!(sys, alg, sweeps), sweeps * N)
 end

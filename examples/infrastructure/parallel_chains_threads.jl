@@ -62,7 +62,7 @@ betas_pt = set_betas(size(backend), 0.1, beta_ref, :geometric)
 # Merging samples from all chains does NOT fix this — you just get a
 # biased mixture of trapped chains.
 
-pc_algs = [MetropolisAlgorithm(Xoshiro(1000 + i); β=beta_ref) for i in 1:size(backend)]
+pc_algs = [MetropolisAlgorithm(Xoshiro(1000 + i), BoltzmannEnsemble(β=beta_ref)) for i in 1:size(backend)]
 pc      = ParallelChains(backend, pc_algs)
 pc_sys  = [System(0.0) for i in 1:size(backend)]
 
@@ -102,7 +102,7 @@ end
 # the barrier freely; exchanges propagate this to the cold replica,
 # producing correct bimodal sampling even at high beta.
 
-pt_algs = [MetropolisAlgorithm(Xoshiro(2000 + i); β=betas_pt[i]) for i in 1:size(backend)]
+pt_algs = [MetropolisAlgorithm(Xoshiro(2000 + i), BoltzmannEnsemble(β=betas_pt[i])) for i in 1:size(backend)]
 pt      = ParallelTempering(backend, pt_algs)
 pt_sys  = [System(0.0) for _ in 1:size(pt)]
 
@@ -154,7 +154,7 @@ end
 # Each chain runs a multicanonical sampler; after each iteration we merge
 # histograms to root, refine the logweight on root, and distribute the
 # new logweight back to all chains.
-pmuca_algs = [MulticanonicalAlgorithm(Xoshiro(3000 + i), Ebins) for i in 1:size(backend)]
+pmuca_algs = [MetropolisHastingsAlgorithm(Xoshiro(3000 + i), MulticanonicalEnsemble(Ebins)) for i in 1:size(backend)]
 pmuca      = ParallelMulticanonical(backend, pmuca_algs)
 pmuca_sys  = [System(0.0) for i in 1:size(backend)]
 

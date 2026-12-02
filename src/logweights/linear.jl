@@ -23,4 +23,3 @@ Coefficient of a linear log-weight; extends `StatsBase.coef`.
 @inline logweight(lw::LinearLogWeight, x::Real) = lw.slope * x
 @inline logweight(lw::LinearLogWeight, x::AbstractArray) = lw.slope * sum(x)
 @inline delta_logweight(lw::LinearLogWeight, Δ) = lw.slope * Δ
-@inline delta_logweight(lw::LinearLogWeight, old, new) = lw.slope * (new - old)

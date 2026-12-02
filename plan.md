@@ -369,13 +369,19 @@ a two-argument method saying what it does:
 reweight(args, source) = ImportanceWeights([-logweight(source, a) for a in args])
 ```
 
-### 3.7b Ensemble parameters are keyword-only and required  *(resolved 2026-12-02)*
+### 3.7b Ensemble parameters are keyword-only, and the `(rng; β)` constructors are gone  *(resolved 2026-12-02)*
 
 `BoltzmannEnsemble(0.5)` could read as β *or* T, and would silently sample the wrong
 distribution. So every preset takes keywords only, each required: `BoltzmannEnsemble(; β)` or
 `(; T)` (exactly one), `MicrocanonicalEnsemble(; E, ΔE)`, `GrandCanonicalEnsemble(; β, μ, V)`.
 The optional leading Symbol that renames the observable stays positional, since a Symbol
 cannot be confused with a parameter value.
+
+And the five `…(rng; β)` algorithm constructors are **retired** per rule 8, rather than merely
+gated: `MetropolisAlgorithm`, `GlauberAlgorithm`, `HeatBathAlgorithm`, `Wolff`,
+`SwendsenWang`. The target is always written out. 40 call sites migrated, including three
+inside `ParallelTempering` itself — which is the argument for the rule: the library was
+hiding the target from its own code.
 
 ### 3.8 MonteCarloX must not own an energy-shaped hook  *(resolved 2026-12-01: rejected)*
 
@@ -412,44 +418,35 @@ Separately and independently: all three sub-packages export a **different** `ene
 unqualified `energy` ambiguous. That is a real minor defect, but fixing it is not a reason to
 put `energy` in MCX's interface, and it can be settled on its own.
 
-### 3.9 Open: does `assert_linear` survive?  *(raised 2026-12-02)*
+### 3.9 The linearity gate: `delta_logweight` dispatches, `assert_linear` unexported  *(resolved 2026-12-02)*
 
-We already have `islinear`, so a separate `assert_linear(lw, what)` is just a throw-helper.
-Five callers, and they split in two:
-
-| Caller | When it runs | Verdict |
-|---|---|---|
-| `accept!(alg, Δ::Real)` (`metropolis_hastings.jl:83`) | **every step** | should become trait **dispatch**, so it const-folds and a nonlinear target handed a bare delta is a `MethodError` (§2.2) |
-| `HeatBathAlgorithm`, `NFoldRates`, `Wolff`, `SwendsenWang` | **once, at construction** | runtime check is arguably right: it runs once and `ArgumentError("heat bath needs a linear log-weight…")` beats a `MethodError` on an inner constructor |
-
-So the hot-path use definitely goes. The question is whether the four construction gates keep a
-named helper, inline `islinear(lw) || throw(...)` at each site, or move to trait dispatch for
-uniformity at the cost of message quality. **Johannes' instinct is that it drops out entirely.**
-Decide with the §2.2 trait gate, since that is what removes the only performance-relevant use.
-
-### 3.10 Open: does `delta_logweight` earn its place?  *(raised 2026-12-02)*
-
-It is derivable for three of the five types, so the question is fair:
-
-| Type | `delta_logweight(lw, old, new)` | Derivable from `logweight`? |
-|---|---|---|
-| `LinearLogWeight` | `c*(new-old)` | yes — and the 1-arg form is literally `logweight(lw, Δ)`, since a linear weight is homogeneous |
-| `BinnedLogWeight` | `t[new] - t[old]` | yes, same two lookups |
-| `FunctionLogWeight` | `f(new) - f(old)` | yes, same two calls |
-| `BoxLogWeight` | `logweight(lw, new)` — **not a difference** | **no**: `-Inf - (-Inf) = NaN` |
-| `LogFactorial` (unbuilt) | `-log(new)` when `new == old+1` | **no**: closed form, avoids two `lgamma`s |
-
-So the *hook* is needed — two types genuinely differ — but the generic case should be a
-fallback rather than five near-identical methods:
+`delta_logweight` turned out to have **zero callers** — exported but dead, since `accept!` used
+`logweight(ens, Δ)` for the linear path and an inline subtraction for the pair path. Rather than
+delete it, it becomes the gate:
 
 ```julia
-delta_logweight(lw, old, new) = logweight(lw, new) - logweight(lw, old)
-delta_logweight(lw, Δ) = logweight(lw, Δ)        # linear only, gated by the §2.2 trait
+accept!(alg, Δ::Real)  ->  delta_logweight(logweight(alg), Δ)
 ```
 
-with `BoxLogWeight` and `LogFactorial` specializing. That keeps the name (it says *intent* —
-`logweight(lw, Δ)` applied to a delta reads as a category error even though it is correct for
-linear weights) while deleting the redundant methods. Fold into the §2.2 trait-gate work.
+**defined only for linear log-weights.** A nonlinear target handed a bare delta is now
+
+```
+MethodError: no method matching delta_logweight(::BinnedLogWeight{:arg, …}, ::Float64)
+```
+
+— dispatch, not a runtime assert, so the check costs nothing and names the offending type.
+
+The **two-argument** `delta_logweight(lw, old, new)` is deleted: five near-identical methods,
+no callers, and even `BoxLogWeight` does not need its special case, because `validate`
+guarantees the chain starts inside, so `old` is always inside, `logweight(old) == 0`, and the
+plain difference is correct. (If `LogFactorial` ever lands, its closed form `-log(new)` is a
+real optimization and can reintroduce the method with evidence.)
+
+`assert_linear` stays only as the **construction-time** gate for heat bath, `NFoldRates`,
+`Wolff` and `SwendsenWang`, and is **unexported** — those run once, where
+`ArgumentError("heat bath needs a linear log-weight…")` beats a `MethodError` from an inner
+constructor. Trait dispatch was tried on paper and rejected for exactly that: it would report
+`no method matching _accept!(::NotLinear, …)`, which is worse for the reader than the sentence.
 
 ### 3.11 `NegInfBoundary` sign — confirmed correct  *(checked 2026-12-02)*
 
@@ -567,16 +564,83 @@ does not apply, since 1a already touched those files.
 the latency gate (G3) trips — the most likely failure in the whole plan, since every distinct
 combination is a fresh type — we know it is the type layer and not the adaptive rework.
 
-### Step 3b — adaptive log-weights
+### Step 3b — adaptive log-weights  *(done 2026-12-02)*
 
-`MulticanonicalLogWeight` / `WangLandauLogWeight` wrapping a `BinnedLogWeight`, with the
-`records` trait and `record!` / `update_logweight!` / `merge_state!` / `reset!`. Drops
-`record_visits::Bool` (becomes the trait, so it const-folds) and `warn_overwrite::Bool`
-(becomes a construction option).
+One type, three parts, matching the three things that actually vary across the flat-histogram
+family:
 
-**Why separate:** this is what makes log-weights composable, so it is where
-`LinearLogWeight(:E_pair, -β) + MulticanonicalLogWeight(:M2, bins)` first works. One gate
-failure then points at one cause.
+```julia
+mutable struct AdaptiveLogWeight{name,BO,S,P} <: AbstractLogWeight
+    table    :: BinnedLogWeight{name,BO}   # the weights
+    stats    :: S                          # what is recorded
+    protocol :: P                          # how stats become weights
+end
+```
+
+The name follows `AdaptiveStep`, which already means "tuned during the run from feedback the
+loop produces" — acceptance → step width there, visits → weight table here. Replica exchange is
+*not* in this family: it swaps log-weights rather than learning them. Simulated tempering would
+be (learned weights over a β index), which is the test that the boundary is in the right place.
+
+**Protocols**, so a method is a swap and not a type: `Multicanonical` (batch, `W -= ln H`, with
+Berg's `:recursive` mode), `WangLandau` (per visit, `logf` halved per iteration), **`SAMC`**
+(per visit, gain `t₀/max(t₀,tᶻ)` — Liang 2007; new, ~20 lines, no flatness test needed). The
+per-visit hook is `onvisit!(protocol, table, x)`, a no-op for batch protocols — which deleted
+Wang-Landau's bespoke `accept!` specialization, since the generic `record!` path now does the
+decrement.
+
+**Statistics** separated as `VisitHistogram` (counts + cumulative `ever` mask + visited range),
+so TMMC's transition matrix and metadynamics' deposited bias are additive later rather than a
+second restructure. `merge_statistics!(dst, src)` is the pooling hook; `merge_histograms!`
+stays as the collective over it.
+
+Dropped: `record_visits::Bool` (the `records` trait, const-folding). Kept: `warn_overwrite`,
+which the LJ-gas example sets. `flatness` stays in `monitoring.jl` taking a `BinnedObject`, so
+it works for every protocol including SAMC's convergence check; `smooth!` / `extend!` /
+`visited_range` moved to `src/logweights/`.
+
+The physics names are constructors: `MulticanonicalEnsemble`, `WangLandauEnsemble`,
+`SAMCEnsemble`. `MulticanonicalAlgorithm` / `WangLandauAlgorithm` **retired** with the
+Metropolis family — under this design they say nothing the log-weight does not.
+
+*Verified:* 4 suites pass; 21 examples run; **45/45 caches byte-identical**, which is the real
+result — Berg's recursion, `extend!` and `smooth!` were moved verbatim with only field access
+retargeted, so the numerics are unchanged by construction.
+
+**What 3b does *not* finish.** Composition now *builds*:
+`BoltzmannEnsemble(:E_pair; β) + MulticanonicalEnsemble(:M2, bins)`. But *evaluating* it needs
+the named payload, so `muca_BlumeCapel.jl` keeps its `CustomEnsemble` until **step 5** — that
+example is step 5's acceptance test, not 3b's.
+
+### 3.12 Reopened: the linearity gate should be visible at the accept site  *(raised 2026-12-02)*
+
+§3.9 made `delta_logweight(lw, Δ)` the gate by defining it only for linear log-weights. It
+works and costs nothing, but it **does not read**: someone looking at
+
+```julia
+logR = delta_logweight(logweight(alg), Δarg)
+```
+
+cannot see that the linearity requirement is enforced by a *missing method*. The constraint is
+invisible exactly where it matters.
+
+Resolution for **step 4**, which rewrites `accept!` anyway — separate the check from the
+computation:
+
+```julia
+function accept!(alg, Δ::Real; correction = 0)
+    lw = logweight(alg)
+    islinear(lw) || throw(ArgumentError(
+        "accept!(alg, Δ) needs a linear log-weight (a delta does not determine the " *
+        "change otherwise); got $(typeof(lw))"))
+    ...
+end
+```
+
+`islinear` is type-based, so the branch const-folds and the throw is dead code on the linear
+path — the same zero cost as the dispatch trick, with the requirement stated where it is read.
+`delta_logweight(lw, Δ)` then stays as the *computation* for linear weights and composites of
+them, and stops pretending to be a gate.
 
 ### Step 4 — the payload inversion  *(riskiest; own commit, nothing else in it)*
 

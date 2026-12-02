@@ -7,8 +7,8 @@ proposal is not stored here: it is the caller's move, which supplies coordinates
 [`accept!`](@ref) (or a whole log acceptance-ratio to [`accept_logratio!`](@ref)).
 
 The named constructors [`MetropolisAlgorithm`](@ref), [`GlauberAlgorithm`](@ref),
-[`MulticanonicalAlgorithm`](@ref) and [`WangLandauAlgorithm`](@ref) build this engine with the
-appropriate log-weight × balance; construct it directly for a custom combination.
+The named constructors [`MetropolisAlgorithm`](@ref) and [`GlauberAlgorithm`](@ref) pick the
+balance; the target is always explicit.
 
 Unified view of the ensemble score:
 - statistical mechanics: `logweight(x) = -β E(x)`
@@ -79,9 +79,9 @@ an asymmetric move); it also carries any additive log-target factor the ensemble
 not, such as a reference-process log-density. It defaults to `0` (symmetric proposal).
 """
 @inline function accept!(alg::MetropolisHastingsAlgorithm, Δarg::Real; correction::Real=0)
-    ens = logweight(alg)
-    assert_linear(ens, "accept!(alg, Δarg)")
-    logR = logweight(ens, Δarg)
+    # delta_logweight exists only for linear log-weights, so a nonlinear target handed a bare
+    # delta is a MethodError naming the type rather than a silently wrong acceptance.
+    logR = delta_logweight(logweight(alg), Δarg)
     # For the default (symmetric) call `correction` is the literal 0, so `iszero` folds at
     # compile time and the `+ correction` add is elided — the spin fast path stays add-free.
     return accept_logratio!(alg, iszero(correction) ? logR : logR + correction)
@@ -115,26 +115,20 @@ end
 
 """
     MetropolisAlgorithm(rng, ensemble)
-    MetropolisAlgorithm(rng; beta|β|T)
 
-Metropolis-dynamics sampler: the engine with [`MetropolisBalance`](@ref). The keyword form is
-the canonical-ensemble convenience (`BoltzmannEnsemble(β=β)`). Metropolis–Hastings needs no
-separate type — an asymmetric proposal folds into the `correction` keyword of [`accept!`](@ref).
+Metropolis-dynamics sampler: the engine with [`MetropolisBalance`](@ref). The target is always
+explicit — write `MetropolisAlgorithm(rng, BoltzmannEnsemble(β = β))`. Metropolis–Hastings needs
+no separate type: an asymmetric proposal folds into the `correction` keyword of
+[`accept!`](@ref).
 """
 MetropolisAlgorithm(rng::AbstractRNG, ensemble) =
     MetropolisHastingsAlgorithm(rng, ensemble, MetropolisBalance())
-#@REVIEW: should we even allow this? JZ votes for no, because not explicit. ParallelTempering it would be different due to naming. And even there, it is maybe better to adhere to the readability and clear API than to some unclear helper
-MetropolisAlgorithm(rng::AbstractRNG; kwargs...) =
-    MetropolisHastingsAlgorithm(rng, BoltzmannEnsemble(; kwargs...), MetropolisBalance())
 
 """
     GlauberAlgorithm(rng, ensemble)
-    GlauberAlgorithm(rng; beta|β|T)
 
 Glauber-dynamics sampler: the engine with [`GlauberBalance`](@ref) (logistic acceptance). For a
 two-state local update this coincides with single-site heat bath.
 """
 GlauberAlgorithm(rng::AbstractRNG, ensemble) =
     MetropolisHastingsAlgorithm(rng, ensemble, GlauberBalance())
-GlauberAlgorithm(rng::AbstractRNG; kwargs...) =
-    MetropolisHastingsAlgorithm(rng, BoltzmannEnsemble(; kwargs...), GlauberBalance())

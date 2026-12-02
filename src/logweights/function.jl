@@ -19,7 +19,6 @@ FunctionLogWeight(f; kwargs...) = FunctionLogWeight(DEFAULT_OBSERVABLE, f; kwarg
 
 @inline obsname(::FunctionLogWeight{name}) where {name} = name
 @inline logweight(lw::FunctionLogWeight, x) = lw.f(x)
-@inline delta_logweight(lw::FunctionLogWeight, old, new) = lw.f(new) - lw.f(old)
 @inline dimension(lw::FunctionLogWeight) = lw.dimension
 
 @inline _as_logweight(f) = FunctionLogWeight(f)

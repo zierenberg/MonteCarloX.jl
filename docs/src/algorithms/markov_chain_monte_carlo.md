@@ -8,7 +8,7 @@ This page sets up the vocabulary and API shared by every MCMC algorithm in Monte
 Concrete algorithms — [Metropolis-Hastings](metropolis.md), Heat bath, [Multicanonical](multicanonical.md), Wang-Landau, Replica exchange — are documented as subpages.
 
 !!! note "Naming"
-    `AbstractMarkovChainMonteCarlo` is the umbrella for the whole category. The accept/reject engine is `MetropolisHastingsAlgorithm{E,B,RNG}` (ensemble × balance × rng); `HeatBath` is a sibling concrete type under the *same* umbrella — direct conditional sampling with no accept step, hence no `accepted` counter. The friendly constructors `MetropolisAlgorithm`, `GlauberAlgorithm`, `MulticanonicalAlgorithm`, `WangLandauAlgorithm`, `HeatBathAlgorithm` build these. Old names (`Metropolis`, `Glauber`, `MarkovChainMonteCarlo`, `MCMC`, `AbstractImportanceSampling`, `AbstractMetropolis`, `AbstractHeatBath`) are kept as deprecated bindings and resolve with a warning.
+    `AbstractMarkovChainMonteCarlo` is the umbrella for the whole category. The accept/reject engine is `MetropolisHastingsAlgorithm{E,B,RNG}` (ensemble × balance × rng); `HeatBath` is a sibling concrete type under the *same* umbrella — direct conditional sampling with no accept step, hence no `accepted` counter. `MetropolisAlgorithm`, `GlauberAlgorithm` and `HeatBathAlgorithm` name the balance; the target is always passed explicitly.
 
 !!! note "Direct & importance sampling"
     Pure i.i.d. sampling from a tractable proposal and standard importance sampling (reweighting i.i.d. draws to a target) are not provided as dedicated algorithm types — they reduce to one-line idioms over two `AbstractEnsemble` objects. Genuinely scalable importance-sampling methods (annealed IS, SMC samplers, population MC, nested sampling, cross-entropy) all live under [Population Monte Carlo](population_monte_carlo.md).
@@ -125,7 +125,7 @@ using MonteCarloX, Random
 
 rng = Xoshiro(1)
 sys = ...                                          # AbstractSystem (from a companion package)
-alg = MetropolisAlgorithm(rng; β=0.44)             # ensemble × balance
+alg = MetropolisAlgorithm(rng, BoltzmannEnsemble(β=0.44))             # ensemble × balance
 
 measurements = Measurements(
     [:energy => energy => Float64[]],
@@ -144,7 +144,7 @@ end
 println("acceptance: ", acceptance_rate(alg))
 ```
 
-Swap `MetropolisAlgorithm` for `MulticanonicalAlgorithm` or `WangLandauAlgorithm`, and the loop body needs one change: the ensemble is non-linear, so the system forms the log-ratio from absolute values — pass `(arg_new, arg_old)` to `accept!`.
+Swap `BoltzmannEnsemble` for `MulticanonicalEnsemble` or `WangLandauEnsemble`, and the loop body needs one change: the ensemble is non-linear, so the system forms the log-ratio from absolute values — pass `(arg_new, arg_old)` to `accept!`.
 
 ### Bayesian variant: same loop, different ensemble
 
@@ -181,7 +181,7 @@ Only the ensemble, the algorithm carrier, and the form of `accept!` differ.
 | Sample equilibrium at fixed temperature or a fixed posterior | [`Metropolis`](metropolis.md) (also: `Glauber`) |
 | Update one coordinate at a time from its exact conditional distribution | `HeatBath` (also: Gibbs sampling) |
 | Sample across free-energy barriers using pre-computed flat-histogram weights | [`Multicanonical`](multicanonical.md) |
-| Estimate the density of states without prior knowledge of the weights | `WangLandauAlgorithm` |
+| Estimate the density of states without prior knowledge of the weights | `WangLandauEnsemble` |
 | Overcome critical slowing-down with parallel chains at different parameters | `ReplicaExchange` (also: `ParallelTempering`) |
 
 ## Diagnostics

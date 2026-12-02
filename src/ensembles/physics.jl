@@ -47,3 +47,68 @@ function GrandCanonicalEnsemble(; beta=nothing, β=nothing, T=nothing,
     m === nothing && throw(ArgumentError("specify the chemical potential `mu`/`μ`"))
     return LinearLogWeight(:E, -b) + LinearLogWeight(:N, log(exp(b * m) * V))
 end
+
+#### Generalized ensembles ####
+#
+# Each is an AdaptiveLogWeight: the same table and statistics, a different protocol.
+
+"""
+    MulticanonicalEnsemble([obs,] bins; init=0.0, mode=:simple, smooth_window=0, warn_overwrite=true)
+
+Flat-histogram ensemble learned iteratively (Berg-Neuhaus): sample under the current weights,
+then `update_logweight!` reshapes them from the recorded histogram, and `reset!` clears it
+between iterations. The converged weights are `-ln g` up to a constant.
+"""
+function MulticanonicalEnsemble(obs::Symbol, bins; init::Real = 0.0, mode::Symbol = :simple,
+                                smooth_window::Integer = 0, warn_overwrite::Bool = true)
+    t = bins isa BinnedLogWeight ? bins :
+        BinnedLogWeight(obs, bins isa BinnedObject ? bins :
+                             BinnedObject(bins, float(init); boundary = NegInfBoundary()))
+    n = length(get_values(t))
+    return AdaptiveLogWeight(t, VisitHistogram(zero(table(t))),
+                             Multicanonical(n; mode, smooth_window); warn_overwrite)
+end
+MulticanonicalEnsemble(bins; kwargs...) = MulticanonicalEnsemble(DEFAULT_OBSERVABLE, bins; kwargs...)
+
+# Explicit statistics buffer, e.g. to share or pre-seed it.
+function MulticanonicalEnsemble(obs::Symbol, table::BinnedObject, counts::BinnedObject;
+                                mode::Symbol = :simple, smooth_window::Integer = 0,
+                                warn_overwrite::Bool = true)
+    t = BinnedLogWeight(obs, table)
+    return AdaptiveLogWeight(t, VisitHistogram(counts),
+                             Multicanonical(length(get_values(t)); mode, smooth_window); warn_overwrite)
+end
+MulticanonicalEnsemble(table::BinnedObject, counts::BinnedObject; kwargs...) =
+    MulticanonicalEnsemble(DEFAULT_OBSERVABLE, table, counts; kwargs...)
+
+"""
+    WangLandauEnsemble([obs,] bins; init=0.0, logf=1.0, power=0.5, rebase=true, boundary=ErrorBoundary())
+
+Flat-histogram ensemble learned on the fly (Wang-Landau 2001): every accepted visit lowers that
+bin by `logf`, and each `update_logweight!` shrinks `logf` by `power`.
+"""
+function WangLandauEnsemble(obs::Symbol, bins; init::Real = 0.0, logf::Real = 1.0,
+                            power::Real = 0.5, rebase::Bool = true,
+                            boundary::AbstractBoundary = ErrorBoundary(), warn_overwrite::Bool = true)
+    t = bins isa BinnedLogWeight ? bins :
+        BinnedLogWeight(obs, bins isa BinnedObject ? bins :
+                             BinnedObject(bins, float(init); boundary = boundary))
+    return AdaptiveLogWeight(t, VisitHistogram(zero(table(t))),
+                             WangLandau(; logf, power, rebase); warn_overwrite)
+end
+WangLandauEnsemble(bins; kwargs...) = WangLandauEnsemble(DEFAULT_OBSERVABLE, bins; kwargs...)
+
+"""
+    SAMCEnsemble([obs,] bins; init=0.0, t0=1000.0, ζ=1.0, boundary=ErrorBoundary())
+
+Stochastic-approximation ensemble (Liang 2007): Wang-Landau with the gain `t₀/max(t₀, tᶻ)`
+decaying on its own schedule, so no flatness test and no iteration boundary are needed.
+"""
+function SAMCEnsemble(obs::Symbol, bins; init::Real = 0.0, t0::Real = 1000.0, ζ::Real = 1.0,
+                      boundary::AbstractBoundary = ErrorBoundary(), warn_overwrite::Bool = true)
+    t = bins isa BinnedLogWeight ? bins :
+        BinnedLogWeight(obs, bins isa BinnedObject ? bins :
+                             BinnedObject(bins, float(init); boundary = boundary))
+    return AdaptiveLogWeight(t, VisitHistogram(zero(table(t))), SAMC(; t0, ζ); warn_overwrite)
+end
+SAMCEnsemble(bins; kwargs...) = SAMCEnsemble(DEFAULT_OBSERVABLE, bins; kwargs...)

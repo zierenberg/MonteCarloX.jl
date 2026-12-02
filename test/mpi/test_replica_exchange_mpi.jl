@@ -22,7 +22,7 @@ chk(cond, msg) = (cond || (println("rank $rank FAIL: $msg"); global pass = false
 
 # One replica per rank on a β-ladder: rank 0 is cold (β=1.0), rank 1 hot (β=0.5).
 betas = [1.0, 0.5]
-alg = MetropolisAlgorithm(MersenneTwister(100 + rank); β = betas[rank + 1])
+alg = MetropolisAlgorithm(MersenneTwister(100 + rank), BoltzmannEnsemble(β = betas[rank + 1]))
 pt  = ParallelTempering(MPIBackend(comm), alg)
 
 chk(pt isa MonteCarloX.ReplicaExchange{<:MonteCarloX.MPIBackend}, "MPI ReplicaExchange type")

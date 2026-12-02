@@ -45,11 +45,7 @@ _one_observable(lw) = length(unique(observables(lw))) == 1 ? nothing : throw(Arg
 end
 @inline function delta_logweight(lw::CompositeLogWeight, Δ)
     _one_observable(lw)
-    return _sum_delta(terms(lw), Δ)
-end
-@inline function delta_logweight(lw::CompositeLogWeight, old, new)
-    _one_observable(lw)
-    return _sum_delta(terms(lw), old, new)
+    return _sum_delta(terms(lw), Δ)     # MethodError unless every term is linear
 end
 
 StatsBase.coef(lw::CompositeLogWeight) = (_one_observable(lw); sum(coef, terms(lw)))

@@ -148,7 +148,7 @@ pt_threads_file = joinpath(datadir, "pt_Ising2D_threads.tsv")      # hide
 if Threads.nthreads() > 1 && (rerun || !isfile(pt_threads_file))   # hide
 backend = init(:threads)
 betas_p = set_betas(size(backend), inv(Tmax), inv(Tmin), :uniform)
-algs    = [MetropolisAlgorithm(Xoshiro(seed + i); β = betas_p[i]) for i in 1:size(backend)]
+algs    = [MetropolisAlgorithm(Xoshiro(seed + i), BoltzmannEnsemble(β = betas_p[i])) for i in 1:size(backend)]
 pt      = ParallelTempering(backend, algs)
 systems = [IsingSystem([L, L]) for _ in 1:size(pt)]
 for i in 1:size(pt); init!(systems[i], :random; rng = algs[i].rng); end

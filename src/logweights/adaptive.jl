@@ -1,101 +1,92 @@
-"""
-    MulticanonicalEnsemble(bins; init=0.0, record_visits=true, smooth_window=0)
+#### Adaptive log-weights ####
+#
+# A log-weight that is learned from the simulation's own statistics, rather than given. Three
+# parts, matching the three things that vary across the flat-histogram family:
+#
+#     table     the weights themselves (a BinnedLogWeight)
+#     stats     what is recorded      (src/logweights/statistics.jl)
+#     protocol  how stats become weights (src/logweights/protocols.jl)
+#
+# `AdaptiveStep` tunes a proposal width from acceptance feedback; this tunes a weight table from
+# visit feedback. The physics names — MulticanonicalEnsemble, WangLandauEnsemble, SAMCEnsemble —
+# are constructors over this one type (src/ensembles/physics.jl).
 
-Iteratively-learned flat-histogram ensemble over a binned observable (energy, order
-parameter, ...). It holds the current log-weights `W` and a visit `histogram` over `bins`;
-sampling with `logweight = W` targets a flat histogram, so one chain covers the whole range
-and the density of states follows from the converged weights.
-
-Run in iterations: sample, then `update_logweight!(ens; mode=:simple|:recursive)` refines `W`
-from the recorded histogram, and `reset!` clears the histogram between iterations. Monitor and shape
-convergence with [`flatness`](@ref), [`Roundtrips`](@ref), [`smooth!`](@ref), [`extend!`](@ref)
-and [`visited_range`](@ref). `bins` is a range/vector of bin edges (or a `BinnedObject`);
-`init` sets the initial flat log-weight.
-"""
-mutable struct MulticanonicalEnsemble{BO<:BinnedObject} <: AbstractLogWeight
-    logweight::BO
-    histogram::BO
-    d_logweight::Vector{Float64}     # n-1: d_logweight[k] = W[k+1] - W[k]
-    log_cumweight::Vector{Float64}   # n-1: cumulative statistical weight per transition
-    record_visits::Bool
-    warn_overwrite::Bool
-    smooth_window::Int
-    visited_min::Float64
-    visited_max::Float64
-
-    function MulticanonicalEnsemble(logweight::BO, histogram::BO;
-            record_visits::Bool=true, warn_overwrite::Bool=true, smooth_window::Int=0) where {BO<:BinnedObject}
-        _assert_same_domain(logweight, histogram)
-        n = length(logweight.values)
-        d_lw = Vector{Float64}(undef, n - 1)
-        @inbounds for k in 1:n-1
-            d_lw[k] = logweight.values[k+1] - logweight.values[k]
-        end
-        log_cumweight = fill(-Inf, n - 1)
-        new{BO}(logweight, histogram, d_lw, log_cumweight, record_visits, warn_overwrite, smooth_window, Inf, -Inf)
-    end
-end
-MulticanonicalEnsemble(logweight::BO; histogram=nothing, kwargs...) where {BO<:BinnedObject} =
-    MulticanonicalEnsemble(logweight, histogram === nothing ? zero(logweight) : histogram; kwargs...)
-
-function MulticanonicalEnsemble(bins; init::Real=0.0, kwargs...)
-    lw = bins isa BinnedObject ? bins : BinnedObject(bins, float(init), boundary=NegInfBoundary())
-    histogram = zero(lw)
-    return MulticanonicalEnsemble(lw, histogram; kwargs...)
+mutable struct AdaptiveLogWeight{name,BO<:BinnedObject,S<:AbstractStatistics,P<:AbstractProtocol} <: AbstractLogWeight
+    table          :: BinnedLogWeight{name,BO}
+    stats          :: S
+    protocol       :: P
+    warn_overwrite :: Bool
 end
 
-@inline logweight(e::MulticanonicalEnsemble, arg) = e.logweight(arg)
-@inline delta_logweight(e::MulticanonicalEnsemble, old, new) = e.logweight[new] - e.logweight[old]
+function AdaptiveLogWeight(table::BinnedLogWeight{name,BO}, stats::AbstractStatistics,
+                           protocol::AbstractProtocol; warn_overwrite::Bool = true) where {name,BO}
+    _assert_same_domain(table.table, histogram(stats))
+    lw = AdaptiveLogWeight{name,BO,typeof(stats),typeof(protocol)}(table, stats, protocol, warn_overwrite)
+    protocol isa Multicanonical && _differentiate!(lw)
+    return lw
+end
 
-@inline table(e::MulticanonicalEnsemble) = e.logweight
-@inline Base.getindex(e::MulticanonicalEnsemble, x) = e.logweight[x]
-@inline Base.setindex!(e::MulticanonicalEnsemble, v, x) = (e.logweight[x] = v)
-@inline get_values(e::MulticanonicalEnsemble) = get_values(e.logweight)
-@inline get_centers(e::MulticanonicalEnsemble, dim::Int=1) = get_centers(e.logweight, dim)
-@inline get_edges(e::MulticanonicalEnsemble, dim::Int=1) = get_edges(e.logweight, dim)
-@inline set!(e::MulticanonicalEnsemble, args...; kwargs...) = set_logweight!(e, args...; kwargs...)
+@inline obsname(::AdaptiveLogWeight{name}) where {name} = name
+@inline records(::AdaptiveLogWeight) = true
+@inline logweight(lw::AdaptiveLogWeight, x) = logweight(lw.table, x)
 
-# Clears the histogram only: the learned weights and the cumulative visited range survive.
-function reset!(e::MulticanonicalEnsemble)
-    h = get_values(e.histogram)
-    fill!(h, zero(eltype(h)))
+#### the weight table ####
+
+@inline table(lw::AdaptiveLogWeight) = table(lw.table)
+@inline Base.getindex(lw::AdaptiveLogWeight, x) = lw.table[x]
+@inline Base.setindex!(lw::AdaptiveLogWeight, v, x) = (lw.table[x] = v)
+@inline get_values(lw::AdaptiveLogWeight) = get_values(lw.table)
+@inline get_centers(lw::AdaptiveLogWeight, dim::Int = 1) = get_centers(lw.table, dim)
+@inline get_edges(lw::AdaptiveLogWeight, dim::Int = 1) = get_edges(lw.table, dim)
+@inline set!(lw::AdaptiveLogWeight, args...; kwargs...) = set_logweight!(lw, args...; kwargs...)
+
+#### the recorded statistics ####
+
+@inline statistics(lw::AdaptiveLogWeight) = lw.stats
+@inline histogram(lw::AdaptiveLogWeight) = histogram(lw.stats)
+@inline visited(lw::AdaptiveLogWeight) = visited(lw.stats)
+@inline visited_range(lw::AdaptiveLogWeight) = visited_range(lw.stats)
+@inline merge_statistics!(dst::AdaptiveLogWeight, src::AdaptiveLogWeight) =
+    (merge_statistics!(dst.stats, src.stats); dst)
+
+# One accepted visit: record it, then let the protocol touch the table (Wang-Landau and SAMC
+# decrement the visited bin; multicanonical waits for the iteration boundary).
+@inline function record!(lw::AdaptiveLogWeight, x)
+    record!(lw.stats, x)
+    onvisit!(lw.protocol, lw.table, x)
     return nothing
 end
 
-@inline histogram(e::MulticanonicalEnsemble) = e.histogram
+reset!(lw::AdaptiveLogWeight) = reset!(lw.stats)
 
-@inline records(ens::MulticanonicalEnsemble) = ens.record_visits
+#### the protocol ####
+
+@inline protocol(lw::AdaptiveLogWeight) = lw.protocol
 
 """
-    visited_range(ens::MulticanonicalEnsemble)
+    d_logweight(lw)
 
-Return `(x_min, x_max)` of the cumulative visited range across all iterations.
-The range only grows — `reset!` does not shrink it.
-Returns `(Inf, -Inf)` if no visits have been recorded yet.
+Per-transition weight differences `W[k+1] - W[k]` that the multicanonical recursion accumulates.
 """
-@inline visited_range(ens::MulticanonicalEnsemble) = (ens.visited_min, ens.visited_max)
+@inline d_logweight(lw::AdaptiveLogWeight) = lw.protocol.d_logweight
 
-@inline function record!(ens::MulticanonicalEnsemble, x_vis)
-    h = ens.histogram
-    # multidimensional aspects should be handled by the BinnedObject indexing.
-    h[x_vis] += 1
-    x = Float64(x_vis)
-    if x < ens.visited_min
-        ens.visited_min = x
-    end
-    if x > ens.visited_max
-        ens.visited_max = x
-    end
-    return nothing
-end
+"""
+    log_cumweight(lw)
+
+Cumulative statistical weight behind each entry of [`d_logweight`](@ref).
+"""
+@inline log_cumweight(lw::AdaptiveLogWeight) = lw.protocol.log_cumweight
+@inline modification_factor(lw::AdaptiveLogWeight) = modification_factor(lw.protocol)
+@inline set_modification_factor!(lw::AdaptiveLogWeight, logf::Real) =
+    (set_modification_factor!(lw.protocol, logf); lw)
 
 #### d_logweight ↔ logweight synchronization ####
 
 # Derive d_logweight from current logweight values: d_logweight[k] = W[k+1] - W[k]
-function _differentiate!(e::MulticanonicalEnsemble)
-    log_w = e.logweight.values
-    @inbounds for k in 1:length(e.d_logweight)
-        e.d_logweight[k] = log_w[k+1] - log_w[k]
+function _differentiate!(e::AdaptiveLogWeight)
+    log_w = get_values(e)
+    @inbounds for k in 1:length(e.protocol.d_logweight)
+        e.protocol.d_logweight[k] = log_w[k+1] - log_w[k]
     end
     return nothing
 end
@@ -104,13 +95,13 @@ end
 # When `smooth_window > 0`, a moving-average filter is applied to a temporary copy
 # of d_logweight before integration. This smooths the logweight used for sampling
 # while preserving the raw statistical d_logweight values.
-function _integrate!(e::MulticanonicalEnsemble)
-    log_w = e.logweight.values
-    d_lw = e.d_logweight
+function _integrate!(e::AdaptiveLogWeight)
+    log_w = get_values(e)
+    d_lw = e.protocol.d_logweight
     n_dlw = length(d_lw)
 
-    if e.smooth_window > 1 && n_dlw > 0
-        hw = div(e.smooth_window, 2)
+    if e.protocol.smooth_window > 1 && n_dlw > 0
+        hw = div(e.protocol.smooth_window, 2)
         @inbounds for k in 1:n_dlw
             lo = max(k - hw, 1)
             hi = min(k + hw, n_dlw)
@@ -129,23 +120,23 @@ function _integrate!(e::MulticanonicalEnsemble)
 end
 
 """
-    set_logweight!(ens::MulticanonicalEnsemble, args...)
+    set_logweight!(ens::AdaptiveLogWeight, args...)
 
 Set logweight values and synchronize d_logweight.
 Accepts the same arguments as `set!(::BinnedObject, ...)`.
 """
-function set_logweight!(ens::MulticanonicalEnsemble, args...; kwargs...)
-    set!(ens.logweight, args...; kwargs...)
+function set_logweight!(ens::AdaptiveLogWeight, args...; kwargs...)
+    set!(ens.table, args...; kwargs...)
     _differentiate!(ens)
     return nothing
 end
 
 # Emit a warning when overwriting d_logweight in regions where the recursive
 # update has accumulated precision (i.e. the estimate was data-driven).
-function _warn_overwrite_overwrite(e::MulticanonicalEnsemble, idx_range)
+function _warn_overwrite_overwrite(e::AdaptiveLogWeight, idx_range)
     e.warn_overwrite || return nothing
     @inbounds for k in idx_range
-        if 1 <= k <= length(e.log_cumweight) && e.log_cumweight[k] > -Inf
+        if 1 <= k <= length(e.protocol.log_cumweight) && e.protocol.log_cumweight[k] > -Inf
             @warn "Overwriting d_logweight where recursive precision has been accumulated. " *
                   "This discards converged weight estimates."
             return nothing
@@ -157,7 +148,7 @@ end
 #### Weight update ####
 
 """
-    update_logweight!(e::MulticanonicalEnsemble; mode=:simple)
+    update_logweight!(e::AdaptiveLogWeight; mode=:simple)
 
 Update logweights from the current histogram.
 
@@ -191,7 +182,9 @@ Update logweights from the current histogram.
   The estimate ``\\Delta_k^{\\mathrm{est}}`` uses the actual ``logweight`` to
   correctly account for this.
 """
-function update_logweight!(e::MulticanonicalEnsemble; mode::Symbol=:simple)
+update_logweight!(lw::AdaptiveLogWeight; kwargs...) = _update!(lw.protocol, lw; kwargs...)
+
+function _update!(p::Multicanonical, e::AdaptiveLogWeight; mode::Symbol = p.mode)
     if mode === :simple
         _update_simple!(e)
     elseif mode === :recursive
@@ -202,11 +195,25 @@ function update_logweight!(e::MulticanonicalEnsemble; mode::Symbol=:simple)
     return nothing
 end
 
-function _update_simple!(e::MulticanonicalEnsemble)
-    @inbounds for idx in eachindex(e.histogram.values)
-        h = e.histogram.values[idx]
+function _update!(p::WangLandau, e::AdaptiveLogWeight; power::Real = p.power, rebase::Bool = p.rebase)
+    p.logf *= power
+    mark_visited!(e.stats)
+    seen = visited(e)
+    if rebase && any(seen)
+        w = get_values(e)
+        w[seen] .-= minimum(w[seen])
+    end
+    return nothing
+end
+
+# The gain decays on its own schedule, so there is no iteration boundary to act on.
+_update!(::SAMC, ::AdaptiveLogWeight) = nothing
+
+function _update_simple!(e::AdaptiveLogWeight)
+    @inbounds for idx in eachindex(get_values(histogram(e)))
+        h = get_values(histogram(e))[idx]
         logh = h > 0 ? log(h) : 0.0
-        e.logweight.values[idx] -= logh
+        get_values(e)[idx] -= logh
     end
     _differentiate!(e)
 end
@@ -214,14 +221,14 @@ end
 # Multicanonical recursion (Berg, J. Stat. Phys. 82, 323, 1996;
 # Janke, Physica A 254, 164, 1998;
 # Zierenberg, Dissertation, Universität Leipzig, 2016, §5.4.2).
-function _update_recursive!(e::MulticanonicalEnsemble)
-    n = length(e.logweight.values)
+function _update_recursive!(e::AdaptiveLogWeight)
+    n = length(get_values(e))
     n >= 2 || return
 
-    log_w    = e.logweight.values
-    d_lw     = e.d_logweight
-    log_cumw = e.log_cumweight
-    hist     = e.histogram.values
+    log_w    = get_values(e)
+    d_lw     = e.protocol.d_logweight
+    log_cumw = e.protocol.log_cumweight
+    hist     = get_values(histogram(e))
 
     @inbounds for k in 1:n-1
         hist[k] > 0 && hist[k+1] > 0 || continue
@@ -255,7 +262,7 @@ end
 #### Weight correction helpers ####
 
 """
-    extend!(e::MulticanonicalEnsemble, direction::Symbol; anchor::Real, slope::Real, limit::Real=NaN)
+    extend!(e::AdaptiveLogWeight, direction::Symbol; anchor::Real, slope::Real, limit::Real=NaN)
 
 Extend logweights by setting a constant d_logweight (slope) from `anchor`
 toward the domain boundary (or up to `limit`).
@@ -270,8 +277,8 @@ Common slopes:
 - Boltzmann extension: `slope = -β`
 - From neighbors: `slope = (logweight(b) - logweight(a)) / (b - a)`
 """
-function extend!(e::MulticanonicalEnsemble, direction::Symbol; anchor::Real, slope::Real, limit::Real=NaN)
-    cs = get_centers(e.logweight, 1)
+function extend!(e::AdaptiveLogWeight, direction::Symbol; anchor::Real, slope::Real, limit::Real=NaN)
+    cs = get_centers(e.table, 1)
     n = length(cs)
     if direction === :low
         idx_anchor = clamp(searchsortedlast(cs, Float64(anchor)), 1, n)
@@ -294,28 +301,28 @@ function extend!(e::MulticanonicalEnsemble, direction::Symbol; anchor::Real, slo
     _warn_overwrite_overwrite(e, k_first:k_last)
 
     # Set d_logweight[k] = slope * dx for each transition in range
-    log_w = e.logweight.values
+    log_w = get_values(e)
     @inbounds for k in k_first:k_last
         dx = cs[k+1] - cs[k]
-        e.d_logweight[k] = slope * dx
+        e.protocol.d_logweight[k] = slope * dx
     end
 
     # Local integration from anchor to preserve anchor value.
     # For :low, integrate backward from anchor; for :high, integrate forward.
     if direction === :low
         @inbounds for k in k_last:-1:k_first
-            log_w[k] = log_w[k+1] - e.d_logweight[k]
+            log_w[k] = log_w[k+1] - e.protocol.d_logweight[k]
         end
     else
         @inbounds for k in k_first:k_last
-            log_w[k+1] = log_w[k] + e.d_logweight[k]
+            log_w[k+1] = log_w[k] + e.protocol.d_logweight[k]
         end
     end
     return nothing
 end
 
 """
-    smooth!(e::MulticanonicalEnsemble, x_range::Tuple{Real,Real}; window::Int=3)
+    smooth!(e::AdaptiveLogWeight, x_range::Tuple{Real,Real}; window::Int=3)
 
 Apply a rectangular (moving-average) filter of width `window` to the
 d_logweight values in `[x_range[1], x_range[2]]`.
@@ -324,9 +331,9 @@ This modifies the raw d_logweight values directly. For non-destructive
 smoothing applied only to the logweight (preserving raw d_logweight),
 set `smooth_window` on the ensemble instead.
 """
-function smooth!(e::MulticanonicalEnsemble, x_range::Tuple{Real,Real}; window::Int=3)
+function smooth!(e::AdaptiveLogWeight, x_range::Tuple{Real,Real}; window::Int=3)
     window >= 1 || throw(ArgumentError("window must be >= 1"))
-    cs = get_centers(e.logweight, 1)
+    cs = get_centers(e.table, 1)
     n = length(cs)
     n_dlw = n - 1
     x_lo, x_hi = minmax(x_range[1], x_range[2])
@@ -340,7 +347,7 @@ function smooth!(e::MulticanonicalEnsemble, x_range::Tuple{Real,Real}; window::I
     _warn_overwrite_overwrite(e, k_left:k_right)
 
     hw = div(window, 2)
-    original = copy(e.d_logweight)
+    original = copy(e.protocol.d_logweight)
     @inbounds for k in k_left:k_right
         lo = max(k - hw, 1)
         hi = min(k + hw, n_dlw)
@@ -348,7 +355,7 @@ function smooth!(e::MulticanonicalEnsemble, x_range::Tuple{Real,Real}; window::I
         for j in lo:hi
             s += original[j]
         end
-        e.d_logweight[k] = s / (hi - lo + 1)
+        e.protocol.d_logweight[k] = s / (hi - lo + 1)
     end
 
     _integrate!(e)

@@ -54,7 +54,7 @@ function benchmark_case(case::AbstractString, mode::AbstractString,
     sys = setup isa Tuple ? setup[1] : setup
     Δ = setup isa Tuple ? setup[2] : nothing
     init!(sys, init_type; rng=rng_sys)
-    alg = MetropolisAlgorithm(make_rng(seed + 1); β=β)
+    alg = MetropolisAlgorithm(make_rng(seed + 1), BoltzmannEnsemble(β=β))
 
     if pre_relax_chain
         # Chain translations preserve internal geometry; short monomer relaxation helps

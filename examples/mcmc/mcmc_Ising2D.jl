@@ -35,7 +35,7 @@ seed = 42;
 #
 # We benchmark a single `spin_flip!` step for each.
 
-alg_bench = MetropolisAlgorithm(Xoshiro(seed); β=β)
+alg_bench = MetropolisAlgorithm(Xoshiro(seed), BoltzmannEnsemble(β=β))
 
 sys_lattice = IsingSystem([L, L])
 init!(sys_lattice, :random, rng=Xoshiro(seed))
@@ -165,7 +165,7 @@ nothing #hide
 
 sys_meta = IsingSystem([L, L])
 init!(sys_meta, :random, rng=Xoshiro(seed))
-res_meta = run_chain!(sys_meta, MetropolisAlgorithm(Xoshiro(seed); β=β))
+res_meta = run_chain!(sys_meta, MetropolisAlgorithm(Xoshiro(seed), BoltzmannEnsemble(β=β)))
 
 plot_algorithms([res_meta], ["Metropolis"])
 
@@ -178,7 +178,7 @@ plot_algorithms([res_meta], ["Metropolis"])
 
 sys_hb = IsingSystem([L, L])
 init!(sys_hb, :random, rng=Xoshiro(seed))
-res_hb = run_chain!(sys_hb, HeatBathAlgorithm(Xoshiro(seed); β=β))
+res_hb = run_chain!(sys_hb, HeatBathAlgorithm(Xoshiro(seed), BoltzmannEnsemble(β=β)))
 
 plot_algorithms([res_hb], ["HeatBath"])
 
@@ -191,7 +191,7 @@ plot_algorithms([res_hb], ["HeatBath"])
 
 sys_gla = IsingSystem([L, L])
 init!(sys_gla, :random, rng=Xoshiro(seed))
-res_gla = run_chain!(sys_gla, GlauberAlgorithm(Xoshiro(seed); β=β))
+res_gla = run_chain!(sys_gla, GlauberAlgorithm(Xoshiro(seed), BoltzmannEnsemble(β=β)))
 
 plot_algorithms([res_gla], ["Glauber"])
 

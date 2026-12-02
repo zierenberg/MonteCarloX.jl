@@ -55,8 +55,8 @@ end
                       delta_energy(eq, i, Int8(-eq.spins[i]))) for i in 1:36)
     @test dev == 0
 
-    alg_nr = GlauberAlgorithm(MersenneTwister(5); β=0.5)
-    alg_eq = GlauberAlgorithm(MersenneTwister(5); β=0.5)
+    alg_nr = GlauberAlgorithm(MersenneTwister(5), BoltzmannEnsemble(β=0.5))
+    alg_eq = GlauberAlgorithm(MersenneTwister(5), BoltzmannEnsemble(β=0.5))
     for _ in 1:50 * 36
         spin_flip!(nr, alg_nr)
         spin_flip!(eq, alg_eq)
@@ -69,8 +69,8 @@ end
     init!(nb, :random, rng=rng)
     bc = BlumeCapelSystem([6, 6]; J=1, D=0.75)
     set_spins!(bc, nb.spins)
-    alg_nb = GlauberAlgorithm(MersenneTwister(6); β=0.5)
-    alg_bc = GlauberAlgorithm(MersenneTwister(6); β=0.5)
+    alg_nb = GlauberAlgorithm(MersenneTwister(6), BoltzmannEnsemble(β=0.5))
+    alg_bc = GlauberAlgorithm(MersenneTwister(6), BoltzmannEnsemble(β=0.5))
     for _ in 1:50 * 36
         spin_flip!(nb, alg_nb)
         spin_flip!(bc, alg_bc)
@@ -103,7 +103,7 @@ end
 end
 
 @testset "spin_flip! sanity and bookkeeping (Glauber and Metropolis)" begin
-    for makealg in (rng -> GlauberAlgorithm(rng; β=0.4), rng -> MetropolisAlgorithm(rng; β=0.4))
+    for makealg in (rng -> GlauberAlgorithm(rng, BoltzmannEnsemble(β=0.4)), rng -> MetropolisAlgorithm(rng, BoltzmannEnsemble(β=0.4)))
         rng = MersenneTwister(11)
         sys = VisionConeBlumeCapelSystem([8, 8]; κ=0.3, D=0.5)
         init!(sys, :random, rng=rng)
@@ -135,7 +135,7 @@ end
         rng = MersenneTwister(seed)
         sys = VisionConeIsingSystem([L, L]; κ=κ)
         init!(sys, :up)
-        alg = GlauberAlgorithm(rng; β=β)
+        alg = GlauberAlgorithm(rng, BoltzmannEnsemble(β=β))
         N = L * L
         for _ in 1:warmup, _ in 1:N
             spin_flip!(sys, alg)

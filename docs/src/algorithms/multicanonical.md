@@ -275,9 +275,15 @@ The combination "flatness > 0.8 AND at least two roundtrips" is a reasonable con
 ## API reference
 
 ```@docs
-MulticanonicalAlgorithm
 MulticanonicalEnsemble
-WangLandauAlgorithm
+WangLandauEnsemble
+SAMCEnsemble
+AdaptiveLogWeight
+VisitHistogram
+Multicanonical
+WangLandau
+SAMC
+merge_statistics!
 set_logweight!
 update_logweight!
 visited_range

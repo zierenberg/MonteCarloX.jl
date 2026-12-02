@@ -35,7 +35,7 @@ nothing # hide
 
 mutable struct CustomEnsemble <: AbstractLogWeight
     pair          :: LinearLogWeight
-    spin2         :: MulticanonicalEnsemble
+    spin2         :: AdaptiveLogWeight
     record_visits :: Bool
 end
 

@@ -291,18 +291,18 @@ function main()
     sys_cont_x = IsingSystem([64, 64])
     init!(sys_cont_x, :random; rng=Xoshiro(seed))
     push!(results, benchmark_case("MCX ising 64x64", "cont", "xoshiro", seed, BETA_ISING, sys_cont_x,
-                                  MetropolisAlgorithm(Xoshiro(seed); β=BETA_ISING)))
+                                  MetropolisAlgorithm(Xoshiro(seed), BoltzmannEnsemble(β=BETA_ISING))))
 
     sys_cont_m = IsingSystem([64, 64])
     init!(sys_cont_m, :random; rng=MersenneTwister(seed))
     push!(results, benchmark_case("MCX ising 64x64", "cont", "mt", seed, BETA_ISING, sys_cont_m,
-                                  MetropolisAlgorithm(MersenneTwister(seed); β=BETA_ISING)))
+                                  MetropolisAlgorithm(MersenneTwister(seed), BoltzmannEnsemble(β=BETA_ISING))))
 
     # Blume-Capel (3-state, crystal field + field term)
     sys_bc = BlumeCapelSystem([48, 48]; J=1.0, D=0.5, h=0.1)
     init!(sys_bc, :random; rng=Xoshiro(2028))
     push!(results, benchmark_case("MCX blume_capel 48x48", "cont", "xoshiro", seed, BETA_BC, sys_bc,
-                                  MetropolisAlgorithm(Xoshiro(seed); β=BETA_BC)))
+                                  MetropolisAlgorithm(Xoshiro(seed), BoltzmannEnsemble(β=BETA_BC))))
 
     report_factors(results)
     RECORD_PATH === nothing || record_results(RECORD_PATH, results)

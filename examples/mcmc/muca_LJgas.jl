@@ -62,7 +62,7 @@ dx_short = 0.1
 dx_long  = mean(sys.env.L) / 4
 
 E_min, E_max = e_min * N, e_max * N
-alg = MulticanonicalAlgorithm(Xoshiro(42), E_min - N:dE:E_max + N; warn_overwrite = false)
+alg = MetropolisHastingsAlgorithm(Xoshiro(42), MulticanonicalEnsemble(E_min - N:dE:E_max + N; warn_overwrite = false))
 ens = logweight(alg)
 rt  = Roundtrips(E_min, E_max)
 set_logweight!(ens, E -> -E / T_max)

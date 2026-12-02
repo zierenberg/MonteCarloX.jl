@@ -13,8 +13,8 @@ function test_checkpoint_restore_importance_sampling()
 
     for (name, alg) in [
         ("MarkovChainMonteCarlo", MetropolisHastingsAlgorithm(MersenneTwister(1), x -> -0.5x^2)),
-        ("Metropolis",         MetropolisAlgorithm(MersenneTwister(2); β=0.5)),
-        ("HeatBath",   HeatBathAlgorithm(MersenneTwister(3); β=0.5)),
+        ("Metropolis",         MetropolisAlgorithm(MersenneTwister(2), BoltzmannEnsemble(β=0.5))),
+        ("HeatBath",   HeatBathAlgorithm(MersenneTwister(3), BoltzmannEnsemble(β=0.5))),
     ]
         alg.steps = 100
         hasproperty(alg, :accepted) && (alg.accepted = 42)
@@ -39,7 +39,7 @@ function test_checkpoint_restore_ensembles()
     pass = true
 
     # Multicanonical ensemble: logweight + histogram
-    alg_muca = MulticanonicalAlgorithm(MersenneTwister(2), 0:10)
+    alg_muca = MetropolisHastingsAlgorithm(MersenneTwister(2), MulticanonicalEnsemble(0:10))
     ens_muca = logweight(alg_muca)
     get_values(logweight(ens_muca)) .= 0:10
     get_values(MonteCarloX.histogram(ens_muca)) .= 2 .* (0:10)
@@ -51,7 +51,7 @@ function test_checkpoint_restore_ensembles()
     finalize!(ckpt)
 
     # WangLandau ensemble: logweight + logf
-    alg_wl = WangLandauAlgorithm(MersenneTwister(3), 0:5; logf=2.0)
+    alg_wl = MetropolisHastingsAlgorithm(MersenneTwister(3), WangLandauEnsemble(0:5; logf=2.0))
     ens_wl = logweight(alg_wl)
     get_values(logweight(ens_wl)) .= [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
     set_modification_factor!(ens_wl, 1.5)

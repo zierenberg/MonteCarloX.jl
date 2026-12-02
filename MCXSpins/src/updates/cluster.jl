@@ -82,16 +82,14 @@ end
 # Cluster moves are ALGORITHM OBJECTS like MetropolisAlgorithm: rng, target ENSEMBLE (bond
 # probabilities go through logweight; gated to linear log-weights by assert_linear),
 # counters, and their scratch buffers. The unified entry point cluster_update!(sys, alg)
-# mirrors spin_flip!(sys, alg); the convenience keyword Wolff(rng; β) mirrors
-# MetropolisAlgorithm(rng; β).
-#@REVIEW: Again here the same as with heatbath and nfold. It would be better to have a clear separation of logweifght and update part. Not sure if this is possible. But worth consideration given the numbe rof examples we have. 
+# mirrors spin_flip!(sys, alg). The target is always explicit:
+# Wolff(rng, BoltzmannEnsemble(β = β)).
 abstract type AbstractClusterUpdate <: MonteCarloX.AbstractAlgorithm end
 
 MonteCarloX.steps(alg::AbstractClusterUpdate) = alg.steps
 
 """
     Wolff(rng, ensemble)
-    Wolff(rng; beta|β|T)
 
 Wolff single-cluster algorithm object: owns the rng, the target ensemble (linear log-weight
 required), counters, and scratch buffers. Apply with `cluster_update!(sys, alg)`.
@@ -109,7 +107,6 @@ function Wolff(rng::AbstractRNG, ensemble)
     @warn "Wolff algorithm is experimental"
     return Wolff(rng, ensemble, 0, 0, falses(0), Int[])
 end
-Wolff(rng::AbstractRNG; kwargs...) = Wolff(rng, BoltzmannEnsemble(; kwargs...))
 
 "Mean Wolff cluster size over all updates performed with this algorithm object."
 mean_cluster_size(alg::Wolff) = alg.summed_size / alg.steps
@@ -192,7 +189,6 @@ activate_bonds!(::Tuple{}, rng, spins, ens, R, parent) = nothing
 
 """
     SwendsenWang(rng, ensemble)
-    SwendsenWang(rng; beta|β|T)
 
 Swendsen–Wang algorithm object; apply with `cluster_update!(sys, alg)`.
 """
@@ -210,7 +206,6 @@ function SwendsenWang(rng::AbstractRNG, ensemble)
     @warn "Swendsen–Wang algorithm is experimental"
     return SwendsenWang(rng, ensemble, 0, 0, Int[], falses(0), falses(0))
 end
-SwendsenWang(rng::AbstractRNG; kwargs...) = SwendsenWang(rng, BoltzmannEnsemble(; kwargs...))
 
 "Mean number of Swendsen–Wang clusters per sweep for this algorithm object."
 mean_cluster_count(alg::SwendsenWang) = alg.summed_clusters / alg.steps

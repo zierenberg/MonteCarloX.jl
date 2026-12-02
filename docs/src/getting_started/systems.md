@@ -16,7 +16,7 @@ using MCXSpins
 rng = MersenneTwister(123)
 sys = IsingSystem([16, 16]; J=1.0)          # −J Σ_{<ij>} σσ on a periodic 16×16 lattice
 init!(sys, :random, rng=rng)
-alg = MetropolisAlgorithm(rng; β=0.44)
+alg = MetropolisAlgorithm(rng, BoltzmannEnsemble(β=0.44))
 
 for _ in 1:100_000
     spin_flip!(sys, alg)

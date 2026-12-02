@@ -32,7 +32,7 @@ checkpoint_base = get(
 checkpoint_file = checkpoint_base * ".mcx"
 
 sys = IsingSystem([L, L])
-alg = MetropolisAlgorithm(Xoshiro(2026); β=beta)
+alg = MetropolisAlgorithm(Xoshiro(2026), BoltzmannEnsemble(β=beta))
 ckpt = init_checkpoint(checkpoint_file, (sys=sys, alg=alg, sweep=0))
 
 function run_sweeps!(sys, alg, sweep_start::Int, sweep_stop::Int;

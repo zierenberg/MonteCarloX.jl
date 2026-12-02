@@ -32,7 +32,7 @@ if rerun || !isfile(lw_file)                                    # hide
 E   = get_centers(logdos_exact_ising2D(L))
 sys = IsingSystem([L, L])
 init!(sys, :random, rng = Xoshiro(1000))
-alg = MulticanonicalAlgorithm(Xoshiro(1000), E)
+alg = MetropolisHastingsAlgorithm(Xoshiro(1000), MulticanonicalEnsemble(E))
 
 W = zeros(length(E), n_iter)     # log-weights after each iteration
 H = zeros(length(E), n_iter)     # recorded histogram of each iteration
@@ -110,7 +110,7 @@ tsv_header   = permutedims(["E"; ["iter$(it)" for it in 1:n_iter]]) # hide
 E_bins       = get_centers(logdos_exact_ising2D(L))                 # hide
 if Threads.nthreads() > 1 && (rerun || !isfile(threads_file))      # hide
 backend = init(:threads)                                # one replica per thread
-algs    = [MulticanonicalAlgorithm(Xoshiro(1000 + i), E_bins) for i in 1:size(backend)]
+algs    = [MetropolisHastingsAlgorithm(Xoshiro(1000 + i), MulticanonicalEnsemble(E_bins)) for i in 1:size(backend)]
 pmuca   = ParallelMulticanonical(backend, algs)
 systems = [IsingSystem([L, L]) for _ in 1:size(backend)]
 for i in 1:size(backend); init!(systems[i], :random; rng = algs[i].rng); end
@@ -143,7 +143,7 @@ nothing # hide
 mpi_file = joinpath(datadir, "muca_Ising2D_mpi.tsv")               # hide
 if get(ENV, "MCX_MPI", "0") == "1" && (rerun || !isfile(mpi_file)) # hide
 backend = init(:MPI)                                      # one rank per replica
-alg     = MulticanonicalAlgorithm(Xoshiro(1000 + rank(backend)), E_bins)
+alg     = MetropolisHastingsAlgorithm(Xoshiro(1000 + rank(backend)), MulticanonicalEnsemble(E_bins))
 pmuca   = ParallelMulticanonical(backend, alg)
 sys     = IsingSystem([L, L]); init!(sys, :random; rng = alg.rng)
 

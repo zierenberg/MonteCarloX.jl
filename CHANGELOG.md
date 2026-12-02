@@ -44,6 +44,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `histogram` collides with Plots).
 
 ### Changed
+- Flat-histogram log-weights unified into one `AdaptiveLogWeight{name,BO,S,P}` — a weight
+  table, the statistics it records (`VisitHistogram`), and the protocol that turns one into
+  the other (`Multicanonical`, `WangLandau`, `SAMC`). `MulticanonicalEnsemble`,
+  `WangLandauEnsemble` and `SAMCEnsemble` are constructors over it, and they now carry an
+  observable name, so they compose: `BoltzmannEnsemble(:E_pair; β) + MulticanonicalEnsemble(:M2, bins)`.
+- `record_visits` is gone (the `records` trait); `merge_statistics!` pools recorded statistics;
+  `smooth!`, `extend!` and `visited_range` moved to the log-weight layer.
 - Two driver families under `AbstractMarkovChainMonteCarlo`, named after their primitives:
   `AbstractAcceptAlgorithm` (`accept!`) and `AbstractSelectAlgorithm` (`select!`/`resample!`).
   `spin_flip!`, `spin_exchange!` and `translate!` dispatch on the family, so a custom driver
@@ -54,6 +61,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   overrides to declare that a local delta suffices.
 
 ### Removed
+- `MulticanonicalAlgorithm` and `WangLandauAlgorithm` — under the new design they said nothing
+  the log-weight does not. Write `MetropolisHastingsAlgorithm(rng, MulticanonicalEnsemble(bins))`.
+- Wang-Landau's bespoke `accept!` specialization: the per-visit decrement is the protocol's
+  `onvisit!` hook, reached through the generic `record!` path.
+- The `(rng; β)` convenience constructors `MetropolisAlgorithm`, `GlauberAlgorithm`,
+  `HeatBathAlgorithm`, `Wolff` and `SwendsenWang`. Each silently built a `BoltzmannEnsemble`;
+  the target is now always explicit at the call site —
+  `MetropolisAlgorithm(rng, BoltzmannEnsemble(β = β))`.
+- `delta_logweight(lw, old, new)` — the two-argument form had no callers and was derivable as
+  a difference of two `logweight` calls. The one-argument `delta_logweight(lw, Δ)` survives and
+  is now the **linearity gate**: defined only for linear log-weights, so `accept!(alg, Δ)` on a
+  nonlinear target is a `MethodError` naming the type instead of a runtime assertion.
+- `assert_linear` is no longer exported — it remains the construction-time gate for heat bath,
+  `NFoldRates`, `Wolff` and `SwendsenWang` only.
 - **All deprecation shims** — 0.4 is a breaking release, so old names are gone rather than
   forwarding: `Metropolis`, `Glauber`, `HeatBath`, `MetropolisHastings` (use the `…Algorithm`
   names), `AbstractEnsemble`, `linear_logweight` (use `islinear`), `assert_linear_ensemble`

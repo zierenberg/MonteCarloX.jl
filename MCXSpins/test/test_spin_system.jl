@@ -88,7 +88,7 @@ end
 
     sys = IsingSystem([8, 8]; J=1.3, h=0.4)
     init!(sys, :random, rng=rng)
-    run_flips!(sys, GlauberAlgorithm(MersenneTwister(1); β=0.5), 5000)
+    run_flips!(sys, GlauberAlgorithm(MersenneTwister(1), BoltzmannEnsemble(β=0.5)), 5000)
     @test cache_drift(sys) == 0                    # Int caches: exactly zero drift
 
     # Spin(3//2): parametric spin types need no new code.
@@ -115,7 +115,7 @@ end
 
     ea = EdwardsAndersonSystem([8, 8]; rng=MersenneTwister(3))
     init!(ea, :random, rng=rng)
-    run_flips!(ea, GlauberAlgorithm(MersenneTwister(6); β=1.0), 5000)
+    run_flips!(ea, GlauberAlgorithm(MersenneTwister(6), BoltzmannEnsemble(β=1.0)), 5000)
     @test cache_drift(ea) < 1e-9
 end
 
@@ -129,14 +129,14 @@ end
     @test_throws ErrorException energy(nrbc)
     # hamiltonian part = pair + crystal-field terms (valid muca coordinates); cone excluded
     @test hamiltonian_energy(nrbc) ≈ energy(nrbc.interactions[1]) + energy(nrbc.interactions[3])
-    run_flips!(nrbc, GlauberAlgorithm(MersenneTwister(7); β=0.6), 5000)
+    run_flips!(nrbc, GlauberAlgorithm(MersenneTwister(7), BoltzmannEnsemble(β=0.6)), 5000)
     @test cache_drift(nrbc) == 0
 
     # Directed J_ij: dynamics runs, energy refuses.
     Jdir = test_lattice_J([8, 8], MersenneTwister(41); directed=true)
     dir = IsingSystem(Jdir)
     init!(dir, :random, rng=rng)
-    alg = GlauberAlgorithm(MersenneTwister(8); β=0.5)
+    alg = GlauberAlgorithm(MersenneTwister(8), BoltzmannEnsemble(β=0.5))
     run_flips!(dir, alg, 3000)
     @test 0 < acceptance_rate(alg) < 1
     @test !is_hamiltonian(dir)
@@ -202,7 +202,7 @@ end
 
     wsys = IsingSystem([8, 8])
     init!(wsys, :random, rng=MersenneTwister(21))
-    algw = Wolff(MersenneTwister(22); β=βc)
+    algw = Wolff(MersenneTwister(22), BoltzmannEnsemble(β=βc))
     for _ in 1:500; cluster_update!(wsys, algw); end
     nw = 8_000
     ew = 0.0
@@ -215,7 +215,7 @@ end
 
     ssys = IsingSystem([8, 8])
     init!(ssys, :random, rng=MersenneTwister(23))
-    algs = SwendsenWang(MersenneTwister(24); β=βc)
+    algs = SwendsenWang(MersenneTwister(24), BoltzmannEnsemble(β=βc))
     for _ in 1:200; cluster_update!(ssys, algs); end
     ns = 4_000
     es = 0.0
@@ -230,7 +230,7 @@ end
     bc = BlumeCapelSystem([8, 8]; J=1, D=0.5)
     init!(bc, :random, rng=MersenneTwister(28))
     nzeros = count(iszero, bc.spins)
-    algb = Wolff(MersenneTwister(29); β=0.6)
+    algb = Wolff(MersenneTwister(29), BoltzmannEnsemble(β=0.6))
     for _ in 1:200; cluster_update!(bc, algb); end
     @test count(iszero, bc.spins) == nzeros
 
@@ -273,7 +273,7 @@ end
     ek_exact = exact_ising_avg_e(3, βk; M=1)
     ksys = IsingSystem([3, 3])
     set_spins!(ksys, Int8[1, 1, 1, 1, 1, -1, -1, -1, -1])          # Σσ = +1 start
-    algk = MetropolisAlgorithm(MersenneTwister(44); β=βk)
+    algk = MetropolisAlgorithm(MersenneTwister(44), BoltzmannEnsemble(β=βk))
     for _ in 1:20_000
         spin_exchange!(ksys, algk)
     end
@@ -328,7 +328,7 @@ end
     eh_exact = exact_ising_avg_e(4, βh)
     hsys = IsingSystem([4, 4])
     init!(hsys, :random, rng=MersenneTwister(51))
-    hb = HeatBathAlgorithm(MersenneTwister(52); β=βh)
+    hb = HeatBathAlgorithm(MersenneTwister(52), BoltzmannEnsemble(β=βh))
     run_flips!(hsys, hb, 30_000)
     nh = 150_000
     eh = 0.0
@@ -342,16 +342,16 @@ end
     nbc = 400_000
     bc1 = BlumeCapelSystem([6, 6]; J=1, D=0.5)
     init!(bc1, :random, rng=MersenneTwister(53))
-    run_flips!(bc1, HeatBathAlgorithm(MersenneTwister(54); β=0.6), 20_000)
+    run_flips!(bc1, HeatBathAlgorithm(MersenneTwister(54), BoltzmannEnsemble(β=0.6)), 20_000)
     e1 = 0.0
-    hb2 = HeatBathAlgorithm(MersenneTwister(55); β=0.6)
+    hb2 = HeatBathAlgorithm(MersenneTwister(55), BoltzmannEnsemble(β=0.6))
     for _ in 1:nbc
         spin_flip!(bc1, hb2)
         e1 += energy(bc1)
     end
     bc2 = BlumeCapelSystem([6, 6]; J=1, D=0.5)
     init!(bc2, :random, rng=MersenneTwister(56))
-    algm = MetropolisAlgorithm(MersenneTwister(57); β=0.6)
+    algm = MetropolisAlgorithm(MersenneTwister(57), BoltzmannEnsemble(β=0.6))
     run_flips!(bc2, algm, 20_000)
     e2 = 0.0
     for _ in 1:nbc

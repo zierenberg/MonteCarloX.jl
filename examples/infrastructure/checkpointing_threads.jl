@@ -52,7 +52,7 @@ ckpt_file = joinpath(run_dir, "ckpt.mcx")
 print("Checkpoint file: $(ckpt_file)\n")
 
 # ## Reference run (uninterrupted)
-ref_algs = [MetropolisAlgorithm(Xoshiro(seed + i); β=β) for i in 1:size(backend)]
+ref_algs = [MetropolisAlgorithm(Xoshiro(seed + i), BoltzmannEnsemble(β=β)) for i in 1:size(backend)]
 ref_pc   = ParallelChains(backend, ref_algs)
 ref_sys  = [System(0.0) for _ in 1:size(backend)]
 ref_xs   = zeros(Float64, size(backend), n_total)
@@ -73,7 +73,7 @@ println("Reference run: $(size(backend)) chains × $(n_total) samples")
 # full `ParallelChains` object and the vector of systems in one call.
 
 # ### First half
-algs = [MetropolisAlgorithm(Xoshiro(seed + i); β=β) for i in 1:size(backend)]
+algs = [MetropolisAlgorithm(Xoshiro(seed + i), BoltzmannEnsemble(β=β)) for i in 1:size(backend)]
 pc   = ParallelChains(backend, algs)
 sys  = [System(0.0) for _ in 1:size(backend)]
 

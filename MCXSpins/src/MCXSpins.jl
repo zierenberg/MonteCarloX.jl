@@ -50,11 +50,11 @@ using MonteCarloX: AbstractSystem,
                    ensemble,
                    logweight,
                    islinear,
-                   assert_linear,
                    logistic
 
 import MonteCarloX
 import MonteCarloX: modify!, init!, delta_energy, partners, local_states, nsites
+using MonteCarloX: assert_linear
 
 # -- Abstractions ---------------------------------------------------------------
 

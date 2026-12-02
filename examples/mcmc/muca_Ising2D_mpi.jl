@@ -37,7 +37,7 @@ nothing #hide
 
 # Setup
 backend = init(:MPI)
-alg = MulticanonicalAlgorithm(Xoshiro(1000 + rank(backend)), get_centers(exact_logdos))
+alg = MetropolisHastingsAlgorithm(Xoshiro(1000 + rank(backend)), MulticanonicalEnsemble(get_centers(exact_logdos)))
 pmuca = ParallelMulticanonical(backend, alg)
 
 sys = IsingSystem([L, L])
