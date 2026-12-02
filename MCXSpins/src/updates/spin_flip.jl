@@ -4,7 +4,7 @@
 # delta_sys → delta_energy → accept! → modify!). The model hands the algorithm physical
 # quantities, never a logweight: a linear ensemble (Boltzmann) takes the O(1) local ΔE
 # (accept!(alg, ΔE)); a nonlinear ensemble (multicanonical, Wang-Landau) takes the absolute
-# energies around the move (accept!(alg, E_new, E_old) — also drives visit recording). The
+# energies around the move (accept!(alg, E_old => E_new) — also drives visit recording). The
 # algorithm owns the target π; energy stays a package-level concept.
 #
 # The single-site update is the primitive: spin_flip!(sys, alg, i) updates site i. The common
@@ -29,7 +29,7 @@ constant. Override it for a driver that decides from the delta alone and carries
         return accept!(alg, ΔE)
     else
         E_old = energy(sys)
-        return accept!(alg, E_old + ΔE, E_old)
+        return accept!(alg, E_old => E_old + ΔE)
     end
 end
 

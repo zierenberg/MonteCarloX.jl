@@ -85,7 +85,7 @@ function pivot!(sys::LatticePolymer{D}, alg::AbstractMarkovChainMonteCarlo) wher
 
     E_old = -sys.J_intra * intra_b - sys.J_inter * inter_b
     E_new = -sys.J_intra * intra_a - sys.J_inter * inter_a
-    if accept!(alg, E_new, E_old)
+    if accept!(alg, E_old => E_new)
         sys.cached_intra += intra_a - intra_b
         sys.cached_inter += inter_a - inter_b
     else

@@ -14,7 +14,7 @@ function test_step_size_targets_acceptance()
     θ    = 0.0
     for _ in 1:20_000                                    # warm-up with adaptation
         θ′  = θ + step_size(step) * randn(rng)
-        acc = accept!(alg, θ′, θ)
+        acc = accept!(alg, θ => θ′)
         acc && (θ = θ′)
         adapt!(step, acc)
     end
@@ -23,7 +23,7 @@ function test_step_size_targets_acceptance()
     samples = Float64[]
     for _ in 1:100_000
         θ′  = θ + step_size(step) * randn(rng)
-        acc = accept!(alg, θ′, θ)
+        acc = accept!(alg, θ => θ′)
         acc && (θ = θ′)
         push!(samples, θ)
     end
@@ -66,7 +66,7 @@ function test_two_phase_adaptation()
 
     for _ in 1:5_000                                     # warm-up: adapt the step
         θ′       = θ .+ step_size(step) .* randn(rng, 2)
-        accepted = accept!(alg, θ′, θ)
+        accepted = accept!(alg, θ => θ′)
         accepted && (θ = θ′)
         adapt!(step, accepted)
     end
@@ -75,7 +75,7 @@ function test_two_phase_adaptation()
     S = zeros(2, 40_000)
     for i in 1:40_000                                    # sampling
         θ′ = θ .+ Δ .* randn(rng, 2)
-        accept!(alg, θ′, θ) && (θ = θ′)
+        accept!(alg, θ => θ′) && (θ = θ′)
         S[:, i] = θ
     end
 

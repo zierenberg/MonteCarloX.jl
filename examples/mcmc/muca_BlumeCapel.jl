@@ -71,7 +71,7 @@ function spin_flip!(sys::SpinSystem{<:Any, <:Spin{1//1}}, alg::MetropolisHasting
     pair, crystal = sys.interactions
     H_old = (pair.cache.val, crystal.cache.val)
     H_new = (H_old[1] + δs[1], H_old[2] + δs[2])
-    accept!(alg, H_new, H_old) && modify!(sys, i, s_new, δs)
+    accept!(alg, H_old => H_new) && modify!(sys, i, s_new, δs)
     return nothing
 end
 nothing #hide

@@ -44,6 +44,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `histogram` collides with Plots).
 
 ### Changed
+- `accept!(alg, new, old)` → **`accept!(alg, old => new)`** — the endpoints are now a `Pair` in
+  flow order, matching `reweight`'s `source => target`. The old three-argument form raises an
+  `ArgumentError` that names the reversal, since an inverted log-ratio samples the wrong
+  distribution silently.
+- `accept!(alg, Δ)` states its requirement where it is read: an explicit linearity check that
+  names the offending log-weight and points at the pair form.
 - Flat-histogram log-weights unified into one `AdaptiveLogWeight{name,BO,S,P}` — a weight
   table, the statistics it records (`VisitHistogram`), and the protocol that turns one into
   the other (`Multicanonical`, `WangLandau`, `SAMC`). `MulticanonicalEnsemble`,
@@ -69,10 +75,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `HeatBathAlgorithm`, `Wolff` and `SwendsenWang`. Each silently built a `BoltzmannEnsemble`;
   the target is now always explicit at the call site —
   `MetropolisAlgorithm(rng, BoltzmannEnsemble(β = β))`.
-- `delta_logweight(lw, old, new)` — the two-argument form had no callers and was derivable as
-  a difference of two `logweight` calls. The one-argument `delta_logweight(lw, Δ)` survives and
-  is now the **linearity gate**: defined only for linear log-weights, so `accept!(alg, Δ)` on a
-  nonlinear target is a `MethodError` naming the type instead of a runtime assertion.
+- `delta_logweight` entirely. It was only ever defined for linear log-weights, and linearity is
+  exactly the statement that the weight *at* a delta is the change it causes — so it was
+  `logweight(lw, Δ)` under another name (verified bit-identical). `accept!` calls `logweight`
+  and states the linearity requirement inline.
 - `assert_linear` is no longer exported — it remains the construction-time gate for heat bath,
   `NFoldRates`, `Wolff` and `SwendsenWang` only.
 - **All deprecation shims** — 0.4 is a breaking release, so old names are gone rather than

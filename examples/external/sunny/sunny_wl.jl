@@ -51,7 +51,7 @@ end
 #
 # We wrap a Sunny system so it satisfies the MCX system interface (`energy` + `spin_flip!`), then
 # drive it with MCX's Wang-Landau. Because Wang-Landau bins on energy, the single-site step passes
-# the absolute pair `accept!(alg, E_new, E_old)` rather than just `ΔE`.
+# the absolute pair `accept!(alg, E_old => E_new)` rather than just `ΔE`.
 # Notice this is identical to the parallel-tempering example so only has to be implemented once to give access to all algorithms in MCX.
 
 mutable struct SunnyIsing{S}
@@ -72,7 +72,7 @@ function MCXSpins.spin_flip!(s::SunnyIsing, alg)
     site = rand(alg.rng, Sunny.eachsite(s.sys))
     prop = Sunny.propose_flip(s.sys, site)
     ΔE = Sunny.local_energy_change(s.sys, site, prop)
-    if accept!(alg, s.energy + ΔE, s.energy)
+    if accept!(alg, s.energy => s.energy + ΔE)
         Sunny.setspin!(s.sys, prop, site)
         s.energy += ΔE
     end

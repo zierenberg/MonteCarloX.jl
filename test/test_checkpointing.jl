@@ -106,7 +106,7 @@ function test_deterministic_restart()
     samples_ref = Float64[]
     for i in 1:2000
         x_new = x_ref + randn(alg_ref.rng) * step
-        x_ref = accept!(alg_ref, x_new, x_ref) ? x_new : x_ref
+        x_ref = accept!(alg_ref, x_ref => x_new) ? x_new : x_ref
         i > 1000 && push!(samples_ref, x_ref)
     end
 
@@ -116,7 +116,7 @@ function test_deterministic_restart()
     x_chk   = 0.0
     for _ in 1:1000
         x_new = x_chk + randn(alg_chk.rng) * step
-        x_chk = accept!(alg_chk, x_new, x_chk) ? x_new : x_chk
+        x_chk = accept!(alg_chk, x_chk => x_new) ? x_new : x_chk
     end
 
     file = _tmp_checkpoint_file("det")
@@ -135,7 +135,7 @@ function test_deterministic_restart()
     samples_chk = Float64[]
     for _ in 1:1000
         x_new = x_chk + randn(alg_chk.rng) * step
-        x_chk = accept!(alg_chk, x_new, x_chk) ? x_new : x_chk
+        x_chk = accept!(alg_chk, x_chk => x_new) ? x_new : x_chk
         push!(samples_chk, x_chk)
     end
 

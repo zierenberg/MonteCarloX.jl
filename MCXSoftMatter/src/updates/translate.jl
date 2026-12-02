@@ -15,7 +15,7 @@ end
         return accept!(alg, dE)
     else
         E_old = energy(sys)
-        return accept!(alg, E_old + dE, E_old)
+        return accept!(alg, E_old => E_old + dE)
     end
 end
 

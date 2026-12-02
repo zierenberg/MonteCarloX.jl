@@ -20,7 +20,7 @@ function test_multicanonical_accept_and_reset()
     step = 0.1
     function update!(x::Float64, alg::AbstractMarkovChainMonteCarlo)::Float64
         x_new = x + randn(alg.rng) * step
-        if accept!(alg, x_new, x)
+        if accept!(alg, x => x_new)
             return x_new
         else
             return x
@@ -38,7 +38,7 @@ function test_multicanonical_accept_and_reset()
 
     # out-of-bounds proposal throws BoundsError, state unchanged
     steps_before = alg.steps
-    threw = try; accept!(alg, 10.0, 2.0); false; catch err; err isa BoundsError; end
+    threw = try; accept!(alg, 2.0 => 10.0); false; catch err; err isa BoundsError; end
     pass &= check(threw, "out-of-bounds throws BoundsError\n")
     pass &= check(alg.steps == steps_before, "steps unchanged after error\n")
 
@@ -116,7 +116,7 @@ function test_multicanonical_set_logweight()
 
     # suppressed acceptance via extreme weights
     set_logweight!(logweight(alg), (1.0, 6.0), w -> -100.0)
-    pass &= check(accept!(alg, 2.0, 0.0) == false, "suppressed acceptance\n")
+    pass &= check(accept!(alg, 0.0 => 2.0) == false, "suppressed acceptance\n")
 
     return pass
 end
@@ -428,8 +428,8 @@ function test_visited_range()
     pass &= check(vmin == Inf && vmax == -Inf, "visited_range empty before any visits\n")
 
     # simulate visits via accept!
-    accept!(alg, 3.0, 3.0)
-    accept!(alg, 7.0, 3.0)
+    accept!(alg, 3.0 => 3.0)
+    accept!(alg, 3.0 => 7.0)
     vmin, vmax = visited_range(ens)
     pass &= check(vmin ≈ 3.0, "visited_min after visits\n")
     pass &= check(vmax ≈ 7.0, "visited_max after visits\n")
@@ -441,12 +441,12 @@ function test_visited_range()
     pass &= check(vmax ≈ 7.0, "visited_max preserved after reset!\n")
 
     # new visit only expands range
-    accept!(alg, 5.0, 5.0)
+    accept!(alg, 5.0 => 5.0)
     vmin, vmax = visited_range(ens)
     pass &= check(vmin ≈ 3.0, "visited_min unchanged by interior visit\n")
     pass &= check(vmax ≈ 7.0, "visited_max unchanged by interior visit\n")
 
-    accept!(alg, 1.0, 5.0)
+    accept!(alg, 5.0 => 1.0)
     vmin, vmax = visited_range(ens)
     pass &= check(vmin ≈ 1.0, "visited_min expanded\n")
     pass &= check(vmax ≈ 7.0, "visited_max unchanged\n")

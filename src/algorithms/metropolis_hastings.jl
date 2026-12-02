@@ -66,50 +66,54 @@ model supplies coordinates and, if the proposal is asymmetric, a `correction`.
 end
 
 """
-    accept!(alg::MetropolisHastingsAlgorithm, Δarg; correction=0) -> Bool
+    accept!(alg::MetropolisHastingsAlgorithm, Δ; correction=0) -> Bool
 
-Linear-ensemble acceptance: the algorithm owns the target π, so the model hands over only the
-coordinate DIFFERENCE `Δarg` (e.g. the O(1) local `ΔE` of a spin flip) and the algorithm forms
-`logR = logweight(ens, Δarg) + correction`. Requires a [`islinear`](@ref) ensemble
-(e.g. `BoltzmannEnsemble`); for a nonlinear ensemble the difference is not enough — pass the
-absolute pair `accept!(alg, arg_new, arg_old)` instead.
+Acceptance from a coordinate **difference** — the O(1) local `ΔE` of a spin flip, say. Needs a
+linear target, since a delta does not determine the log-weight change otherwise; pass the
+endpoints as `old => new` for anything else.
 
-`correction` is the log proposal-ratio `log[q(x′→x)/q(x→x′)]` (the Metropolis–Hastings term for
-an asymmetric move); it also carries any additive log-target factor the ensemble argument does
-not, such as a reference-process log-density. It defaults to `0` (symmetric proposal).
+`correction` is the log proposal-ratio `log[q(x′→x)/q(x→x′)]` for an asymmetric move, and
+carries any additive log-target factor the coordinate does not. Defaults to `0`.
 """
-@inline function accept!(alg::MetropolisHastingsAlgorithm, Δarg::Real; correction::Real=0)
-    # delta_logweight exists only for linear log-weights, so a nonlinear target handed a bare
-    # delta is a MethodError naming the type rather than a silently wrong acceptance.
-    logR = delta_logweight(logweight(alg), Δarg)
-    # For the default (symmetric) call `correction` is the literal 0, so `iszero` folds at
-    # compile time and the `+ correction` add is elided — the spin fast path stays add-free.
+@inline function accept!(alg::MetropolisHastingsAlgorithm, Δ::Real; correction::Real=0)
+    lw = logweight(alg)
+    islinear(lw) || throw(ArgumentError(
+        "accept!(alg, Δ) needs a linear log-weight, since a delta does not determine the " *
+        "change otherwise; got $(typeof(lw)). Pass the endpoints: accept!(alg, old => new)."))
+    # Linearity is exactly the statement that the weight AT a delta IS the change it causes,
+    # so no separate delta rule is needed.
+    logR = logweight(lw, Δ)
+    # `correction` is the literal 0 on the default call, so `iszero` folds and the add is
+    # elided — the spin fast path stays add-free.
     return accept_logratio!(alg, iszero(correction) ? logR : logR + correction)
 end
 
 """
-    accept!(alg::MetropolisHastingsAlgorithm, arg_new, arg_old; correction=0) -> Bool
+    accept!(alg::MetropolisHastingsAlgorithm, old => new; correction=0) -> Bool
 
-General acceptance for any ensemble: the model hands over the ABSOLUTE logweight arguments
-(energies for `BoltzmannEnsemble`, parameter vectors for a log-posterior, the
-binned reaction coordinate for `MulticanonicalEnsemble`) and the algorithm forms `logR =
-logweight(ens, arg_new) − logweight(ens, arg_old) + correction`. Valid for linear and nonlinear
-ensembles alike; it also drives multicanonical visit recording.
+Acceptance from the two **endpoints** of the move, `logR = ln w(new) - ln w(old)`. Works for
+every target, linear or not, and drives visit recording for the adaptive ones.
 
-Argument-order convention: STATE pairs follow the acceptance-ratio order — numerator first,
-`(arg_new, arg_old)`, as in `min(1, π(x′)/π(x))`. (Ensemble pairs, e.g. in `reweight`, follow the
-flow order source → target instead.) See the one-argument form for the meaning of `correction`.
+Written in flow order — where the chain *is*, then where it would *go* — which reads the same
+way as `reweight`'s `source => target`. See the difference form for `correction`.
 """
-@inline function accept!(alg::MetropolisHastingsAlgorithm, arg_new::T, arg_old::T; correction::Real=0) where T
-    ens = logweight(alg)
-    logR = logweight(ens, arg_new) - logweight(ens, arg_old)
-    # Default (symmetric) call: `correction` is the literal 0, `iszero` folds and the add is elided.
+@inline function accept!(alg::MetropolisHastingsAlgorithm, p::Pair; correction::Real=0)
+    lw = logweight(alg)
+    old, new = p
+    logR = logweight(lw, new) - logweight(lw, old)
     accepted = accept_logratio!(alg, iszero(correction) ? logR : logR + correction)
-    if records(ens)
-        record!(ens, accepted ? arg_new : arg_old)
+    if records(lw)
+        record!(lw, accepted ? new : old)
     end
     return accepted
 end
+
+# Arity 3 was `accept!(alg, new, old)` — NEW first, the opposite order to `old => new`. An
+# inverted logR samples the wrong distribution in silence, so this is a hard error rather than
+# a deprecation.
+accept!(::MetropolisHastingsAlgorithm, ::Any, ::Any; correction::Real=0) = throw(ArgumentError(
+    "accept!(alg, new, old) is gone. Write accept!(alg, old => new) — note the order is " *
+    "reversed: the pair reads in flow order, where the chain is => where it would go."))
 
 # ── Named dynamics: the classic points in ensemble × balance space ────────────
 

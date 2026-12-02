@@ -612,6 +612,189 @@ retargeted, so the numerics are unchanged by construction.
 the named payload, so `muca_BlumeCapel.jl` keeps its `CustomEnsemble` until **step 5** — that
 example is step 5's acceptance test, not 3b's.
 
+### 3.12 The linearity gate, and `delta_logweight` deleted  *(resolved 2026-12-02)*
+
+Two rounds on the same question, ending in a deletion.
+
+§3.9 had made `delta_logweight(lw, Δ)` the gate by defining it only for linear log-weights.
+That works and costs nothing, but it **does not read** — nothing at
+
+```julia
+logR = delta_logweight(logweight(alg), Δarg)
+```
+
+says that the linearity requirement is enforced by a *missing method*. So the check moved to
+where it is read, naming the type and pointing at the pair form:
+
+```julia
+islinear(lw) || throw(ArgumentError("accept!(alg, Δ) needs a linear log-weight, since a " *
+    "delta does not determine the change otherwise; got $(typeof(lw)). " *
+    "Pass the endpoints: accept!(alg, old => new)."))
+```
+
+`islinear` is type-based, so the branch const-folds and the throw is dead code on the linear
+path — the same zero cost as the dispatch trick.
+
+**And then `delta_logweight` had nothing left to do.** It was defined only for linear
+log-weights, and *linearity is exactly the statement that the weight at a delta is the change it
+causes* — so `delta_logweight(lw, Δ) ≡ logweight(lw, Δ)`, verified bit-identical for a linear
+weight and for a composite of linear terms, at several Δ. Two definitions, one caller, zero
+distinct behaviour: deleted, along with `_sum_delta`, which duplicated `_sum_logweight`.
+`accept!` calls `logweight(lw, Δ)` with one line saying why that is the change.
+
+A future `LogFactorial` would want a cheaper rule (`-log(new)` in closed form), but that is the
+**pair** form — `delta_logweight(lw, old, new)` — not this one, and it should arrive with a
+measurement behind it.
+
+## 4. Steps
+
+Re-derived 2026-12-01 from the §2/§3 decisions. Two ordering rules: **every non-breaking
+change comes before every breaking one**, and **each example is edited once**, on names that
+stay valid afterwards. Each step ends green on `julia benchmarks/regression.jl`.
+
+### Step 1 — accessors, no behaviour change  *(done 2026-12-01)*
+
+**1a** — `MonteCarloX.histogram(ens)` and `MonteCarloX.visited(ens)`, defined but **not
+exported** (`histogram` collides with Plots in 5 examples that call it unqualified; `visited`
+stays internal so it cannot be confused with `visited_range`). `modification_factor(ens)` /
+`set_modification_factor!(ens, v)` exported, since the WL schedule is user-facing and one test
+writes the field. All ensemble field reads rewritten — 24 sites across 9 examples (incl. the 5
+in `examples/external/sunny/`, which no gate covers) and 5 test files, plus
+`flat_histogram.jl` internally. `Multicanonical` / `WangLandau` deprecation bindings deleted,
+since they become live type names.
+
+**1b** — `examples/mcmc/wl_Ising2D.jl`, refereed against Beale's exact DOS as `muca_Ising2D`
+is, registered in the docs nav, cache committed. Plus the three field reads whose receiver
+comes from an accessor (`logweight(alg).values`, `h.values`, `lw.values`), which would
+otherwise break when step 3a changes that return type.
+
+**Why first:** every later step moves these fields, so doing it now converts F7 (field access
+as the de facto API, breaking silently) into a mechanical refactor whose gate — byte-identity
+— is *guaranteed* to pass; if it fails, an accessor is wrong. The WL example lands here so
+Wang–Landau is stream-covered for every later step rather than only from 4b on.
+
+*Verified:* 4 suites pass; 43 regenerated caches byte-identical, 0 differing; the new example
+byte-reproducible across two runs and monotonic to 1.7 % of the exact DOS.
+
+*One trap found writing the WL example, worth keeping:* `flatness` inspects **occupied bins
+only**, so a histogram covering three bins reads as perfectly flat, and a flat histogram with
+20 counts per bin is flat by luck rather than convergence. Both an all-reachable-bins check
+and a minimum occupancy are needed — `sunny_wl.jl` and `sunny_rewl.jl` each guard this
+differently and neither guards occupancy.
+
+### Step 2 — the two driver families  *(done 2026-12-01)*
+
+Named after their primitives: `AbstractAcceptAlgorithm` (`accept!`) and
+`AbstractSelectAlgorithm` (`select!` / `resample!`), matching `accept.jl` / `select.jl`.
+Rejected `AbstractRejectionAlgorithm` — `RejectionSampling` already exists as a *direct*
+sampling method, and the primitive is named for acceptance, not rejection.
+
+`accepted(alg)` added beside `steps(alg)`, so `acceptance_rate` is defined once per family.
+`reset!` moved to the umbrella (counters only for select drivers, counters + `accepted` for
+accept drivers), retiring `run_chain!`'s `hasmethod` guard. `spin_flip!` / `spin_exchange!`
+and `translate!` retyped to the families.
+
+MCXSpins' private `_accept_delta!` became the documented hook `accept_local!`, which is the
+single method a custom accept/reject driver overrides. `IsingTableMetropolis` (renamed from
+`TableMetropolis`, since it hard-codes ΔE ∈ {−8,−4,0,4,8}) therefore carries **no log-weight
+at all** — one line declares that the delta suffices:
+
+```julia
+MCXSpins.accept_local!(alg::IsingTableMetropolis, sys, ΔE) = accept!(alg, ΔE)
+```
+
+An earlier attempt gave it a `BoltzmannEnsemble(β)` field instead, purely so the
+linearity branch had something to ask. Rejected: an algorithm-level `linear_logweight(alg)`
+would be a **global** Bool, and §3.1 settled that linearity is **per observable** — a composite
+is linear in `:E` and not in `:M2`. The hook override asserts nothing about the weight and so
+does not collide with step 5.
+
+*Two things worth keeping.* `translate!` was typed to the **umbrella**, so it would have
+accepted a select driver with no `accept!` — retyping closed a latent hole. And
+`mcmc_Ising2D.jl` **writes no cache**, so byte-identity does not gate the one example this step
+changes; verified instead by driving 2×10⁶ steps through the old hand-rolled loop and the
+inherited chain side by side — identical configurations, energy and accept counts.
+
+*Deferred:* `MCXSoftMatter` holds a byte-identical copy of the hook, still private as
+`_accept_delta!`. Making it public in both packages would put two same-named generics in
+sibling packages (the `delta` trap, brainstorm §6.4). Unifying needs named-observable hooks, not an
+energy hook — see §3.8; it lands with the payload builder in step 5.
+
+### Step 3a — one log-weight hierarchy  *(first breaking change)*
+
+`AbstractLogWeight`; `LinearLogWeight`, `BinnedLogWeight`, `FunctionLogWeight`,
+`CompositeLogWeight` with `+`, `terms`, `observables`, `coef`; presets
+`BoltzmannEnsemble` / `GrandCanonicalEnsemble` in `src/ensembles/`; delete `FunctionEnsemble`
+and the `linear=` flag so linearity becomes structural; the §3.2 directory moves. **Reparent
+`MulticanonicalEnsemble` / `WangLandauEnsemble` onto `AbstractLogWeight` without touching
+their internals.**
+
+**Also the accessor rename here, not in step 1:** `ensemble(alg)` → `logweight(alg)`, with
+**no alias** — 0.4 is breaking, so every shim was removed rather than left forwarding
+(~90 call sites). Moved out of step 1 because it is not
+a rename — it changes what the function *returns*. Six sites depend on getting the **inner**
+`BinnedObject` or function today: `lw[arg_vis] -= …` (`flat_histogram.jl:64`),
+`set!(logweight(alg), …)` (`parallel_chains_{threads,mpi}.jl`), and
+`logweight(alg) === logdensity` (`test_markov_chain_monte_carlo.jl:18`). Doing it in step 1
+would mean bolting callable / `getindex` / `setindex!` / `set!` forwarding onto the two types
+4b deletes; here it is nearly free: `logweight(lw) === lw` holds for every log-weight, and the adaptive
+ones forward `getindex` / `get_values` / `get_centers` to their table, which `table(lw)`
+exposes. That last piece was the one real snag — the Wang-Landau accept path indexes the
+table directly, and `logweight(alg)` no longer returns it. Step 1's "edit each example once" rationale
+does not apply, since 1a already touched those files.
+
+**Why split from 4b:** this half is mechanical and brings everything under one hierarchy. If
+the latency gate (G3) trips — the most likely failure in the whole plan, since every distinct
+combination is a fresh type — we know it is the type layer and not the adaptive rework.
+
+### Step 3b — adaptive log-weights  *(done 2026-12-02)*
+
+One type, three parts, matching the three things that actually vary across the flat-histogram
+family:
+
+```julia
+mutable struct AdaptiveLogWeight{name,BO,S,P} <: AbstractLogWeight
+    table    :: BinnedLogWeight{name,BO}   # the weights
+    stats    :: S                          # what is recorded
+    protocol :: P                          # how stats become weights
+end
+```
+
+The name follows `AdaptiveStep`, which already means "tuned during the run from feedback the
+loop produces" — acceptance → step width there, visits → weight table here. Replica exchange is
+*not* in this family: it swaps log-weights rather than learning them. Simulated tempering would
+be (learned weights over a β index), which is the test that the boundary is in the right place.
+
+**Protocols**, so a method is a swap and not a type: `Multicanonical` (batch, `W -= ln H`, with
+Berg's `:recursive` mode), `WangLandau` (per visit, `logf` halved per iteration), **`SAMC`**
+(per visit, gain `t₀/max(t₀,tᶻ)` — Liang 2007; new, ~20 lines, no flatness test needed). The
+per-visit hook is `onvisit!(protocol, table, x)`, a no-op for batch protocols — which deleted
+Wang-Landau's bespoke `accept!` specialization, since the generic `record!` path now does the
+decrement.
+
+**Statistics** separated as `VisitHistogram` (counts + cumulative `ever` mask + visited range),
+so TMMC's transition matrix and metadynamics' deposited bias are additive later rather than a
+second restructure. `merge_statistics!(dst, src)` is the pooling hook; `merge_histograms!`
+stays as the collective over it.
+
+Dropped: `record_visits::Bool` (the `records` trait, const-folding). Kept: `warn_overwrite`,
+which the LJ-gas example sets. `flatness` stays in `monitoring.jl` taking a `BinnedObject`, so
+it works for every protocol including SAMC's convergence check; `smooth!` / `extend!` /
+`visited_range` moved to `src/logweights/`.
+
+The physics names are constructors: `MulticanonicalEnsemble`, `WangLandauEnsemble`,
+`SAMCEnsemble`. `MulticanonicalAlgorithm` / `WangLandauAlgorithm` **retired** with the
+Metropolis family — under this design they say nothing the log-weight does not.
+
+*Verified:* 4 suites pass; 21 examples run; **45/45 caches byte-identical**, which is the real
+result — Berg's recursion, `extend!` and `smooth!` were moved verbatim with only field access
+retargeted, so the numerics are unchanged by construction.
+
+**What 3b does *not* finish.** Composition now *builds*:
+`BoltzmannEnsemble(:E_pair; β) + MulticanonicalEnsemble(:M2, bins)`. But *evaluating* it needs
+the named payload, so `muca_BlumeCapel.jl` keeps its `CustomEnsemble` until **step 5** — that
+example is step 5's acceptance test, not 3b's.
+
 ### 3.12 Reopened: the linearity gate should be visible at the accept site  *(raised 2026-12-02)*
 
 §3.9 made `delta_logweight(lw, Δ)` the gate by defining it only for linear log-weights. It
@@ -642,16 +825,39 @@ path — the same zero cost as the dispatch trick, with the requirement stated w
 `delta_logweight(lw, Δ)` then stays as the *computation* for linear weights and composites of
 them, and stops pretending to be a gate.
 
-### Step 4 — the payload inversion  *(riskiest; own commit, nothing else in it)*
+### Step 4 — the payload inversion  *(done 2026-12-02)*
 
-Add `accept!(alg, p::Pair)` on the pair rule from 4a; migrate all 17 live call sites; delete
-arity-3 in the same commit as a loud `MethodError`; fix the 6 docstrings that teach
-`(new, old)`; keep `@test_throws MethodError accept!(alg, 1.0, 2.0)`.
+`accept!(alg, old => new)` replaces `accept!(alg, new, old)`. Written in flow order — where the
+chain *is*, then where it would *go* — which reads the same way as `reweight`'s
+`source => target`.
 
-**Why here and alone:** it needs 4a's pair rule, and its failure mode is silent — an inverted
-`logR` samples the wrong distribution. **6 of the 17 sites are outside byte-identity** (§6),
-so those are run by hand before and after. Mixing anything else into this commit makes the
-review worthless.
+**49 arity-3 sites, not the 17 the earlier inventory claimed** — it had missed MCXLatticeMatter
+entirely (`pivot`, `double_bridge`, `slither`, `translate`) and several test files. Migrated
+with a paren-aware scanner and every diff line read, since the transform *inverts* the argument
+order and a wrong one samples the wrong distribution in silence.
+
+Arity 3 is now a loud `ArgumentError` naming the reversal, not a `MethodError` and not a
+deprecation:
+
+```
+accept!(alg, new, old) is gone. Write accept!(alg, old => new) — note the order is
+reversed: the pair reads in flow order, where the chain is => where it would go.
+```
+
+**§3.12 applied:** the linearity gate is an explicit `islinear(lw) || throw(…)` at the top of
+the `Δ::Real` method, naming the type and pointing at the pair form. `islinear` is type-based,
+so the branch const-folds and the throw is dead code on the linear path — same zero cost as the
+dispatch trick, with the requirement stated where it is read. `delta_logweight` is back to being
+the linear *computation*.
+
+*Verified — and the ungated sites mattered here.* 4 suites pass; 21 gated examples run with
+**45/45 caches byte-identical**, which is what proves no order was flipped. Then the six sites
+the stream gate cannot see, by hand: `parallel_chains_threads` (needs `-t 4`),
+`checkpointing_threads`, `checkpointing`, `parallel_chains_mpi` and `checkpointing_mpi` (2 ranks
+under `mpiexec`) all run; `external/sunny/sunny_wl.jl` regenerated from a clean directory and
+its DOS compares **column by column** — `MCX bridge`, `MCX native` and `exact` bit-identical,
+only Sunny's own column drifted, which is the unpinned `repo-rev = "main"` of §1.1 rather than
+anything here.
 
 ### Step 5 — named observables and the NamedTuple payload
 

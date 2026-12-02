@@ -69,12 +69,12 @@ function run_metropolis(logposterior; seed=2026, Δ=0.05)
     samples = [Float64[] for _ in 1:3]
     for _ in 1:burn_in
         θ_new = θ .+ Δ .* randn(rng, 3)
-        accept!(alg, θ_new, θ) && (θ = θ_new)
+        accept!(alg, θ => θ_new) && (θ = θ_new)
     end
     reset!(alg)
     for _ in 1:n_steps
         θ_new = θ .+ Δ .* randn(rng, 3)
-        accept!(alg, θ_new, θ) && (θ = θ_new)
+        accept!(alg, θ => θ_new) && (θ = θ_new)
         push!.(samples, θ)
     end
     return samples, alg

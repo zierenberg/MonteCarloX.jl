@@ -66,7 +66,7 @@ nothing #hide
 function update!(s, alg, Δ)
     k     = rand(alg.rng, 1:length(s))                       # update one component
     s_new = copy(s); s_new[k] += Δ[k] * randn(alg.rng)
-    accepted = accept!(alg, s_new, s)
+    accepted = accept!(alg, s => s_new)
     accepted && (s[k] = s_new[k])
     return accepted
 end

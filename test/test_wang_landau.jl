@@ -20,7 +20,7 @@ function test_wang_landau_accept_and_reset()
     step = 0.1
     function update!(x::Float64, alg)::Float64
         x_new = x + randn(alg.rng) * step
-        if accept!(alg, x_new, x)
+        if accept!(alg, x => x_new)
             return x_new
         else
             return x
@@ -51,7 +51,7 @@ function test_wang_landau_update_mechanics()
     # accept! decrements logweight by logf
     x = 1.2
     w0 = lw[x]
-    pass &= check(accept!(wl, x, x) == true, "self-move accepted\n")
+    pass &= check(accept!(wl, x => x) == true, "self-move accepted\n")
     pass &= check(lw[x] == w0 - modification_factor(wl), "weight updated by logf\n")
 
     # update! halves logf

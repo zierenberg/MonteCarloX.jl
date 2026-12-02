@@ -105,7 +105,7 @@ evidence = sum(pdf.(Beta(2, 2), θgrid) .* exp.(loglik.(θgrid))) * step(θgrid)
 
 function update!(θ, alg, Δ)
     θ′       = θ + Δ * randn(alg.rng)
-    accepted = 0.0 < θ′ < 1.0 && accept!(alg, θ′, θ)
+    accepted = 0.0 < θ′ < 1.0 && accept!(alg, θ => θ′)
     return (accepted ? θ′ : θ), accepted
 end
 nothing #hide

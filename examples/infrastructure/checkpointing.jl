@@ -23,7 +23,7 @@ E(sys::System) = 1/4*(sys.x^2 - 2)^2
 
 function update!(sys::System, alg::AbstractMarkovChainMonteCarlo; δ=0.1)
     x_new = sys.x + δ * randn(alg.rng)
-    accept!(alg, E(System(x_new)), E(sys)) && (sys.x = x_new)
+    accept!(alg, E(sys) => E(System(x_new))) && (sys.x = x_new)
 end
 nothing #hide
 

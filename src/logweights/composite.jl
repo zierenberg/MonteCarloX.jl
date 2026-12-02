@@ -33,8 +33,6 @@ Base.:+(a::AbstractLogWeight, b::AbstractLogWeight) = CompositeLogWeight((terms(
 # to straight-line arithmetic with no dynamic dispatch.
 @inline _sum_logweight(ts::Tuple, x) = logweight(first(ts), x) + _sum_logweight(Base.tail(ts), x)
 @inline _sum_logweight(::Tuple{}, x) = false
-@inline _sum_delta(ts::Tuple, a...) = delta_logweight(first(ts), a...) + _sum_delta(Base.tail(ts), a...)
-@inline _sum_delta(::Tuple{}, a...) = false
 
 _one_observable(lw) = length(unique(observables(lw))) == 1 ? nothing : throw(ArgumentError(
     "this log-weight spans $(observables(lw)); evaluating it needs the named payload"))
@@ -42,10 +40,6 @@ _one_observable(lw) = length(unique(observables(lw))) == 1 ? nothing : throw(Arg
 @inline function logweight(lw::CompositeLogWeight, x)
     _one_observable(lw)
     return _sum_logweight(terms(lw), x)
-end
-@inline function delta_logweight(lw::CompositeLogWeight, Δ)
-    _one_observable(lw)
-    return _sum_delta(terms(lw), Δ)     # MethodError unless every term is linear
 end
 
 StatsBase.coef(lw::CompositeLogWeight) = (_one_observable(lw); sum(coef, terms(lw)))

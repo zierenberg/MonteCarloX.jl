@@ -70,7 +70,7 @@ iw = reweight(θs, logprior, logposterior)
 
 function update!(θ, alg, Δ)
     θ′       = θ .+ Δ .* randn(alg.rng, length(θ))
-    accepted = accept!(alg, θ′, θ)
+    accepted = accept!(alg, θ => θ′)
     accepted && (θ .= θ′)
     return accepted
 end

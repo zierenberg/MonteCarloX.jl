@@ -58,15 +58,6 @@ The log weight at `x`. Unnormalized: that is what separates it from a `logpdf`.
 function logweight end
 
 """
-    delta_logweight(lw, Δ) -> Real
-
-Log-weight change implied by a bare delta. **Defined only for linear log-weights** — for any
-other, a delta does not determine the change, so this is a `MethodError` rather than a silent
-bias. That is what gates [`accept!`](@ref)`(alg, Δ)`.
-"""
-function delta_logweight end
-
-"""
     terms(lw) -> Tuple
 
 The log-weights a [`CompositeLogWeight`](@ref) sums; a one-tuple for anything else.
@@ -83,8 +74,8 @@ end
     MonteCarloX.assert_linear(lw, what)
 
 Construction-time gate for the algorithms that factorize weights from differences alone — the
-heat-bath conditional, local event rates, cluster bond probabilities. Not exported: the hot
-path gates by dispatch on [`delta_logweight`](@ref) instead.
+heat-bath conditional, local event rates, cluster bond probabilities. Not exported; `accept!`
+states its own requirement inline.
 """
 assert_linear(lw, what) =
     islinear(lw) ? nothing : throw(ArgumentError(

@@ -71,7 +71,7 @@ function update!(sys::SumGaussianRVs, alg::AbstractMarkovChainMonteCarlo; δ = 0
     rv_new = rv_old + δ * (2 * rand(alg.rng) - 1)
     if rand(alg.rng) < exp(sys.logpdf_rv(rv_new) - sys.logpdf_rv(rv_old))
         sum_new = sys.sum_rvs + (rv_new - rv_old)
-        if accept!(alg, sum_new, sys.sum_rvs)
+        if accept!(alg, sys.sum_rvs => sum_new)
             sys.sum_rvs  = sum_new
             sys.rvs[idx] = rv_new
         end

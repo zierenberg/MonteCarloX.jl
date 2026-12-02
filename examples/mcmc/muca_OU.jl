@@ -97,7 +97,7 @@ function update!(sys::OUTrajectory, alg::AbstractMarkovChainMonteCarlo; δ = 0.5
         sys.tmp_dWs[idx:end] .= sys.dWs[idx:end]
         sys.dWs[idx] = dW_new
         integrate!(sys, idx:length(sys.xs))
-        if !accept!(alg, sys.xs[end], sys.tmp_xs[end])
+        if !accept!(alg, sys.tmp_xs[end] => sys.xs[end])
             sys.xs[idx:end]  .= sys.tmp_xs[idx:end]
             sys.dWs[idx:end] .= sys.tmp_dWs[idx:end]
         end

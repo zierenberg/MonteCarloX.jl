@@ -36,7 +36,7 @@ E(sys::System) = E(sys.x)
 
 function update!(sys::System, alg::AbstractMarkovChainMonteCarlo; δ=0.1)
     x_new = sys.x + δ * randn(alg.rng)
-    accept!(alg, E(x_new), E(sys)) && (sys.x = x_new)
+    accept!(alg, E(sys) => E(x_new)) && (sys.x = x_new)
 end
 
 xbins = -3:0.01:3

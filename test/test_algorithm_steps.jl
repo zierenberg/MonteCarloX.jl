@@ -12,7 +12,7 @@ function test_algorithm_steps_interface()
 
     alg_metro = MetropolisAlgorithm(Xoshiro(1), BoltzmannEnsemble(β=1.0))
     pass &= check(steps(alg_metro) == 0, "Metropolis steps starts at 0\n")
-    accept!(alg_metro, 0.0, 1.0)
+    accept!(alg_metro, 1.0 => 0.0)
     pass &= check(steps(alg_metro) == 1, "Metropolis steps increments\n")
 
     alg_glauber = GlauberAlgorithm(Xoshiro(2), BoltzmannEnsemble(β=1.0))

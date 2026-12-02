@@ -83,7 +83,7 @@ function test_mcmc_1d_gaussian()
     step = sigma
     function update(x::Float64, alg::MetropolisHastingsAlgorithm)::Float64
         x_new = x + randn(alg.rng) * step
-        if accept!(alg, x_new, x)
+        if accept!(alg, x => x_new)
             return x_new
         else
             return x
@@ -148,7 +148,7 @@ function test_mcmc_2d_gaussian()
 
     function update(x::Vector{Float64}, alg::MetropolisHastingsAlgorithm)::Vector{Float64}
         x_new = x + randn(alg.rng, length(x))
-        if accept!(alg, x_new, x)
+        if accept!(alg, x => x_new)
             return x_new
         else
             return x
@@ -241,7 +241,7 @@ function test_mcmc_proposal_invariance()
 
     function update_a(x::Float64, alg::MetropolisHastingsAlgorithm)::Float64
         x_new = x + randn(alg.rng) * 0.5
-        accept!(alg, x_new, x) ? x_new : x
+        accept!(alg, x => x_new) ? x_new : x
     end
 
     x_a = 0.0
@@ -257,7 +257,7 @@ function test_mcmc_proposal_invariance()
 
     function update_b(x::Float64, alg::MetropolisHastingsAlgorithm)::Float64
         x_new = x + randn(alg.rng) * 2.0
-        accept!(alg, x_new, x) ? x_new : x
+        accept!(alg, x => x_new) ? x_new : x
     end
 
     x_b = 0.0
