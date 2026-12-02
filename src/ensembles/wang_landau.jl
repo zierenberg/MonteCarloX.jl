@@ -1,4 +1,4 @@
-mutable struct WangLandauEnsemble{BO<:BinnedObject} <: AbstractEnsemble
+mutable struct WangLandauEnsemble{BO<:BinnedObject} <: AbstractLogWeight
     logweight::BO
     histogram::BO
     logf::Float64
@@ -20,8 +20,22 @@ function WangLandauEnsemble(bins; init::Real=0.0, logf::Real=1.0,
     return WangLandauEnsemble(logweight; logf=logf)
 end
 
-@inline logweight(e::WangLandauEnsemble) = e.logweight
 @inline logweight(e::WangLandauEnsemble, arg) = e.logweight(arg)
+@inline delta_logweight(e::WangLandauEnsemble, old, new) = e.logweight[new] - e.logweight[old]
+
+@inline table(e::WangLandauEnsemble) = e.logweight
+@inline Base.getindex(e::WangLandauEnsemble, x) = e.logweight[x]
+@inline Base.setindex!(e::WangLandauEnsemble, v, x) = (e.logweight[x] = v)
+@inline get_values(e::WangLandauEnsemble) = get_values(e.logweight)
+@inline get_centers(e::WangLandauEnsemble, dim::Int=1) = get_centers(e.logweight, dim)
+@inline get_edges(e::WangLandauEnsemble, dim::Int=1) = get_edges(e.logweight, dim)
+
+# Clears the histogram only: the accumulated log-DOS and `logf` survive.
+function reset!(e::WangLandauEnsemble)
+    h = get_values(e.histogram)
+    fill!(h, zero(eltype(h)))
+    return nothing
+end
 
 @inline histogram(e::WangLandauEnsemble) = e.histogram
 @inline visited(e::WangLandauEnsemble) = e.visited
@@ -31,8 +45,8 @@ function set_modification_factor!(e::WangLandauEnsemble, logf::Real)
     return e
 end
 
-@inline MonteCarloX.should_record_visit(e::WangLandauEnsemble) = true
-@inline function MonteCarloX.record_visit!(e::WangLandauEnsemble, x_vis)
+@inline records(::WangLandauEnsemble) = true
+@inline function record!(e::WangLandauEnsemble, x_vis)
     e.histogram[x_vis] += 1
     return nothing
 end

@@ -156,7 +156,7 @@ plot(panels...; layout = (2, 4), size = (1100, 450), margin = 3Plots.mm)
 # integrator needs ``\nabla \log p``, and that is the only genuinely new ingredient;
 # every piece of the machinery is one we already have:
 #
-# - **The gradient comes from the ecosystem.** A [`FunctionEnsemble`](@ref) with its
+# - **The gradient comes from the ecosystem.** A [`FunctionLogWeight`](@ref) with its
 #   `dimension` declared satisfies the LogDensityProblems.jl interface, so an AD backend
 #   (here ForwardDiff) equips the *same* log-posterior with a gradient — no derivative
 #   code in the model, none in MonteCarloX.
@@ -169,7 +169,7 @@ plot(panels...; layout = (2, 4), size = (1100, 450), margin = 3Plots.mm)
 
 using LogDensityProblems, LogDensityProblemsAD, ForwardDiff
 
-ℓ = ADgradient(:ForwardDiff, FunctionEnsemble(logposterior; dimension = 2 + J))
+ℓ = ADgradient(:ForwardDiff, FunctionLogWeight(logposterior; dimension = 2 + J))
 ∇logp(s) = LogDensityProblems.logdensity_and_gradient(ℓ, s)
 
 # The proposal — the leapfrog flight — is ours to define, exactly like the

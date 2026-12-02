@@ -115,7 +115,7 @@ alg_muca0 = MulticanonicalAlgorithm(Xoshiro(100), bins_sum; init = 0.0)
 sweep!(sys_muca0, alg_muca0, n_therm)
 reset!(alg_muca0)
 sweep!(sys_muca0, alg_muca0, n_muca)
-dist_flat = density(get_values(MonteCarloX.histogram(alg_muca0.ensemble)))
+dist_flat = density(get_values(MonteCarloX.histogram(alg_muca0)))
 
 ## multicanonical initialised with the known log-PDF plus linear boundary tails
 sys_known = SumGaussianRVs(Xoshiro(42), N; μ = μ, σ = σ)
@@ -130,7 +130,7 @@ lw_init = copy(get_values(lw))
 sweep!(sys_known, alg_known, n_therm; δ = 0.1)
 reset!(alg_known)
 sweep!(sys_known, alg_known, n_muca_known; δ = 0.1)
-dist_known = density(get_values(MonteCarloX.histogram(alg_known.ensemble)))
+dist_known = density(get_values(MonteCarloX.histogram(alg_known)))
 
 ## multicanonical iteration from flat weights
 sys_iter = SumGaussianRVs(Xoshiro(42), N; μ = μ, σ = σ)
@@ -146,12 +146,12 @@ for it in 1:n_iter
     sweep!(sys_iter, alg_iter, n_therm)
     reset!(alg_iter)
     sweep!(sys_iter, alg_iter, n_iter_steps)
-    update_logweight!(ensemble(alg_iter); mode = :simple)
+    update_logweight!(alg_iter;  mode = :simple)
     wl = get_values(lw_iter)[i_left]; wr = get_values(lw_iter)[i_right]
     set!(lw_iter, (first(cs_iter), cs_iter[i_left]), x -> wl + (x - cs_iter[i_left]) * 2.0)
     set!(lw_iter, (cs_iter[i_right], last(cs_iter)), x -> wr - (x - cs_iter[i_right]) * 2.0)
-    iter_hist[:, it]  = get_values(MonteCarloX.histogram(ensemble(alg_iter)))
-    iter_lw[:, it]    = get_values(logweight(ensemble(alg_iter)))
+    iter_hist[:, it]  = get_values(MonteCarloX.histogram(alg_iter))
+    iter_lw[:, it]    = get_values(logweight(alg_iter))
     iter_accept[it]   = acceptance_rate(alg_iter)
 end
 

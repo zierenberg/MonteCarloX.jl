@@ -40,9 +40,9 @@ for it in 1:n_iter
     sweep!(sys, alg, 1_000)
     reset!(alg)
     sweep!(sys, alg, 100_000)
-    update_logweight!(ensemble(alg); mode = :simple)
-    W[:, it] = get_values(logweight(ensemble(alg)))
-    H[:, it] = get_values(MonteCarloX.histogram(ensemble(alg)))
+    update_logweight!(alg;  mode = :simple)
+    W[:, it] = get_values(logweight(alg))
+    H[:, it] = get_values(MonteCarloX.histogram(alg))
 end
 
 header = permutedims(["E"; ["iter$(it)" for it in 1:n_iter]])   # hide
@@ -124,8 +124,8 @@ for it in 1:n_iter
     end
     merge_histograms!(pmuca)                              # collect histograms on the root
     on_root(pmuca) do
-        update_logweight!(ensemble(algorithm(pmuca, 1)); mode = :simple)
-        W_par[:, it] = get_values(logweight(ensemble(algorithm(pmuca, 1))))
+        update_logweight!(algorithm(pmuca, 1);  mode = :simple)
+        W_par[:, it] = get_values(logweight(algorithm(pmuca, 1)))
     end
     distribute_logweight!(pmuca)                          # broadcast refined weights back
 end
@@ -153,8 +153,8 @@ for it in 1:n_iter
     sweep!(sys, alg, 100_000 ÷ size(pmuca))               # each rank: 1/n of the sweeps
     merge_histograms!(pmuca)                              # MPI reduction to the root
     on_root(pmuca) do
-        update_logweight!(ensemble(alg); mode = :simple)
-        W_par[:, it] = get_values(logweight(ensemble(alg)))
+        update_logweight!(alg;  mode = :simple)
+        W_par[:, it] = get_values(logweight(alg))
     end
     distribute_logweight!(pmuca)                          # MPI broadcast
 end

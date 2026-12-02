@@ -30,21 +30,22 @@ end
 Base.length(iw::ImportanceWeights) = length(iw.logw)
 
 """
-    reweight(args, source, target=ConstantEnsemble()) -> ImportanceWeights
+    reweight(args, source) -> ImportanceWeights
+    reweight(args, source, target) -> ImportanceWeights
     reweight(args, source => target)
 
 Log importance weights that reweight samples drawn under `source` to expectations under
 `target`, evaluated on the recorded `args` — the coordinate each ensemble's `logweight`
 consumes (e.g. energies for a `BoltzmannEnsemble`, or the multicanonical coordinate).
 
-`target` defaults to a flat [`ConstantEnsemble`](@ref), so `reweight(args, source)` simply
+With no `target`, the source bias is simply stripped, so `reweight(args, source)`
 strips the `source` weighting (`wᵢ ∝ exp(-logweight(source, argᵢ))`) — recovering the
 unbiased density, e.g. the density of states from a multicanonical run.
 
-`source` and `target` may be `AbstractEnsemble`s or bare callables (wrapped as a
-`FunctionEnsemble`). The unified log-weight view means the same call serves statistical
+`source` and `target` may be `AbstractLogWeight`s or bare callables (wrapped as a
+a log-posterior). The unified log-weight view means the same call serves statistical
 mechanics (`BoltzmannEnsemble`, `MulticanonicalEnsemble`) and Bayesian inference
-(`FunctionEnsemble` of a log-posterior).
+(a log-posterior).
 
 Argument-order convention: ENSEMBLE pairs follow the flow order, source → target — also
 available as the self-documenting Pair form `reweight(args, source => target)`. (State
@@ -57,11 +58,14 @@ logZ   = log_normalization(w)          # log(Z_target / Z_source)
 neff   = ess(w)
 ```
 """
-function reweight(args, source, target=ConstantEnsemble())
-    s = _as_ensemble(source)
-    t = _as_ensemble(target)
-    logw = [logweight(t, a) - logweight(s, a) for a in args]
-    return ImportanceWeights(logw)
+function reweight(args, source, target)
+    s, t = _as_logweight(source), _as_logweight(target)
+    return ImportanceWeights([logweight(t, a) - logweight(s, a) for a in args])
+end
+
+function reweight(args, source)
+    s = _as_logweight(source)
+    return ImportanceWeights([-logweight(s, a) for a in args])
 end
 reweight(args, (source, target)::Pair) = reweight(args, source, target)
 
@@ -136,7 +140,7 @@ Z_i = \\sum_x g(x)\\exp[b_i(x)],
 
 iteratively in log space. Thus `log Zᵢ` are fitted normalization constants,
 not values that need to be supplied or matched between histograms. `sources[i]`
-may be any `AbstractEnsemble` or callable accepted by [`reweight`](@ref), so
+may be any `AbstractLogWeight` or callable accepted by [`reweight`](@ref), so
 WHAM is not limited to Boltzmann weights. Histograms must be one-dimensional,
 non-empty, and share identical bins. Empty bins are omitted from the result.
 
@@ -171,7 +175,7 @@ function wham(histograms::AbstractVector{<:BinnedObject}, sources::AbstractVecto
     observed = vec(sum(counts; dims=2)) .> 0
     x = Float64.(get_centers(reference))[observed]
     counts = counts[observed, :]
-    log_sources = [_as_ensemble(source) for source in sources]
+    log_sources = [_as_logweight(source) for source in sources]
     log_bias = [logweight(source, xᵢ) for xᵢ in x, source in log_sources]
 
     log_g = log.(vec(sum(counts; dims=2)))

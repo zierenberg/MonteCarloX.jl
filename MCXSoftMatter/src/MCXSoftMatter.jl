@@ -6,7 +6,7 @@ using MonteCarloX: AbstractSystem,
                    accept!,
                    ensemble,
                    logweight,
-                   linear_logweight
+                   islinear
 import MonteCarloX: init!
 
 abstract type AbstractSoftMatterSystem <: AbstractSystem end

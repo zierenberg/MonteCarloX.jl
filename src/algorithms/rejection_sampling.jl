@@ -20,7 +20,7 @@ with it. As with Metropolis, the caller owns the proposal loop and calls
 [`accept!`](@ref) on each candidate; [`acceptance_rate`](@ref) then estimates
 `Z_target / Z_envelope`.
 
-`envelope` and `target` may be `AbstractEnsemble`s, bare log-weight callables, or —
+`envelope` and `target` may be `AbstractLogWeight`s, bare log-weight callables, or —
 with the `Distributions` extension loaded — `Distribution`s (wrapped via `logpdf`).
 
 # Fields
@@ -44,7 +44,7 @@ Create a rejection sampler whose `envelope` dominates the unnormalized `target`,
 `logweight(target, x) ≤ logweight(envelope, x)` for all `x`.
 """
 function RejectionSampling(rng::AbstractRNG, envelope, target)
-    return RejectionSampling(rng, _as_ensemble(envelope), _as_ensemble(target), 0, 0)
+    return RejectionSampling(rng, _as_logweight(envelope), _as_logweight(target), 0, 0)
 end
 
 @inline steps(alg::RejectionSampling) = getfield(alg, :steps)

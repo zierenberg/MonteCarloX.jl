@@ -8,22 +8,23 @@ using Test
 function test_mcmc_constructors()
     pass = true
 
-    # MetropolisHastingsAlgorithm engine with a FunctionEnsemble
+    # MetropolisHastingsAlgorithm engine with a FunctionLogWeight
     rng = MersenneTwister(42)
     logdensity(x) = -0.5 * x^2
     alg = MetropolisHastingsAlgorithm(rng, logdensity)
     pass &= check(alg.rng === rng, "rng stored\n")
-    pass &= check(alg.ensemble === FunctionEnsemble(logdensity), "ensemble stored\n")
-    pass &= check(ensemble(alg) isa FunctionEnsemble, "ensemble accessor\n")
-    pass &= check(logweight(alg) === logdensity, "logweight accessor\n")
+    pass &= check(alg.logweight === FunctionLogWeight(logdensity), "log-weight stored\n")
+    pass &= check(logweight(alg) isa FunctionLogWeight, "log-weight accessor\n")
+    pass &= check(logweight(alg) === alg.logweight, "accessor reads the field\n")
+    pass &= check(logweight(alg)(2.0) == logdensity(2.0), "log-weight is callable\n")
     pass &= check(balance(alg) === MetropolisBalance(), "default balance is Metropolis\n")
-    pass &= check(MonteCarloX.should_record_visit(ensemble(alg)) == false, "no visit recording\n")
-    pass &= check(MonteCarloX.record_visit!(ensemble(alg), 1.0) === nothing, "record_visit! is no-op\n")
+    pass &= check(MonteCarloX.records(logweight(alg)) == false, "no visit recording\n")
+    pass &= check(MonteCarloX.record!(logweight(alg), 1.0) === nothing, "record! is no-op\n")
 
     # MetropolisAlgorithm convenience constructor with BoltzmannEnsemble
     β = 0.75
     met = MetropolisAlgorithm(MersenneTwister(500); β=β)
-    pass &= check(ensemble(met) isa BoltzmannEnsemble, "BoltzmannEnsemble created\n")
+    pass &= check(logweight(met) isa LinearLogWeight, "LinearLogWeight created\n")
     pass &= check(balance(met) === MetropolisBalance(), "MetropolisAlgorithm uses Metropolis balance\n")
     pass &= check(met.steps == 0, "Metropolis steps == 0\n")
     pass &= check(met.accepted == 0, "Metropolis accepted == 0\n")
@@ -40,7 +41,7 @@ function test_mcmc_constructors()
     hb = HeatBathAlgorithm(MersenneTwister(778); β=0.8)
     pass &= check(hb isa AbstractMarkovChainMonteCarlo, "HeatBath is MCMC (under the umbrella)\n")
     pass &= check(hb.rng isa MersenneTwister, "HeatBath rng stored\n")
-    pass &= check(ensemble(hb) isa BoltzmannEnsemble && ensemble(hb).beta == 0.8, "HeatBath ensemble beta stored\n")
+    pass &= check(logweight(hb) isa LinearLogWeight && coef(logweight(hb)) == -0.8, "HeatBath beta stored as the slope\n")
     pass &= check(hb.steps == 0, "HeatBath steps == 0\n")
 
     return pass
@@ -51,7 +52,7 @@ function test_glauber_acceptance()
     glauber = GlauberAlgorithm(rng; β=0.8)
 
     # strongly favorable move (large positive logR) should almost always be accepted
-    logR = logweight(ensemble(glauber), -8.0)      # -β·ΔE with ΔE = -8 ⇒ logR ≈ +6.4
+    logR = logweight(glauber)(-8.0)      # -β·ΔE with ΔE = -8 ⇒ logR ≈ +6.4
     accepted = 0
     for _ in 1:1_000
         accepted += accept_logratio!(glauber, logR)

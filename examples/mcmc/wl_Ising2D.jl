@@ -44,10 +44,10 @@ nothing # hide
 # not by convergence, so a minimum occupancy is required too: the accuracy of the estimate
 # comes from the total statistics accumulated at each ``\ln f``, not from flatness alone.
 function isflat(alg, finite, E; threshold = 1.2, min_counts = 200)
-    h = get_values(MonteCarloX.histogram(ensemble(alg)))
+    h = get_values(MonteCarloX.histogram(alg))
     all(h[finite] .> 0) || return false
     minimum(h[finite]) >= min_counts || return false
-    return flatness(MonteCarloX.histogram(ensemble(alg)), first(E), last(E);
+    return flatness(MonteCarloX.histogram(alg), first(E), last(E);
                     criterion = :mean_over_min) <= threshold
 end
 nothing # hide
@@ -57,7 +57,7 @@ sys = IsingSystem([L, L])
 init!(sys, :random, rng = Xoshiro(1000))
 lw0 = BinnedObject(E, 0.0; boundary = NegInfBoundary())
 alg = WangLandauAlgorithm(Xoshiro(1000), lw0; logf = 1.0)
-ens = ensemble(alg)
+ens = logweight(alg)
 
 W    = zeros(length(E), n_iter)   # accumulated log-weights after each iteration
 H    = zeros(length(E), n_iter)   # histogram that triggered each reduction

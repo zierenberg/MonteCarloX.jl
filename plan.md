@@ -47,10 +47,40 @@ the hand-written Ising kernel.
 
 | Shape | For | Cost |
 |---|---|---|
-| `accept!(alg, Δ::Real)` | linear ensemble, caller tracks nothing | 2.850 ns, 1.003× |
-| `accept!(alg, x::Ref, Δ)` | caller has only a local delta but needs the absolute coordinate | scalar path + one add on accept |
-| `accept!(alg, old => new)` | caller already holds both endpoints | 2.896 ns |
-| `accept!(alg, nt::NamedTuple)` | several observables | 2.897 ns |
+| `accept!(alg, ΔE)` | linear target, caller tracks nothing | 2.850 ns, 1.003× |
+| `accept!(alg, E => E_new)` | any target; caller holds both endpoints | 2.896 ns |
+| `accept!(alg, (E = ΔE, M2 = M2 => M2_new))` | several observables | 2.897 ns |
+
+plus `accept_logratio!(alg, logR)` where the caller owns the whole ratio (pseudo-marginal, HMC).
+Reading: *how much the energy changed* · *where it was and where it would go* · the same per
+named observable. The three are positionally disjoint, so `correction` stays an unambiguous
+keyword.
+
+**Two levels, and the delta-vs-pair dispatch lives in only one.** `accept!` is the algorithm's
+interface — the caller says what it has. `accept_local!(alg, sys, ΔE)` is the adapter that
+*chooses*, asking linearity once and forming the pair from the system's absolute observable.
+
+**Linearity fails by dispatch, not at runtime.** A nonlinear target handed a bare delta must be
+a `MethodError` naming itself, via a trait that const-folds — not today's runtime
+`assert_linear_ensemble`.
+
+**Per observable, never globally.** A payload field is a *delta* when every log-weight on that
+observable is linear and a *pair* otherwise, so one payload freely mixes the two:
+`(E = ΔE, M2 = M2 => M2_new)`. Note the subtler case — the *same* observable carrying both a
+linear and a nonlinear term forces that field to the pair form.
+
+**No `Ref` form.** An `accept!(alg, x::Ref, Δ)` that commits `x[] += Δ` internally was
+considered and dropped: it served only systems with no cheap absolute observable (MCXSpins and
+MCXSoftMatter cache `energy(sys)`; Sunny does not), and it hides a mutation the call site
+cannot see. The explicit spelling is one token longer and self-evident, and works unchanged for
+Wang-Landau:
+
+```julia
+if accept!(alg, E[] => E[] + ΔE)
+    Sunny.setspin!(sys, prop, site)
+    E[] += ΔE
+end
+```
 
 The `Ref` form is what makes an externally-driven kernel (Sunny) writable with
 `local_energy_change` as its only energy call: the algorithm forms whatever its terms need,
@@ -89,8 +119,7 @@ explicit collectives exist.
 field reads with no new name.
 
 **Settled names.** `SelectionAlgorithm` (not `CandidateSelectionAlgorithm`) ·
-`modification_factor(ens)` / `set_modification_factor!` for WL's `logf` · `Binned(bins)`
-defaults to `:E` · `ReplicaExchange` stops being `<: AbstractAlgorithm` · `exchange!` (not
+`modification_factor(ens)` / `set_modification_factor!` for WL's `logf` · `ReplicaExchange` stops being `<: AbstractAlgorithm` · `exchange!` (not
 `update!`) · `ensemble_index` (not `index`) · keep `advance!(f, pop, replicas, n)`, accepting
 both callback arities via `applicable` as `on_root` already does · drop the `Base.merge!`
 extension for `reduce_to_root!` / `broadcast_from_root!` · `Population` defaults to
@@ -111,13 +140,17 @@ normalisation does not separate the names. Consequences:
   `Term{:θ}(logposterior)`. `_as_ensemble`'s auto-wrapping goes with it.
 - The container is **callable** — `(lw::LogWeight)(x) = logweight(lw, x)` — so "the object"
   and "the partial application" are one thing, and the closure-returning methods on
-  `BoltzmannEnsemble` / `ConstantEnsemble` disappear.
-- `LogDensity(f; dimension)` becomes a boundary *constructor* producing a `Term{:θ}(f)`, so
-  Bayesian users keep their vocabulary and the LogDensityProblems bridge attaches there.
+  `BoltzmannEnsemble` disappear.
+- `FunctionLogWeight` wraps a bare callable, auto-applied at the constructor so
+  `MetropolisHastingsAlgorithm(rng, logposterior)` keeps working unchanged — the interface
+  cannot be defined on `Base.Function` without piracy. There is **no `LogDensity` alias**: two names for one
+  type invited reading it as a claim about normalisation, and `FunctionLogWeight(logposterior)`
+  says what it is. The wrapper is still load-bearing at the LogDensityProblems boundary, where
+  `capabilities` dispatches on the *type* and `dimension` has nowhere else to live.
 - Reverts `ddbf817 "refactor API to ensembles"` (2026-03-11), whose message records no
   rationale. `docs/API_DESIGN.md` still documents the old `AbstractLogWeight` names.
 - The accessor becomes `logweight(alg)`, with `ensemble` a deprecated alias — landed in
-  **step 4a**, not step 1, because it changes the return type rather than just the name.
+  **step 3a**, not step 1, because it changes the return type rather than just the name.
   "Ensemble" survives in prose and in `BoltzmannEnsemble` / `GrandCanonicalEnsemble`.
 
 ## 3. Design decisions
@@ -141,8 +174,8 @@ records(::AbstractLogWeight) = false          # trait, replaces the record_visit
 
 struct LinearLogWeight{name,T}            <: AbstractLogWeight; slope::T; end
 struct BinnedLogWeight{name,BO}           <: AbstractLogWeight; table::BO; end
-struct LogDensity{name,F}                 <: AbstractLogWeight; f::F; end     # Bayesian branch
-# BoxLogWeight{name,T}(lo, hi) — parked to step 8 with microcanonical (§3.5)
+struct FunctionLogWeight{name,F}          <: AbstractLogWeight; f::F; end     # Bayesian branch
+# BoxLogWeight{name,T}(lo, hi) — parked to step 7 with microcanonical (§3.5)
 mutable struct MulticanonicalLogWeight{name,BO} <: AbstractLogWeight
     logweight     :: BinnedLogWeight{name,BO}   # the weight — one field, as before
     histogram     :: BO                         # the learning state — why this type exists
@@ -199,7 +232,7 @@ src/logweights/     abstractions.jl     AbstractLogWeight, the interface, the re
                     composite.jl        CompositeLogWeight: tuple of terms, +, observables, getindex, coef
                     multicanonical.jl   MulticanonicalLogWeight: table + histogram + d_logweight + ...
                     wang_landau.jl      WangLandauLogWeight: table + histogram + logf + visited
-src/ensembles/      presets.jl          Boltzmann, GrandCanonical, Constant
+src/ensembles/      physics.jl          BoltzmannEnsemble, MicrocanonicalEnsemble, GrandCanonicalEnsemble
                     logdensity.jl       LogDensity(f; dimension) + the LogDensityProblems bridge target
 src/algorithms/     accept.jl           was metropolis_hastings.jl - the accept! family
                     select.jl           was heat_bath.jl - the select! family
@@ -239,7 +272,7 @@ observable(sys, ::Val{:M2})                  # absolute, for nonlinear terms
 delta_observable(sys, ::Val{:M2}, i, s, δs)  # the delta
 ```
 
-with the delta-vs-pair choice const-folded on `islinear`. Lands at step 6; **still unmeasured**,
+with the delta-vs-pair choice const-folded on `islinear`. Lands at step 5; **still unmeasured**,
 so benchmark it against the §2 numbers before committing the hot path to it. Externally-driven
 samplers (Sunny, SmoQy) keep passing the payload explicitly — the hook serves MCXSpins-style
 systems.
@@ -256,9 +289,15 @@ No parameter-name layer: **presets are constructors**, `BoltzmannEnsemble(β)` �
   probability `p = 1 - exp(2*slope*J)`, event-chain collision times — and only SmoQy's tilt
   negates it (`λ = -coef(lw)`).
 
-So the read-back is `coef(lw)` on a linear log-weight, with **no Symbol needed**: the
-observable is already in the type (`LinearLogWeight{:E}`), so one log-weight has one slope.
-Only the composite needs a name to pick a term: `coef(composite, :E)`.
+So the read-back is `coef`, under the same dispatch rule as `accept!`: no name when it is
+unambiguous, a name when it is not.
+
+```julia
+coef(lw)                  # a single linear log-weight has one slope
+coef(composite)           # legal iff the composite spans exactly one coordinate
+coef(composite, :E)       # by name otherwise; errors unless every :E term is linear
+terms(composite)          # the log-weights themselves — this is what replaced composite[:E]
+```
 
 Indexing stays type-disjoint, so no operator carries two meanings:
 
@@ -272,22 +311,160 @@ Repeated observables: several log-weights may carry the same name
 `composite[:Symbol]` is **dropped** — use `terms(composite)`. `coef(composite, :E)` is
 well-defined only if every `:E` term is linear (sum the slopes) and must error otherwise.
 
-**The box/range type is parked.** Semantics are settled — 0 inside `[lo, hi]`, −∞ outside;
-its delta rule returns the *new-state value* rather than a difference, because
-`-Inf - (-Inf) = NaN`, so it needs a one-time `validate(lw, x0)` and is the one type whose
-delta is not a difference. The name is **`BoxLogWeight`** as a placeholder: `Uniform` was
+**`BoxLogWeight` is built** (step 3a, pulled forward so `MicrocanonicalEnsemble` exists):
+0 inside `[lo, hi]`, −∞ outside; its delta rule returns the *new-state value* rather than a
+difference, because `-Inf - (-Inf) = NaN`, so it is the one type whose delta is not a
+difference and it carries `validate(lw, x0)`. On the name: `Uniform` was
 rejected (a non-normalised uniform weight is just `Constant` — "uniform" conveys flatness,
 which is the part `Constant` already covers, and drops the bound, which is the only
 distinguishing feature); `Support` reads as "domain of definition"; `Delta` collides head-on
 with `delta_logweight`/`delta_energy`, where delta means *difference* throughout;
 `Shell` says the physics twice, since `MicrocanonicalEnsemble` already carries it, and does
 not fit the two non-shell consumers (nested sampling's one-sided threshold, and hard
-parameter bounds like `coin_flip.jl:108`'s hand-rolled `0 < θ < 1`). Nothing before step 8
-needs the type, so the name can settle while microcanonical is built.
+parameter bounds like `coin_flip.jl:108`'s hand-rolled `0 < θ < 1`). The name can still change
+if a better one appears while microcanonical is actually used.
 
 Remaining micro-decisions: the composite's type name (`CompositeLogWeight` recommended, so
 every concrete type reads `...LogWeight`), and whether "scheme" survives as a docs *category*
 now that it is gone from the type names. · `@ensemble` stays parked.
+
+### 3.6 Observable names are optional, defaulting to `:arg`  *(resolved 2026-12-01)*
+
+The name does exactly one job: **route a multi-observable payload to the right log-weight.**
+With a single coordinate there is nothing to route, and inside MCX the quantity genuinely is
+just "arg" — already the codebase's own word (`logweight(ens, arg)`, `arg_new`, `arg_old`). The
+name matters only at the interface with the model. The exception is a physics preset, which
+knows its own coordinate: `BoltzmannEnsemble(β)` names `:E`, so a Boltzmann term composes with
+a binned term in another coordinate without the user naming anything; an optional leading
+Symbol overrides it (`BoltzmannEnsemble(:EJ; β)`). Note the presets become *constructors*, so
+the three sites using `BoltzmannEnsemble` as a type migrate: `muca_BlumeCapel.jl:37` and two
+assertions in `test_markov_chain_monte_carlo.jl`.
+
+So names **default to `:arg`** and are **required only when a composite spans more than one
+coordinate**; two log-weights both defaulting to `:arg` is a construction error naming the
+problem. Nearly every example therefore never types a name:
+
+```julia
+LinearLogWeight(-β)                                                  # :arg
+BinnedLogWeight(bins)                                                # :arg
+BoltzmannEnsemble(β)         == LinearLogWeight(:E, -β)              # physics names its coordinate
+BoltzmannEnsemble(:EJ; β)    == LinearLogWeight(:EJ, -β)             # ...and lets you override it
+LinearLogWeight(:E_pair, -β) + MulticanonicalLogWeight(:M2, bins)    # names required
+```
+
+Defaulting to `:E` was **rejected**: it bakes in energy, the same error as §3.8. (It was open
+in brainstorm §6.2 and recorded as settled here by mistake.)
+
+### 3.7 `ConstantEnsemble` is deleted  *(resolved 2026-12-01)*
+
+Not merely redundant — **mathematically inert**. `ImportanceWeights` self-normalises
+(`weights = exp(logw - log_sum(logw))`), so a constant `c` on the target cancels exactly in
+`weights` and `ess`, and only shifts `log_normalization` by `c`. It therefore represents
+nothing a user can observe.
+
+Its only real use was as `reweight`'s default target, meaning "no target weight". That becomes
+a two-argument method saying what it does:
+
+```julia
+reweight(args, source) = ImportanceWeights([-logweight(source, a) for a in args])
+```
+
+### 3.7b Ensemble parameters are keyword-only and required  *(resolved 2026-12-02)*
+
+`BoltzmannEnsemble(0.5)` could read as β *or* T, and would silently sample the wrong
+distribution. So every preset takes keywords only, each required: `BoltzmannEnsemble(; β)` or
+`(; T)` (exactly one), `MicrocanonicalEnsemble(; E, ΔE)`, `GrandCanonicalEnsemble(; β, μ, V)`.
+The optional leading Symbol that renames the observable stays positional, since a Symbol
+cannot be confused with a parameter value.
+
+### 3.8 MonteCarloX must not own an energy-shaped hook  *(resolved 2026-12-01: rejected)*
+
+Promoting `energy` to a MonteCarloX generic — so the delta-vs-pair dispatch could move out of
+the system packages — is **rejected**. The sampled coordinate is not energy: it is `M2` in
+Blume-Capel, `x_end` in the OU example, `logL` in nested sampling, `X` in SmoQy, `θ` in the
+Bayesian examples. Promoting `energy` would harden "the coordinate is energy" into the
+interface.
+
+The same criticism lands on **`delta_energy`, which MonteCarloX already exports** — the
+pre-existing version of the same wart. MCX's own algorithms call it directly and so silently
+assume energy: `resample!` (heat bath, `heat_bath.jl:56`) and `NFoldRates`
+(`site_events.jl:52`).
+
+So there is exactly one way MCX can own the dispatch, and it is not an energy hook: **ask the
+log-weight which observables it needs, then ask the system for them by name.** That is §3.4's
+payload builder —
+
+```julia
+observables(lw)                               # (:E_pair, :M2)
+observable(sys, Val(:M2))                     # absolute, when a term on :M2 is nonlinear
+delta_observable(sys, Val(:M2), i, s, δs)     # the delta
+```
+
+— which lands in **step 5**, not 3a. Until then `accept_local!` stays in the system packages,
+which is the honest place for it: only the system knows what its coordinates are.
+
+Payoff worth naming: once the hooks are keyed by name, `delta_energy` becomes sugar for
+`delta_observable(sys, Val(:E), …)`, and heat bath and the n-fold way — which today work *only*
+on energy — generalize to any coordinate for free.
+
+Separately and independently: all three sub-packages export a **different** `energy` function
+(`MCXSpins.energy !== MCXSoftMatter.energy`), so `using MCXSpins, MCXSoftMatter` already makes
+unqualified `energy` ambiguous. That is a real minor defect, but fixing it is not a reason to
+put `energy` in MCX's interface, and it can be settled on its own.
+
+### 3.9 Open: does `assert_linear` survive?  *(raised 2026-12-02)*
+
+We already have `islinear`, so a separate `assert_linear(lw, what)` is just a throw-helper.
+Five callers, and they split in two:
+
+| Caller | When it runs | Verdict |
+|---|---|---|
+| `accept!(alg, Δ::Real)` (`metropolis_hastings.jl:83`) | **every step** | should become trait **dispatch**, so it const-folds and a nonlinear target handed a bare delta is a `MethodError` (§2.2) |
+| `HeatBathAlgorithm`, `NFoldRates`, `Wolff`, `SwendsenWang` | **once, at construction** | runtime check is arguably right: it runs once and `ArgumentError("heat bath needs a linear log-weight…")` beats a `MethodError` on an inner constructor |
+
+So the hot-path use definitely goes. The question is whether the four construction gates keep a
+named helper, inline `islinear(lw) || throw(...)` at each site, or move to trait dispatch for
+uniformity at the cost of message quality. **Johannes' instinct is that it drops out entirely.**
+Decide with the §2.2 trait gate, since that is what removes the only performance-relevant use.
+
+### 3.10 Open: does `delta_logweight` earn its place?  *(raised 2026-12-02)*
+
+It is derivable for three of the five types, so the question is fair:
+
+| Type | `delta_logweight(lw, old, new)` | Derivable from `logweight`? |
+|---|---|---|
+| `LinearLogWeight` | `c*(new-old)` | yes — and the 1-arg form is literally `logweight(lw, Δ)`, since a linear weight is homogeneous |
+| `BinnedLogWeight` | `t[new] - t[old]` | yes, same two lookups |
+| `FunctionLogWeight` | `f(new) - f(old)` | yes, same two calls |
+| `BoxLogWeight` | `logweight(lw, new)` — **not a difference** | **no**: `-Inf - (-Inf) = NaN` |
+| `LogFactorial` (unbuilt) | `-log(new)` when `new == old+1` | **no**: closed form, avoids two `lgamma`s |
+
+So the *hook* is needed — two types genuinely differ — but the generic case should be a
+fallback rather than five near-identical methods:
+
+```julia
+delta_logweight(lw, old, new) = logweight(lw, new) - logweight(lw, old)
+delta_logweight(lw, Δ) = logweight(lw, Δ)        # linear only, gated by the §2.2 trait
+```
+
+with `BoxLogWeight` and `LogFactorial` specializing. That keeps the name (it says *intent* —
+`logweight(lw, Δ)` applied to a delta reads as a category error even though it is correct for
+linear weights) while deleting the redundant methods. Fold into the §2.2 trait-gate work.
+
+### 3.11 `NegInfBoundary` sign — confirmed correct  *(checked 2026-12-02)*
+
+Verified empirically, since a sign error here would silently invert confinement:
+
+```
+inside   logweight(lw, 2.5)  =  0.0
+outside  logweight(lw, 99.0) = -Inf   ->  w = exp(-Inf) = 0
+accept!  inside -> outside: false     (escape rejected)
+         inside -> inside : true
+```
+
+`-Inf` is the log of **zero weight**, so an out-of-range state is forbidden — which is what
+confines a multicanonical or REWL walker to its window. `+Inf` would make every escape
+certain. The sign is right.
 
 ## 4. Steps
 
@@ -309,7 +486,7 @@ since they become live type names.
 **1b** — `examples/mcmc/wl_Ising2D.jl`, refereed against Beale's exact DOS as `muca_Ising2D`
 is, registered in the docs nav, cache committed. Plus the three field reads whose receiver
 comes from an accessor (`logweight(alg).values`, `h.values`, `lw.values`), which would
-otherwise break when step 4a changes that return type.
+otherwise break when step 3a changes that return type.
 
 **Why first:** every later step moves these fields, so doing it now converts F7 (field access
 as the de facto API, breaking silently) into a mechanical refactor whose gate — byte-identity
@@ -350,7 +527,7 @@ An earlier attempt gave it a `BoltzmannEnsemble(β)` field instead, purely so th
 linearity branch had something to ask. Rejected: an algorithm-level `linear_logweight(alg)`
 would be a **global** Bool, and §3.1 settled that linearity is **per observable** — a composite
 is linear in `:E` and not in `:M2`. The hook override asserts nothing about the weight and so
-does not collide with step 6.
+does not collide with step 5.
 
 *Two things worth keeping.* `translate!` was typed to the **umbrella**, so it would have
 accepted a select driver with no `accept!` — retyping closed a latent hole. And
@@ -360,22 +537,12 @@ inherited chain side by side — identical configurations, energy and accept cou
 
 *Deferred:* `MCXSoftMatter` holds a byte-identical copy of the hook, still private as
 `_accept_delta!`. Making it public in both packages would put two same-named generics in
-sibling packages (the `delta` trap, brainstorm §6.4). Unifying needs `accept_local!` *and*
-`energy` promoted to MonteCarloX generics — `delta_energy` already is one, so the asymmetry is
-pre-existing. Open.
+sibling packages (the `delta` trap, brainstorm §6.4). Unifying needs named-observable hooks, not an
+energy hook — see §3.8; it lands with the payload builder in step 5.
 
-### Step 3 — `accept!(alg, x::Ref, Δ)`
+### Step 3a — one log-weight hierarchy  *(first breaking change)*
 
-Additive; needs only today's `linear_logweight`. Port `examples/external/sunny/`; add
-`check_coordinate`.
-
-**Why before the weight layer:** this is the kernel shape every externally-driven example
-ends up using, so landing it now means the Sunny files are edited once, not once here and
-again at step 4.
-
-### Step 4a — one log-weight hierarchy  *(first breaking change)*
-
-`AbstractLogWeight`; `LinearLogWeight`, `BinnedLogWeight`, `LogDensity`,
+`AbstractLogWeight`; `LinearLogWeight`, `BinnedLogWeight`, `FunctionLogWeight`,
 `CompositeLogWeight` with `+`, `terms`, `observables`, `coef`; presets
 `BoltzmannEnsemble` / `GrandCanonicalEnsemble` in `src/ensembles/`; delete `FunctionEnsemble`
 and the `linear=` flag so linearity becomes structural; the §3.2 directory moves. **Reparent
@@ -383,21 +550,24 @@ and the `linear=` flag so linearity becomes structural; the §3.2 directory move
 their internals.**
 
 **Also the accessor rename here, not in step 1:** `ensemble(alg)` → `logweight(alg)`, with
-`ensemble` kept as a deprecated alias (~90 call sites). Moved out of step 1 because it is not
+**no alias** — 0.4 is breaking, so every shim was removed rather than left forwarding
+(~90 call sites). Moved out of step 1 because it is not
 a rename — it changes what the function *returns*. Six sites depend on getting the **inner**
 `BinnedObject` or function today: `lw[arg_vis] -= …` (`flat_histogram.jl:64`),
 `set!(logweight(alg), …)` (`parallel_chains_{threads,mpi}.jl`), and
 `logweight(alg) === logdensity` (`test_markov_chain_monte_carlo.jl:18`). Doing it in step 1
 would mean bolting callable / `getindex` / `setindex!` / `set!` forwarding onto the two types
-4b deletes; here it is free, because `LinearLogWeight` and friends are callable by design and
-`BinnedLogWeight` is indexable by value (§3.5). Step 1's "edit each example once" rationale
+4b deletes; here it is nearly free: `logweight(lw) === lw` holds for every log-weight, and the adaptive
+ones forward `getindex` / `get_values` / `get_centers` to their table, which `table(lw)`
+exposes. That last piece was the one real snag — the Wang-Landau accept path indexes the
+table directly, and `logweight(alg)` no longer returns it. Step 1's "edit each example once" rationale
 does not apply, since 1a already touched those files.
 
 **Why split from 4b:** this half is mechanical and brings everything under one hierarchy. If
 the latency gate (G3) trips — the most likely failure in the whole plan, since every distinct
 combination is a fresh type — we know it is the type layer and not the adaptive rework.
 
-### Step 4b — adaptive log-weights
+### Step 3b — adaptive log-weights
 
 `MulticanonicalLogWeight` / `WangLandauLogWeight` wrapping a `BinnedLogWeight`, with the
 `records` trait and `record!` / `update_logweight!` / `merge_state!` / `reset!`. Drops
@@ -408,7 +578,7 @@ combination is a fresh type — we know it is the type layer and not the adaptiv
 `LinearLogWeight(:E_pair, -β) + MulticanonicalLogWeight(:M2, bins)` first works. One gate
 failure then points at one cause.
 
-### Step 5 — the payload inversion  *(riskiest; own commit, nothing else in it)*
+### Step 4 — the payload inversion  *(riskiest; own commit, nothing else in it)*
 
 Add `accept!(alg, p::Pair)` on the pair rule from 4a; migrate all 17 live call sites; delete
 arity-3 in the same commit as a loud `MethodError`; fix the 6 docstrings that teach
@@ -419,7 +589,7 @@ arity-3 in the same commit as a loud `MethodError`; fix the 6 docstrings that te
 so those are run by hand before and after. Mixing anything else into this commit makes the
 review worthless.
 
-### Step 6 — named observables and the NamedTuple payload
+### Step 5 — named observables and the NamedTuple payload
 
 `observables`; `accept!(alg, nt::NamedTuple)` with compile-time name lookup; the §3.4 hooks;
 extend the single-observable-implies-the-name rule to `exchange!`. **Per-observable
@@ -433,14 +603,14 @@ changes at a time. *Acceptance test:* `muca_BlumeCapel.jl` loses its `CustomEnse
 positional-tuple protocol, and gets **faster** — its Boltzmann part stops being evaluated
 absolutely twice per step.
 
-### Step 7 — populations
+### Step 6 — populations
 
 `Population`, serial by default; `reduce_to_root!` / `broadcast_from_root!` with identical
 semantics across backends, plus the portability test `test_parallel_ensembles.jl` currently
 contradicts; `exchange!`, `ensemble_index`, `advance!`; retire `ParallelMulticanonical` and
 `ParallelTempering`.
 
-### Step 8 — additive, can slip
+### Step 7 — additive, can slip
 
 `select!` + Suwa–Todo · `BoxLogWeight` + `MicrocanonicalEnsemble` (name still parked, §3.5) ·
 `coef`-based cluster bond probability, answering the `cluster.jl:84` `@REVIEW` · REWL's
@@ -458,11 +628,11 @@ parameter-indexed family that PT and population annealing both consume (§3.6).
 (`muca_BlumeCapel`, the only one in the repo).
 
 **Covered by unit tests only, with no gated example:** Wang–Landau, Wolff /
-`cluster_update!`, `NFoldRates`, `RejectionSampling`, `ConstantEnsemble`, every
-`BalanceFunction`. That is why the gate runs the test suites first. Step 7 adds the missing
-WL example; MPI replica exchange stays test-only.
+`cluster_update!`, `NFoldRates`, `RejectionSampling`, every
+`BalanceFunction`. That is why the gate runs the test suites first. Step 1 added the missing
+WL example (`wl_Ising2D.jl`); MPI replica exchange stays test-only.
 
-## 6. Arity-3 inventory (step 5)
+## 6. Arity-3 inventory (step 4)
 
 | Where | Sites | In the stream gate? |
 |---|---|---|
@@ -474,4 +644,4 @@ WL example; MPI replica exchange stays test-only.
 | docstrings teaching `(new, old)`: `step_size.jl`, `abstract_ensemble.jl:73`, `metropolis_hastings.jl:75`, `spin_flip.jl:6`, `translate.jl:10`, `sunny_wl.jl:54` | 6 | no |
 
 `mcmc/muca_BlumeCapel.jl:78` is excluded: it passes a positional *tuple* pair, so it migrates
-to the NamedTuple in step 6.
+to the NamedTuple in step 5.

@@ -90,7 +90,7 @@ end
 # Metropolis quench/heat a system into [E_min, E_max] before Wang-Landau starts sampling it.
 # (Note: this is okay for the example but will likely fail for more complex systems with rugged energy landscapes)
 function seed_window!(sys, alg, energies, r)
-    E_min, E_max = extrema(get_centers(logweight(ensemble(alg))))
+    E_min, E_max = extrema(get_centers(logweight(alg)))
     E0 = Float64(MCXSpins.energy(sys))
     if !(E_min <= E0 <= E_max)
         drive = MetropolisAlgorithm(alg.rng; β = E0 < E_min ? 0.0 : 100.0)
@@ -110,12 +110,12 @@ end
 # stitching, or adjacent-window merging silently operates on the wrong pairs and truncates the
 # reconstructed curve.
 function merge_logdos(algs)
-    sorted = sort(algs; by = alg -> minimum(get_centers(logweight(ensemble(alg)))))
+    sorted = sort(algs; by = alg -> minimum(get_centers(logweight(alg))))
     E_wins, ln_g_wins = Vector{Float64}[], Vector{Float64}[]
     for alg in sorted
-        ens = ensemble(alg)
-        push!(E_wins, reverse(get_centers(logweight(ens))[MonteCarloX.visited(ens)] ./ L^2))
-        push!(ln_g_wins, reverse(-get_values(logweight(ens))[MonteCarloX.visited(ens)]))
+        seen = MonteCarloX.visited(alg)
+        push!(E_wins, reverse(get_centers(logweight(alg))[seen] ./ L^2))
+        push!(ln_g_wins, reverse(-get_values(logweight(alg))[seen]))
     end
     E, ln_g = merge_windows(E_wins, ln_g_wins)
     round.(Int, E .* L^2), ln_g          # back to the integer total-energy spectrum
@@ -180,14 +180,14 @@ function run_rewl_mcx()
             end
             flat = fill(false, n)
             Threads.@threads for r in 1:n
-                h = MonteCarloX.histogram(ensemble(algs[r]))
+                h = MonteCarloX.histogram(algs[r])
                 flat[r] = maximum(get_values(h)) > 0 &&
                           flatness(h, extrema(get_centers(h))...; criterion=:mean_over_min) <= 1/flatness_p
             end
             all(flat) && break
         end
         Threads.@threads for r in 1:n
-            update_logweight!(ensemble(algs[r]))
+            update_logweight!(algs[r])
             i < n_iters && reset!(algs[r])
         end
     end

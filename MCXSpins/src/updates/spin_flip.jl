@@ -25,7 +25,7 @@ Adapter from a local energy change to an [`accept!`](@ref) decision. A linear lo
 constant. Override it for a driver that decides from the delta alone and carries no log-weight.
 """
 @inline function accept_local!(alg::AbstractAcceptAlgorithm, sys, ΔE)
-    if linear_logweight(ensemble(alg))
+    if islinear(logweight(alg))
         return accept!(alg, ΔE)
     else
         E_old = energy(sys)

@@ -1,14 +1,14 @@
 """
     MetropolisHastingsAlgorithm{E,B,RNG} <: AbstractMarkovChainMonteCarlo
 
-Propose-and-accept Markov-chain Monte Carlo engine. Carries an `ensemble` (the target, via its
+Propose-and-accept Markov-chain Monte Carlo engine. Carries a `logweight` (the target, via its
 `logweight`), a [`BalanceFunction`](@ref) (the dynamics), plus `steps`/`accepted` counters. The
 proposal is not stored here: it is the caller's move, which supplies coordinates to
 [`accept!`](@ref) (or a whole log acceptance-ratio to [`accept_logratio!`](@ref)).
 
 The named constructors [`MetropolisAlgorithm`](@ref), [`GlauberAlgorithm`](@ref),
 [`MulticanonicalAlgorithm`](@ref) and [`WangLandauAlgorithm`](@ref) build this engine with the
-appropriate ensemble × balance; construct it directly for a custom combination.
+appropriate log-weight × balance; construct it directly for a custom combination.
 
 Unified view of the ensemble score:
 - statistical mechanics: `logweight(x) = -β E(x)`
@@ -16,26 +16,26 @@ Unified view of the ensemble score:
 
 # Fields
 - `rng::RNG`: random number generator
-- `ensemble::E`: callable ensemble score (log-weight object or function)
+- `logweight::E`: the target log-weight
 - `balance::B`: balance function (`MetropolisBalance`, `GlauberBalance`, …)
 - `steps::Int`, `accepted::Int`: acceptance counters
 """
 mutable struct MetropolisHastingsAlgorithm{E,B<:BalanceFunction,RNG<:AbstractRNG} <: AbstractAcceptAlgorithm
     rng::RNG
-    ensemble::E
+    logweight::E
     balance::B
     steps::Int
     accepted::Int
 end
 
 """
-    MetropolisHastingsAlgorithm(rng, ensemble, balance=MetropolisBalance())
+    MetropolisHastingsAlgorithm(rng, logweight, balance=MetropolisBalance())
 
-Build the engine from an `rng`, a callable `ensemble` (wrapped via `FunctionEnsemble` if it is a
-bare function), and a [`BalanceFunction`](@ref).
+Build the engine from an `rng`, a log-weight (a bare callable is accepted), and a
+[`BalanceFunction`](@ref).
 """
-MetropolisHastingsAlgorithm(rng::AbstractRNG, ensemble, balance::BalanceFunction=MetropolisBalance()) =
-    MetropolisHastingsAlgorithm(rng, _as_ensemble(ensemble), balance, 0, 0)
+MetropolisHastingsAlgorithm(rng::AbstractRNG, lw, balance::BalanceFunction=MetropolisBalance()) =
+    MetropolisHastingsAlgorithm(rng, _as_logweight(lw), balance, 0, 0)
 
 """
     balance(alg::MetropolisHastingsAlgorithm)
@@ -70,7 +70,7 @@ end
 
 Linear-ensemble acceptance: the algorithm owns the target π, so the model hands over only the
 coordinate DIFFERENCE `Δarg` (e.g. the O(1) local `ΔE` of a spin flip) and the algorithm forms
-`logR = logweight(ens, Δarg) + correction`. Requires a [`linear_logweight`](@ref) ensemble
+`logR = logweight(ens, Δarg) + correction`. Requires a [`islinear`](@ref) ensemble
 (e.g. `BoltzmannEnsemble`); for a nonlinear ensemble the difference is not enough — pass the
 absolute pair `accept!(alg, arg_new, arg_old)` instead.
 
@@ -79,8 +79,8 @@ an asymmetric move); it also carries any additive log-target factor the ensemble
 not, such as a reference-process log-density. It defaults to `0` (symmetric proposal).
 """
 @inline function accept!(alg::MetropolisHastingsAlgorithm, Δarg::Real; correction::Real=0)
-    ens = ensemble(alg)
-    assert_linear_ensemble(ens, "accept!(alg, Δarg)")
+    ens = logweight(alg)
+    assert_linear(ens, "accept!(alg, Δarg)")
     logR = logweight(ens, Δarg)
     # For the default (symmetric) call `correction` is the literal 0, so `iszero` folds at
     # compile time and the `+ correction` add is elided — the spin fast path stays add-free.
@@ -91,7 +91,7 @@ end
     accept!(alg::MetropolisHastingsAlgorithm, arg_new, arg_old; correction=0) -> Bool
 
 General acceptance for any ensemble: the model hands over the ABSOLUTE logweight arguments
-(energies for `BoltzmannEnsemble`, parameter vectors for a Bayesian `FunctionEnsemble`, the
+(energies for `BoltzmannEnsemble`, parameter vectors for a log-posterior, the
 binned reaction coordinate for `MulticanonicalEnsemble`) and the algorithm forms `logR =
 logweight(ens, arg_new) − logweight(ens, arg_old) + correction`. Valid for linear and nonlinear
 ensembles alike; it also drives multicanonical visit recording.
@@ -101,12 +101,12 @@ Argument-order convention: STATE pairs follow the acceptance-ratio order — num
 flow order source → target instead.) See the one-argument form for the meaning of `correction`.
 """
 @inline function accept!(alg::MetropolisHastingsAlgorithm, arg_new::T, arg_old::T; correction::Real=0) where T
-    ens = ensemble(alg)
+    ens = logweight(alg)
     logR = logweight(ens, arg_new) - logweight(ens, arg_old)
     # Default (symmetric) call: `correction` is the literal 0, `iszero` folds and the add is elided.
     accepted = accept_logratio!(alg, iszero(correction) ? logR : logR + correction)
-    if should_record_visit(ens)
-        record_visit!(ens, accepted ? arg_new : arg_old)
+    if records(ens)
+        record!(ens, accepted ? arg_new : arg_old)
     end
     return accepted
 end
@@ -115,7 +115,7 @@ end
 
 """
     MetropolisAlgorithm(rng, ensemble)
-    MetropolisAlgorithm(rng; β)
+    MetropolisAlgorithm(rng; beta|β|T)
 
 Metropolis-dynamics sampler: the engine with [`MetropolisBalance`](@ref). The keyword form is
 the canonical-ensemble convenience (`BoltzmannEnsemble(β=β)`). Metropolis–Hastings needs no
@@ -124,17 +124,17 @@ separate type — an asymmetric proposal folds into the `correction` keyword of 
 MetropolisAlgorithm(rng::AbstractRNG, ensemble) =
     MetropolisHastingsAlgorithm(rng, ensemble, MetropolisBalance())
 #@REVIEW: should we even allow this? JZ votes for no, because not explicit. ParallelTempering it would be different due to naming. And even there, it is maybe better to adhere to the readability and clear API than to some unclear helper
-MetropolisAlgorithm(rng::AbstractRNG; β::Real) =
-    MetropolisHastingsAlgorithm(rng, BoltzmannEnsemble(β=β), MetropolisBalance())
+MetropolisAlgorithm(rng::AbstractRNG; kwargs...) =
+    MetropolisHastingsAlgorithm(rng, BoltzmannEnsemble(; kwargs...), MetropolisBalance())
 
 """
     GlauberAlgorithm(rng, ensemble)
-    GlauberAlgorithm(rng; β)
+    GlauberAlgorithm(rng; beta|β|T)
 
 Glauber-dynamics sampler: the engine with [`GlauberBalance`](@ref) (logistic acceptance). For a
 two-state local update this coincides with single-site heat bath.
 """
 GlauberAlgorithm(rng::AbstractRNG, ensemble) =
     MetropolisHastingsAlgorithm(rng, ensemble, GlauberBalance())
-GlauberAlgorithm(rng::AbstractRNG; β::Real) =
-    MetropolisHastingsAlgorithm(rng, BoltzmannEnsemble(β=β), GlauberBalance())
+GlauberAlgorithm(rng::AbstractRNG; kwargs...) =
+    MetropolisHastingsAlgorithm(rng, BoltzmannEnsemble(; kwargs...), GlauberBalance())

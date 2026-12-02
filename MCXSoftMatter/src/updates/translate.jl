@@ -8,10 +8,10 @@ end
 
 # Accept dispatch: the model hands the algorithm physical quantities, never a logweight. A linear
 # ensemble takes the O(1) local ΔE (accept!(alg, dE), no energy(sys) call); a nonlinear ensemble
-# takes the absolute energies around the move and drives record_visit!. linear_logweight(ens) is a
+# takes the absolute energies around the move and drives record!. islinear(ens) is a
 # compile-time constant, so the branch folds away and the linear path stays allocation-free.
 @inline function _accept_delta!(alg::AbstractAcceptAlgorithm, sys, dE)
-    if linear_logweight(ensemble(alg))
+    if islinear(logweight(alg))
         return accept!(alg, dE)
     else
         E_old = energy(sys)

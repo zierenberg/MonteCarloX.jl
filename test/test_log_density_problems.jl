@@ -3,11 +3,11 @@ using LogDensityProblems
 using Random
 using Test
 
-# A FunctionEnsemble with `dimension` set bridges to LogDensityProblems (loaded here →
+# A LogDensity with `dimension` set bridges to LogDensityProblems (loaded here →
 # extension active) and remains usable directly by MonteCarloX's own sampler.
 function test_log_density_problems()
     pass = true
-    t = FunctionEnsemble(θ -> -0.5 * sum(abs2, θ); dimension = 3)
+    t = FunctionLogWeight(θ -> -0.5 * sum(abs2, θ); dimension = 3)
 
     pass &= check(LogDensityProblems.dimension(t) == 3, "ldp: dimension\n")
     pass &= check(isapprox(LogDensityProblems.logdensity(t, [1.0, 0.0, 0.0]), -0.5),
@@ -16,7 +16,7 @@ function test_log_density_problems()
                   "ldp: capabilities order 0\n")
 
     # Without a dimension the bridge refuses with an informative error.
-    bare = FunctionEnsemble(θ -> -0.5 * sum(abs2, θ))
+    bare = FunctionLogWeight(θ -> -0.5 * sum(abs2, θ))
     pass &= check(
         try
             LogDensityProblems.dimension(bare); false

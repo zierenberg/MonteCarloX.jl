@@ -236,8 +236,8 @@ end
 
     # Gates: field breaks flip symmetry; nonlinear ensembles are refused.
     @test_throws ErrorException cluster_update!(IsingSystem([4, 4]; h=0.3), algw)
-    @test_throws ArgumentError Wolff(MersenneTwister(1), FunctionEnsemble(x -> -x^2))
-    @test_throws ArgumentError SwendsenWang(MersenneTwister(1), FunctionEnsemble(x -> -x^2))
+    @test_throws ArgumentError Wolff(MersenneTwister(1), FunctionLogWeight(x -> -x^2))
+    @test_throws ArgumentError SwendsenWang(MersenneTwister(1), FunctionLogWeight(x -> -x^2))
 end
 
 #### Kawasaki spin exchange ####
@@ -318,7 +318,7 @@ end
     @test energy(nsys) == energy(nsys; full=true)
 
     @test_throws ErrorException SiteEvents(XYSystem([4, 4]), NFoldRates(β=1.0))  # discrete only
-    @test_throws ArgumentError NFoldRates(FunctionEnsemble(x -> -x^2))
+    @test_throws ArgumentError NFoldRates(FunctionLogWeight(x -> -x^2))
 end
 
 #### Generic heat bath on composed systems ####

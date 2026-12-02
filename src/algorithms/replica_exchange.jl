@@ -127,10 +127,10 @@ function attempt_exchange_pair!(alg_i::AbstractMarkovChainMonteCarlo,
                                 arg_j::Real,
                                 u::Real)
     isfinite(u) || throw(ArgumentError("shared random number `u` must be finite"))
-    log_ratio = exchange_log_ratio(alg_i.ensemble, alg_j.ensemble, arg_i, arg_j)
+    log_ratio = exchange_log_ratio(alg_i.logweight, alg_j.logweight, arg_i, arg_j)
     accepted = _accept_exchange(log_ratio, u)
     if accepted
-        alg_i.ensemble, alg_j.ensemble = alg_j.ensemble, alg_i.ensemble
+        alg_i.logweight, alg_j.logweight = alg_j.logweight, alg_i.logweight
     end
     return accepted
 end
@@ -205,12 +205,12 @@ function _update_pair!(rx::ReplicaExchange{<:MPIBackend},
     my_index = index(rx)
     partner_rank = _partner_rank(rx, partner_index)
     is_owner = rank(rx) < partner_rank
-    ens = alg.ensemble
+    ens = alg.logweight
 
-    packet = (ensemble=ens, x=x, u=float(is_owner ? rand(alg.rng) : NaN))
+    packet = (logweight=ens, x=x, u=float(is_owner ? rand(alg.rng) : NaN))
     packet_p = _exchange_packet_mpi(rx.replica.backend.comm, packet, partner_rank, rx.stage, is_owner)
 
-    ens_p = packet_p.ensemble
+    ens_p = packet_p.logweight
     x_p = packet_p.x
     u = is_owner ? packet.u : packet_p.u
     isfinite(u) || throw(ArgumentError("Replica-exchange received non-finite shared random number `u`; check rank owner logic"))
@@ -224,7 +224,7 @@ function _update_pair!(rx::ReplicaExchange{<:MPIBackend},
         if is_owner
             rx.accepted[pair_id] += 1
         end
-        alg.ensemble = ens_p
+        alg.logweight = ens_p
         return partner_index
     end
 

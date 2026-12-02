@@ -23,24 +23,24 @@
 # local_states, partners, modify!(sys, i, s), and — only for NFoldRates — delta_energy.
 
 """
-    NFoldRates(ensemble; balance=MetropolisBalance())
+    NFoldRates(logweight; balance=MetropolisBalance())
     NFoldRates(; β, balance=MetropolisBalance())
 
 Rate rule of the n-fold way (Bortz–Kalos–Lebowitz): the event `(i, s_new)` gets the rate
 
-    transition_rate(balance, logweight(ensemble, ΔE))
+    transition_rate(balance, logweight(lw, ΔE))
 
 — the same balance function the Metropolis/Glauber accept step applies in discrete time,
-read as a continuous-time rate. Sampling with `SiteEvents(sys, NFoldRates(β=β))` under
+read as a continuous-time rate. Sampling with `SiteEvents(sys, NFoldRates(BoltzmannEnsemble(β=β)))` under
 `Gillespie` is therefore rejection-free {Metropolis|Glauber} dynamics: time averages equal
 the ensemble averages of the embedded chain. Linear ensembles only.
 """
 struct NFoldRates{E,B<:BalanceFunction}
-    ensemble::E
+    logweight::E
     balance::B
-    function NFoldRates(ensemble; balance::BalanceFunction=MetropolisBalance())
-        assert_linear_ensemble(ensemble, "n-fold rates")
-        e = _as_ensemble(ensemble)
+    function NFoldRates(lw; balance::BalanceFunction=MetropolisBalance())
+        assert_linear(lw, "n-fold rates")
+        e = _as_logweight(lw)
         @warn "NFoldRates is still experimental; the API may change."
         return new{typeof(e),typeof(balance)}(e, balance)
     end
@@ -49,7 +49,7 @@ NFoldRates(; β::Real, balance::BalanceFunction=MetropolisBalance()) =
     NFoldRates(BoltzmannEnsemble(β=β); balance=balance)
 
 @inline (rates::NFoldRates)(sys, i, s_new) =
-    transition_rate(rates.balance, logweight(rates.ensemble, delta_energy(sys, i, s_new)))
+    transition_rate(rates.balance, logweight(rates.logweight, delta_energy(sys, i, s_new)))
 
 """
     SiteEvents(sys, rates)

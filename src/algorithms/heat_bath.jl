@@ -2,7 +2,7 @@
     HeatBathAlgorithm{E,RNG} <: AbstractMarkovChainMonteCarlo
 
     HeatBathAlgorithm(rng, ensemble)
-    HeatBathAlgorithm(rng; β)
+    HeatBathAlgorithm(rng; beta|β|T)
 
 Heat-bath (single-site Gibbs) sampler: draw the new local state directly from the exact
 conditional via [`resample!`](@ref). There is no accept/reject step and hence no `accepted`
@@ -12,15 +12,15 @@ instance of it. For a two-state update the conditional coincides with [`GlauberB
 """
 mutable struct HeatBathAlgorithm{E,RNG<:AbstractRNG} <: AbstractSelectAlgorithm
     rng::RNG
-    ensemble::E
+    logweight::E
     steps::Int
 end
 
-function HeatBathAlgorithm(rng::AbstractRNG, ensemble)
-    assert_linear_ensemble(ensemble, "heat bath")   # resample!'s shift trick needs linearity
-    return HeatBathAlgorithm(rng, _as_ensemble(ensemble), 0)
+function HeatBathAlgorithm(rng::AbstractRNG, lw)
+    assert_linear(lw, "heat bath")   # resample!'s shift trick needs linearity
+    return HeatBathAlgorithm(rng, _as_logweight(lw), 0)
 end
-HeatBathAlgorithm(rng::AbstractRNG; β::Real) = HeatBathAlgorithm(rng, BoltzmannEnsemble(β=β), 0)
+HeatBathAlgorithm(rng::AbstractRNG; kwargs...) = HeatBathAlgorithm(rng, BoltzmannEnsemble(; kwargs...))
 
 """
     resample!(alg::HeatBathAlgorithm, sys, i) -> s_new or nothing
@@ -51,7 +51,7 @@ for targets where the weights do not derive from ΔE alone (e.g. grand-canonical
 insertion/deletion).
 """
 function resample!(alg::HeatBathAlgorithm, sys, i::Int)
-    ens = ensemble(alg)
+    ens = logweight(alg)
     sts = local_states(sys, i)
     ws = map(s -> exp(logweight(ens, delta_energy(sys, i, s))), sts)
     alg.steps += 1

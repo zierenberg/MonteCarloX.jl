@@ -1,0 +1,148 @@
+#### The log-weight layer ####
+#
+# A log-weight maps one observable to an unnormalized log weight; a named ensemble is a
+# combination of them (src/ensembles/presets.jl). Every log-weight is callable, so
+# the object and its partial application are the same thing: lw(x) == logweight(lw, x).
+#
+# The observable name exists only to route a multi-observable payload. With a single
+# coordinate there is nothing to route, so the name defaults to :arg and is required only
+# where a CompositeLogWeight spans more than one coordinate.
+
+abstract type AbstractLogWeight end
+
+const DEFAULT_OBSERVABLE = :arg
+
+@inline (lw::AbstractLogWeight)(x) = logweight(lw, x)
+
+"""
+    logweight(lw) -> lw
+
+Every log-weight is callable, so the object and its partial application are the same thing.
+""" 
+@inline logweight(lw::AbstractLogWeight) = lw
+
+"""
+    obsname(lw) -> Symbol
+
+The observable this log-weight acts on; `:arg` unless one was given.
+"""
+obsname(::AbstractLogWeight) = DEFAULT_OBSERVABLE
+
+"""
+    observables(lw) -> Tuple{Symbol}
+
+The observables a payload must supply, in declaration order.
+"""
+observables(lw::AbstractLogWeight) = (obsname(lw),)
+
+"""
+    islinear(lw) -> Bool
+
+Whether `logweight(lw, Δ) == logweight(lw, x + Δ) - logweight(lw, x)`, so that a bare delta
+determines the acceptance. Structural, never a flag.
+"""
+islinear(::AbstractLogWeight) = false
+
+"""
+    records(lw) -> Bool
+
+Whether the log-weight accumulates visit statistics (multicanonical, Wang-Landau).
+"""
+records(::AbstractLogWeight) = false
+
+"""
+    logweight(lw, x) -> Real
+
+The log weight at `x`. Unnormalized: that is what separates it from a `logpdf`.
+"""
+function logweight end
+
+"""
+    delta_logweight(lw, Δ) -> Real
+    delta_logweight(lw, old, new) -> Real
+
+Change in log weight. The one-argument form needs [`islinear`](@ref); the two-argument form
+works for every log-weight and is the only allocation-free shape for a non-scalar observable.
+"""
+function delta_logweight end
+
+"""
+    terms(lw) -> Tuple
+
+The log-weights a [`CompositeLogWeight`](@ref) sums; a one-tuple for anything else.
+"""
+terms(lw::AbstractLogWeight) = (lw,)
+
+@inline _as_logweight(lw::AbstractLogWeight) = lw
+
+function Base.:(==)(a::T, b::T) where {T<:AbstractLogWeight}
+    all(getfield(a, f) == getfield(b, f) for f in fieldnames(T))
+end
+
+"""
+    assert_linear(lw, what)
+
+Gate for anything that factorizes weights from differences alone — the heat-bath conditional,
+local event rates, cluster bond probabilities.
+"""
+assert_linear(lw, what) =
+    islinear(lw) ? nothing : throw(ArgumentError(
+        "$what needs a linear log-weight (e.g. BoltzmannEnsemble(β = 0.4)); got $(typeof(lw))"))
+
+#### Adaptive log-weights ####
+#
+# Declared here, implemented by the log-weights that learn their table (multicanonical,
+# Wang-Landau). `records` above is the trait that says whether `record!` has anything to do.
+
+"""
+    record!(lw, x)
+
+Record a visit at `x`. A no-op unless [`records`](@ref) holds.
+"""
+@inline record!(_lw, _x) = nothing
+
+"""
+    set_logweight!(lw, args...)
+
+Overwrite part of a tabulated log-weight; see the adaptive log-weights for the arguments.
+"""
+function set_logweight! end
+
+"""
+    update_logweight!(lw; kwargs...)
+
+Refine an adaptive log-weight from its recorded statistics — multicanonical reshapes the
+weights from the histogram, Wang-Landau shrinks the modification factor.
+"""
+function update_logweight! end
+
+"""
+    MonteCarloX.histogram(lw)
+
+Visit histogram of an adaptive log-weight, as a [`BinnedObject`](@ref). Cleared by `reset!`.
+Not exported: `histogram` is also Plots' plotting function.
+"""
+function histogram end
+
+"""
+    MonteCarloX.visited(lw)
+
+Mask over bins, `true` where the bin was visited at any point in the run. Cumulative, unlike
+[`MonteCarloX.histogram`](@ref). Not exported.
+"""
+function visited end
+
+"""
+    modification_factor(lw)
+
+Wang-Landau modification factor `ln f`: the amount the visited bin's log-weight drops on every
+accepted step. See also [`set_modification_factor!`](@ref).
+"""
+function modification_factor end
+
+"""
+    set_modification_factor!(lw, logf)
+
+Overwrite the [`modification_factor`](@ref).
+"""
+function set_modification_factor! end

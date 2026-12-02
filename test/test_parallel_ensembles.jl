@@ -27,7 +27,7 @@ function test_parallel_chains()
     # with_parallel
     results = zeros(2)
     with_parallel(pc) do i, alg
-        results[i] = ensemble(alg).beta
+        results[i] = -coef(logweight(alg))
     end
     pass &= check(results[1] == 1.0, "with_parallel result[1]\n")
     pass &= check(results[2] == 0.5, "with_parallel result[2]\n")
@@ -55,7 +55,7 @@ function test_parallel_chains()
     # with_parallel MPI
     results_mpi = zeros(1)
     with_parallel(pc_mpi) do alg
-        results_mpi[1] = ensemble(alg).beta
+        results_mpi[1] = -coef(logweight(alg))
     end
     pass &= check(results_mpi[1] == 1.0, "with_parallel MPI result\n")
 
@@ -83,20 +83,20 @@ function test_parallel_multicanonical()
     pass &= check(is_root(pmuca), "is root\n")
 
     # merge histograms (single rank: unchanged)
-    get_values(MonteCarloX.histogram(ensemble(muca))) .= [1.0, 2.0, 3.0, 4.0]
+    get_values(MonteCarloX.histogram(muca)) .= [1.0, 2.0, 3.0, 4.0]
     merge_histograms!(pmuca)
-    pass &= check(all(get_values(MonteCarloX.histogram(ensemble(muca))) .== [1.0, 2.0, 3.0, 4.0]), "merge histograms unchanged\n")
+    pass &= check(all(get_values(MonteCarloX.histogram(muca)) .== [1.0, 2.0, 3.0, 4.0]), "merge histograms unchanged\n")
 
     # distribute logweight (single rank: unchanged)
-    get_values(logweight(ensemble(muca))) .= [10.0, 20.0, 30.0, 40.0]
+    get_values(logweight(muca)) .= [10.0, 20.0, 30.0, 40.0]
     distribute_logweight!(pmuca)
-    pass &= check(all(get_values(logweight(ensemble(muca))) .== [10.0, 20.0, 30.0, 40.0]), "distribute logweight unchanged\n")
+    pass &= check(all(get_values(logweight(muca)) .== [10.0, 20.0, 30.0, 40.0]), "distribute logweight unchanged\n")
 
     # Threads backend
     alg1 = MulticanonicalAlgorithm(MersenneTwister(1), BinnedObject(bins, 0.0))
     alg2 = MulticanonicalAlgorithm(MersenneTwister(2), BinnedObject(bins, 0.0))
-    get_values(MonteCarloX.histogram(ensemble(alg1))) .= [1.0, 2.0, 3.0, 4.0]
-    get_values(MonteCarloX.histogram(ensemble(alg2))) .= [4.0, 3.0, 2.0, 1.0]
+    get_values(MonteCarloX.histogram(alg1)) .= [1.0, 2.0, 3.0, 4.0]
+    get_values(MonteCarloX.histogram(alg2)) .= [4.0, 3.0, 2.0, 1.0]
     pmucav = ParallelMulticanonical(ThreadsBackend(2), [alg1, alg2])
     pass &= check(pmucav isa ParallelChains{ThreadsBackend}, "Threads type\n")
     pass &= check(rank(pmucav) == 0, "Threads rank == 0\n")
@@ -105,12 +105,12 @@ function test_parallel_multicanonical()
 
     merge_histograms!(pmucav)
     # merge_histograms! only populates the root chain; other chains are unchanged
-    pass &= check(all(get_values(MonteCarloX.histogram(ensemble(alg1))) .== [5.0, 5.0, 5.0, 5.0]), "Threads merge root (alg1)\n")
-    pass &= check(all(get_values(MonteCarloX.histogram(ensemble(alg2))) .== [4.0, 3.0, 2.0, 1.0]), "Threads merge non-root unchanged (alg2)\n")
+    pass &= check(all(get_values(MonteCarloX.histogram(alg1)) .== [5.0, 5.0, 5.0, 5.0]), "Threads merge root (alg1)\n")
+    pass &= check(all(get_values(MonteCarloX.histogram(alg2)) .== [4.0, 3.0, 2.0, 1.0]), "Threads merge non-root unchanged (alg2)\n")
 
-    get_values(logweight(ensemble(alg1))) .= [1.0, 2.0, 3.0, 4.0]
+    get_values(logweight(alg1)) .= [1.0, 2.0, 3.0, 4.0]
     distribute_logweight!(pmucav)
-    pass &= check(all(get_values(logweight(ensemble(alg2))) .== [1.0, 2.0, 3.0, 4.0]), "Threads distribute logweight\n")
+    pass &= check(all(get_values(logweight(alg2)) .== [1.0, 2.0, 3.0, 4.0]), "Threads distribute logweight\n")
 
     return pass
 end
@@ -136,7 +136,7 @@ function test_parallel_tempering()
 
     update!(pt, -10.0)
     pass &= check(index(pt) == 1, "index unchanged after update\n")
-    pass &= check(ensemble(alg).beta == 0.8, "beta unchanged\n")
+    pass &= check(coef(logweight(alg)) == -0.8, "beta unchanged\n")
     pass &= check(pt.stage == 1, "stage == 1\n")
     pass &= check(isempty(pt.steps), "steps still empty\n")
     pass &= check(isempty(pt.accepted), "accepted still empty\n")
@@ -171,8 +171,8 @@ function test_parallel_tempering()
     v_pt2 = ParallelTempering([1.0, 0.5]; seed=123, rng=MersenneTwister)
     pass &= check(v_pt2 isa ReplicaExchange{ThreadsBackend}, "betas constructor type\n")
     pass &= check(length(v_pt2.replica.alg) == 2, "betas constructor length\n")
-    pass &= check(ensemble(algorithm(v_pt2, 1)).beta == 1.0, "betas constructor beta[1]\n")
-    pass &= check(ensemble(algorithm(v_pt2, 2)).beta == 0.5, "betas constructor beta[2]\n")
+    pass &= check(coef(logweight(algorithm(v_pt2, 1))) == -1.0, "betas constructor beta[1]\n")
+    pass &= check(coef(logweight(algorithm(v_pt2, 2))) == -0.5, "betas constructor beta[2]\n")
 
     # acceptance rate helpers
     rates = acceptance_rates(v_pt)
@@ -190,20 +190,20 @@ function test_parallel_tempering()
     alg_i = MetropolisAlgorithm(MersenneTwister(21); β=1.0)
     alg_j = MetropolisAlgorithm(MersenneTwister(22); β=0.5)
     x_i, x_j = 0.0, -5.0
-    log_ratio = exchange_log_ratio(ensemble(alg_i), ensemble(alg_j), x_i, x_j)
+    log_ratio = exchange_log_ratio(logweight(alg_i), logweight(alg_j), x_i, x_j)
     pass &= check(isapprox(log_ratio, 2.5; atol=1e-12), "exchange log ratio\n")
 
     accepted = attempt_exchange_pair!(alg_i, alg_j, x_i, x_j, 0.0)
     pass &= check(accepted, "exchange accepted\n")
-    pass &= check(ensemble(alg_i).beta == 0.5, "betas swapped (i)\n")
-    pass &= check(ensemble(alg_j).beta == 1.0, "betas swapped (j)\n")
+    pass &= check(coef(logweight(alg_i)) == -0.5, "betas swapped (i)\n")
+    pass &= check(coef(logweight(alg_j)) == -1.0, "betas swapped (j)\n")
 
     alg_i_reject = MetropolisAlgorithm(MersenneTwister(23); β=1.0)
     alg_j_reject = MetropolisAlgorithm(MersenneTwister(24); β=0.5)
     rejected = attempt_exchange_pair!(alg_i_reject, alg_j_reject, x_j, x_i, 1.0)
     pass &= check(!rejected, "exchange rejected\n")
-    pass &= check(ensemble(alg_i_reject).beta == 1.0, "betas unchanged (i)\n")
-    pass &= check(ensemble(alg_j_reject).beta == 0.5, "betas unchanged (j)\n")
+    pass &= check(coef(logweight(alg_i_reject)) == -1.0, "betas unchanged (i)\n")
+    pass &= check(coef(logweight(alg_j_reject)) == -0.5, "betas unchanged (j)\n")
 
     # optimize_exchange_interval!
     v_pt3 = ParallelTempering([1.0, 0.5]; seed=77, rng=MersenneTwister)

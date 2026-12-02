@@ -58,7 +58,7 @@ MonteCarloX.partners(::ToyParamagnet, i) = ()
     @test abs(alg3.time / alg3.steps - 1 / (μ * N)) < 0.001          # exact Poisson clock
 
     # Nonlinear ensembles are refused: local rates need logweight linear in ΔE.
-    @test_throws ArgumentError NFoldRates(FunctionEnsemble(x -> -x^2))
+    @test_throws ArgumentError NFoldRates(FunctionLogWeight(x -> -x^2))
 end
 
 mutable struct MMInfinityQueue <: AbstractSystem
@@ -119,5 +119,5 @@ end
     @test any(isnothing, rets) && any(!isnothing, rets)
 
     # the shift trick needs linearity: nonlinear ensembles are refused at construction
-    @test_throws ArgumentError HeatBathAlgorithm(MersenneTwister(12), FunctionEnsemble(x -> -x^2))
+    @test_throws ArgumentError HeatBathAlgorithm(MersenneTwister(12), FunctionLogWeight(x -> -x^2))
 end

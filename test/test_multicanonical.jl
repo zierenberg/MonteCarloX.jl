@@ -34,7 +34,7 @@ function test_multicanonical_accept_and_reset()
     pass &= check(acceptance_rate(alg) == 1.0, "acceptance rate == 1.0 (flat weights)\n")
 
     # accept! records visits in histogram
-    pass &= check(sum(get_values(MonteCarloX.histogram(ensemble(alg)))) == alg.steps, "histogram total == steps\n")
+    pass &= check(sum(get_values(MonteCarloX.histogram(alg))) == alg.steps, "histogram total == steps\n")
 
     # out-of-bounds proposal throws BoundsError, state unchanged
     steps_before = alg.steps
@@ -45,7 +45,7 @@ function test_multicanonical_accept_and_reset()
     # reset clears counters and histogram
     reset!(alg)
     pass &= check(alg.accepted == 0, "accepted reset\n")
-    pass &= check(all(iszero, get_values(MonteCarloX.histogram(ensemble(alg)))), "histogram reset\n")
+    pass &= check(all(iszero, get_values(MonteCarloX.histogram(alg))), "histogram reset\n")
 
     return pass
 end
@@ -59,28 +59,28 @@ function test_multicanonical_weight_update()
     alg = MulticanonicalAlgorithm(rng, lw)
 
     # in-place weight update from histogram
-    w_before = copy(get_values(logweight(ensemble(alg))))
-    get_values(MonteCarloX.histogram(ensemble(alg))) .= [0.2, 0.8, 1.1, 2.5]
-    pass &= check(update_logweight!(ensemble(alg)) === nothing, "update! returns nothing\n")
+    w_before = copy(get_values(logweight(alg)))
+    get_values(MonteCarloX.histogram(alg)) .= [0.2, 0.8, 1.1, 2.5]
+    pass &= check(update_logweight!(alg) === nothing, "update! returns nothing\n")
 
     expected = copy(w_before)
     for i in eachindex(expected)
-        h = get_values(MonteCarloX.histogram(ensemble(alg)))[i]
+        h = get_values(MonteCarloX.histogram(alg))[i]
         if h > 0
             expected[i] -= log(h)
         end
     end
-    pass &= check(all(isapprox.(get_values(logweight(ensemble(alg))), expected)), "logweight updated correctly\n")
+    pass &= check(all(isapprox.(get_values(logweight(alg)), expected)), "logweight updated correctly\n")
 
     # d_logweight should be synchronized after simple update
-    ens = ensemble(alg)
+    ens = logweight(alg)
     for k in 1:length(ens.d_logweight)
         pass &= check(ens.d_logweight[k] ≈ get_values(logweight(ens))[k+1] - get_values(logweight(ens))[k],
                        "d_logweight synchronized after simple update (k=$k)\n")
     end
 
     # unsupported mode throws
-    threw = try; update_logweight!(ensemble(alg); mode=:notavail); false; catch err; err isa ArgumentError; end
+    threw = try; update_logweight!(alg;  mode=:notavail); false; catch err; err isa ArgumentError; end
     pass &= check(threw, "unsupported mode throws\n")
 
     return pass
@@ -92,30 +92,30 @@ function test_multicanonical_set_logweight()
     pass = true
 
     # set! on ensemble synchronizes d_logweight
-    set_logweight!(ensemble(alg), (1.0, 4.0), x -> 10.0 + x)
-    ens = ensemble(alg)
+    set_logweight!(logweight(alg), (1.0, 4.0), x -> 10.0 + x)
+    ens = logweight(alg)
     for k in 1:length(ens.d_logweight)
         pass &= check(ens.d_logweight[k] ≈ get_values(logweight(ens))[k+1] - get_values(logweight(ens))[k],
                        "d_logweight sync after set! on ensemble (k=$k)\n")
     end
 
     # set! on BinnedObject directly (via logweight accessor) also works
-    fill!(get_values(logweight(ensemble(alg))), 0.0)
-    pass &= check(set_logweight!(ensemble(alg), (1.0, 4.0), x -> 10.0 + x) === nothing, "set! returns nothing\n")
+    fill!(get_values(logweight(alg)), 0.0)
+    pass &= check(set_logweight!(logweight(alg), (1.0, 4.0), x -> 10.0 + x) === nothing, "set! returns nothing\n")
     expected = [0.0, 11.5, 12.5, 13.5, 0.0, 0.0]
-    pass &= check(all(isapprox.(get_values(logweight(ensemble(alg))), expected)), "set! restricted range\n")
+    pass &= check(all(isapprox.(get_values(logweight(alg)), expected)), "set! restricted range\n")
 
     # set! on full range
-    set_logweight!(ensemble(alg), 0.0:1.0:6.0, x -> -x^2)
-    centers = get_centers(MonteCarloX.histogram(ensemble(alg)))
-    pass &= check(all(isapprox.(get_values(logweight(ensemble(alg))), -centers.^2)), "set! full range values\n")
+    set_logweight!(logweight(alg), 0.0:1.0:6.0, x -> -x^2)
+    centers = get_centers(MonteCarloX.histogram(alg))
+    pass &= check(all(isapprox.(get_values(logweight(alg)), -centers.^2)), "set! full range values\n")
 
     # out-of-range set! throws
-    threw = try; set_logweight!(ensemble(alg), (100.0, 200.0), x -> x); false; catch err; err isa ArgumentError; end
+    threw = try; set_logweight!(logweight(alg), (100.0, 200.0), x -> x); false; catch err; err isa ArgumentError; end
     pass &= check(threw, "out-of-range set! throws\n")
 
     # suppressed acceptance via extreme weights
-    set_logweight!(ensemble(alg), (1.0, 6.0), w -> -100.0)
+    set_logweight!(logweight(alg), (1.0, 6.0), w -> -100.0)
     pass &= check(accept!(alg, 2.0, 0.0) == false, "suppressed acceptance\n")
 
     return pass
@@ -213,14 +213,14 @@ function test_extend()
 
     extend!(ens, :low; anchor=3, slope=-0.5)
     # lw(3) = 1.0, so lw(x) = 1.0 + (-0.5)*(x - 3) for x <= 3
-    lw = logweight(ens)
-    pass &= check(lw.values[1] ≈ 1.0 + (-0.5) * (0.0 - 3.0), "discrete :low: bin 0\n")
-    pass &= check(lw.values[2] ≈ 1.0 + (-0.5) * (1.0 - 3.0), "discrete :low: bin 1\n")
-    pass &= check(lw.values[3] ≈ 1.0 + (-0.5) * (2.0 - 3.0), "discrete :low: bin 2\n")
-    pass &= check(lw.values[4] ≈ 1.0 + (-0.5) * (3.0 - 3.0), "discrete :low: anchor bin\n")
+    lw = get_values(ens)
+    pass &= check(lw[1] ≈ 1.0 + (-0.5) * (0.0 - 3.0), "discrete :low: bin 0\n")
+    pass &= check(lw[2] ≈ 1.0 + (-0.5) * (1.0 - 3.0), "discrete :low: bin 1\n")
+    pass &= check(lw[3] ≈ 1.0 + (-0.5) * (2.0 - 3.0), "discrete :low: bin 2\n")
+    pass &= check(lw[4] ≈ 1.0 + (-0.5) * (3.0 - 3.0), "discrete :low: anchor bin\n")
     # bins above anchor untouched
-    pass &= check(lw.values[5] ≈ 2.0, "discrete :low: upper bin untouched\n")
-    pass &= check(lw.values[6] ≈ 3.0, "discrete :low: last bin untouched\n")
+    pass &= check(lw[5] ≈ 2.0, "discrete :low: upper bin untouched\n")
+    pass &= check(lw[6] ≈ 3.0, "discrete :low: last bin untouched\n")
 
     # --- discrete binning, :high ---
     ens2 = MulticanonicalEnsemble(BinnedObject(bins, 0.0); record_visits=false)
@@ -228,11 +228,11 @@ function test_extend()
 
     extend!(ens2, :high; anchor=3, slope=0.5)
     # lw(3) = 3.0, so lw(x) = 3.0 + 0.5*(x - 3) for x >= 3
-    lw2 = logweight(ens2)
-    pass &= check(lw2.values[1] ≈ 0.0, "discrete :high: lower bin untouched\n")
-    pass &= check(lw2.values[4] ≈ 3.0 + 0.5 * (3.0 - 3.0), "discrete :high: anchor bin\n")
-    pass &= check(lw2.values[5] ≈ 3.0 + 0.5 * (4.0 - 3.0), "discrete :high: bin 4\n")
-    pass &= check(lw2.values[6] ≈ 3.0 + 0.5 * (5.0 - 3.0), "discrete :high: bin 5\n")
+    lw2 = get_values(ens2)
+    pass &= check(lw2[1] ≈ 0.0, "discrete :high: lower bin untouched\n")
+    pass &= check(lw2[4] ≈ 3.0 + 0.5 * (3.0 - 3.0), "discrete :high: anchor bin\n")
+    pass &= check(lw2[5] ≈ 3.0 + 0.5 * (4.0 - 3.0), "discrete :high: bin 4\n")
+    pass &= check(lw2[6] ≈ 3.0 + 0.5 * (5.0 - 3.0), "discrete :high: bin 5\n")
 
     # --- continuous binning, :low ---
     bins_c = 0.0:1.0:6.0  # 7 edges -> 6 bins, centers at 0.5, 1.5, 2.5, 3.5, 4.5, 5.5
@@ -241,40 +241,40 @@ function test_extend()
 
     extend!(ens_c, :low; anchor=3.5, slope=-0.5)
     # lw(3.5) = 1.0, so lw(x) = 1.0 + (-0.5)*(x - 3.5) for x <= 3.5
-    lw_c = logweight(ens_c)
-    pass &= check(lw_c.values[1] ≈ 1.0 + (-0.5) * (0.5 - 3.5), "continuous :low: bin 0.5\n")
-    pass &= check(lw_c.values[2] ≈ 1.0 + (-0.5) * (1.5 - 3.5), "continuous :low: bin 1.5\n")
-    pass &= check(lw_c.values[3] ≈ 1.0 + (-0.5) * (2.5 - 3.5), "continuous :low: bin 2.5\n")
-    pass &= check(lw_c.values[4] ≈ 1.0 + (-0.5) * (3.5 - 3.5), "continuous :low: anchor bin\n")
+    lw_c = get_values(ens_c)
+    pass &= check(lw_c[1] ≈ 1.0 + (-0.5) * (0.5 - 3.5), "continuous :low: bin 0.5\n")
+    pass &= check(lw_c[2] ≈ 1.0 + (-0.5) * (1.5 - 3.5), "continuous :low: bin 1.5\n")
+    pass &= check(lw_c[3] ≈ 1.0 + (-0.5) * (2.5 - 3.5), "continuous :low: bin 2.5\n")
+    pass &= check(lw_c[4] ≈ 1.0 + (-0.5) * (3.5 - 3.5), "continuous :low: anchor bin\n")
     # upper bins untouched
-    pass &= check(lw_c.values[5] ≈ 2.0, "continuous :low: upper bin untouched\n")
+    pass &= check(lw_c[5] ≈ 2.0, "continuous :low: upper bin untouched\n")
 
     # --- limit keyword, :low ---
     ens_lim = MulticanonicalEnsemble(BinnedObject(bins, 0.0); record_visits=false)
     set_logweight!(ens_lim, 0:1:5, x -> x >= 3 ? Float64(x - 2) : 0.0)
     extend!(ens_lim, :low; anchor=3, slope=-0.5, limit=1)
-    lw_lim = logweight(ens_lim)
+    lw_lim = get_values(ens_lim)
     # bins at 0 is beyond limit — untouched
-    pass &= check(lw_lim.values[1] ≈ 0.0, "limit :low: bin 0 untouched\n")
+    pass &= check(lw_lim[1] ≈ 0.0, "limit :low: bin 0 untouched\n")
     # bins at 1,2,3 are within [limit, anchor]
-    pass &= check(lw_lim.values[2] ≈ 1.0 + (-0.5) * (1.0 - 3.0), "limit :low: bin 1 ramped\n")
-    pass &= check(lw_lim.values[3] ≈ 1.0 + (-0.5) * (2.0 - 3.0), "limit :low: bin 2 ramped\n")
-    pass &= check(lw_lim.values[4] ≈ 1.0 + (-0.5) * (3.0 - 3.0), "limit :low: anchor bin\n")
+    pass &= check(lw_lim[2] ≈ 1.0 + (-0.5) * (1.0 - 3.0), "limit :low: bin 1 ramped\n")
+    pass &= check(lw_lim[3] ≈ 1.0 + (-0.5) * (2.0 - 3.0), "limit :low: bin 2 ramped\n")
+    pass &= check(lw_lim[4] ≈ 1.0 + (-0.5) * (3.0 - 3.0), "limit :low: anchor bin\n")
     # bins above anchor untouched
-    pass &= check(lw_lim.values[5] ≈ 2.0, "limit :low: upper untouched\n")
+    pass &= check(lw_lim[5] ≈ 2.0, "limit :low: upper untouched\n")
 
     # --- limit keyword, :high ---
     ens_lim2 = MulticanonicalEnsemble(BinnedObject(bins, 0.0); record_visits=false)
     set_logweight!(ens_lim2, 0:1:5, x -> x <= 3 ? Float64(x) : 0.0)
     extend!(ens_lim2, :high; anchor=3, slope=0.5, limit=4)
-    lw_lim2 = logweight(ens_lim2)
+    lw_lim2 = get_values(ens_lim2)
     # bins below anchor untouched
-    pass &= check(lw_lim2.values[1] ≈ 0.0, "limit :high: lower untouched\n")
+    pass &= check(lw_lim2[1] ≈ 0.0, "limit :high: lower untouched\n")
     # bins at 3,4 within [anchor, limit]
-    pass &= check(lw_lim2.values[4] ≈ 3.0 + 0.5 * (3.0 - 3.0), "limit :high: anchor bin\n")
-    pass &= check(lw_lim2.values[5] ≈ 3.0 + 0.5 * (4.0 - 3.0), "limit :high: bin 4 ramped\n")
+    pass &= check(lw_lim2[4] ≈ 3.0 + 0.5 * (3.0 - 3.0), "limit :high: anchor bin\n")
+    pass &= check(lw_lim2[5] ≈ 3.0 + 0.5 * (4.0 - 3.0), "limit :high: bin 4 ramped\n")
     # bin at 5 beyond limit — untouched
-    pass &= check(lw_lim2.values[6] ≈ 0.0, "limit :high: bin 5 untouched\n")
+    pass &= check(lw_lim2[6] ≈ 0.0, "limit :high: bin 5 untouched\n")
 
     # --- invalid direction ---
     threw = try; extend!(ens, :middle; anchor=3, slope=0.0); false; catch err; err isa ArgumentError; end
@@ -421,7 +421,7 @@ function test_visited_range()
     bins = 0:1:10
     rng = MersenneTwister(42)
     alg = MulticanonicalAlgorithm(rng, bins)
-    ens = ensemble(alg)
+    ens = logweight(alg)
 
     # initially empty
     vmin, vmax = visited_range(ens)

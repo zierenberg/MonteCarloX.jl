@@ -49,8 +49,8 @@ using MonteCarloX: AbstractSystem,
                    resample!,
                    ensemble,
                    logweight,
-                   linear_logweight,
-                   assert_linear_ensemble,
+                   islinear,
+                   assert_linear,
                    logistic
 
 import MonteCarloX

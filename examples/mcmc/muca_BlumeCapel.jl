@@ -33,8 +33,8 @@ nothing # hide
 # multicanonical weight for the crystal-field term ``\sum_i s_i^2``.
 # The `CustomEnsemble` routes each contribution to the appropriate ensemble.
 
-mutable struct CustomEnsemble <: AbstractEnsemble
-    pair          :: BoltzmannEnsemble
+mutable struct CustomEnsemble <: AbstractLogWeight
+    pair          :: LinearLogWeight
     spin2         :: MulticanonicalEnsemble
     record_visits :: Bool
 end
@@ -43,21 +43,16 @@ end
     return MonteCarloX.logweight(lw.pair, H[1]) + MonteCarloX.logweight(lw.spin2, H[2])
 end
 
-@inline MonteCarloX.should_record_visit(lw::CustomEnsemble) = lw.record_visits
+@inline MonteCarloX.records(lw::CustomEnsemble) = lw.record_visits
 
-@inline function MonteCarloX.record_visit!(lw::CustomEnsemble, H_vis::Tuple{<:Real,<:Real})
-    MonteCarloX.record_visit!(lw.spin2, H_vis[2])
+@inline function MonteCarloX.record!(lw::CustomEnsemble, H_vis::Tuple{<:Real,<:Real})
+    MonteCarloX.record!(lw.spin2, H_vis[2])
     return nothing
 end
 
-@inline function reset_histogram!(lw::CustomEnsemble)
-    h = get_values(MonteCarloX.histogram(lw.spin2))
-    fill!(h, zero(eltype(h)))
-    return nothing
-end
-
-@inline reset_histogram!(alg::AbstractMarkovChainMonteCarlo) =
-    reset_histogram!(MonteCarloX.ensemble(alg))
+# `reset!(alg)` clears the counters and then every recording log-weight, so a custom one only
+# has to say how to clear itself.
+@inline MonteCarloX.reset!(lw::CustomEnsemble) = MonteCarloX.reset!(lw.spin2)
 nothing # hide
 
 # ## Spin flip
@@ -113,7 +108,7 @@ N_sites = length(sys.spins)
 s2_min, s2_max = 0, N_sites
 rt = Roundtrips(s2_min + 0.01 * N_sites, s2_max - 0.01 * N_sites)
 
-s2 = collect(get_centers(MonteCarloX.histogram(ensemble(alg).spin2)))
+s2 = collect(get_centers(MonteCarloX.histogram(logweight(alg).spin2)))
 H  = zeros(length(s2), num_iter)      # recorded histogram of each iteration
 W  = zeros(length(s2), num_iter)      # log-weights after each iteration
 acceptrate    = zeros(num_iter)
@@ -123,10 +118,9 @@ roundtrip_log = zeros(num_iter)
 for iter in 1:num_iter
     sweep!(sys, alg, thermalization_sweeps)
     reset!(alg)
-    reset_histogram!(alg)
     reset!(rt)
     record_sweeps!(sys, alg, rt, recording_sweeps)
-    muca_ens = ensemble(alg).spin2
+    muca_ens = logweight(alg).spin2
     update_logweight!(muca_ens; mode = :recursive)
     smooth!(muca_ens, (s2_min, s2_max); window = 3)
     H[:, iter]       = get_values(MonteCarloX.histogram(muca_ens))

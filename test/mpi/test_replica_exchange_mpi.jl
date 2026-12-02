@@ -36,11 +36,11 @@ update!(pt, x_local)
 
 # After the swap the two ranks trade ensembles (β) and the ladder permutation becomes [2, 1].
 if rank == 0
-    chk(ensemble(algorithm(pt)).beta == 0.5, "rank 0 β swapped to 0.5")
+    chk(coef(logweight(algorithm(pt))) == -0.5, "rank 0 β swapped to 0.5")
     chk(pt.steps[1] == 1,    "root counted one attempt")
     chk(pt.accepted[1] == 1, "root counted one acceptance")
 else
-    chk(ensemble(algorithm(pt)).beta == 1.0, "rank 1 β swapped to 1.0")
+    chk(coef(logweight(algorithm(pt))) == -1.0, "rank 1 β swapped to 1.0")
 end
 chk(sort(pt.indices) == collect(1:nranks), "ladder indices are a permutation")
 chk(pt.indices == [2, 1],                  "ladder permuted to [2,1] after the swap")

@@ -40,7 +40,7 @@ the algorithm:
 
     on_root(pmuca) do i
         alg = algorithm(pmuca, i)
-        update!(ensemble(alg); mode=:simple)
+        update_logweight!(alg;  mode=:simple)
     end
 
     on_root(pt) do

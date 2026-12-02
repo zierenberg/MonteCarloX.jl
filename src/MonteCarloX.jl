@@ -3,6 +3,7 @@ module MonteCarloX
 # Dependencies (declared once here; included files must not repeat `using`)
 using Random
 using StatsBase
+import StatsBase: coef
 using LinearAlgebra
 using MPI
 using Serialization
@@ -17,26 +18,6 @@ export  AbstractSystem,
         partners,
         delta_energy
 
-include("ensembles/abstract_ensemble.jl")
-export  AbstractEnsemble,
-        linear_logweight,
-        set_logweight!,
-        update_logweight!,
-        update!
-
-include("algorithms/abstract_algorithm.jl")
-export  AbstractAlgorithm,
-        AbstractMarkovChainMonteCarlo,
-        AbstractAcceptAlgorithm,
-        AbstractSelectAlgorithm,
-        AbstractKineticMonteCarlo,
-        steps,
-        accepted,
-        ensemble,
-        logweight
-
-# ── Infrastructure ──────────────────────────────────────────────────────────
-
 include("infrastructure/binned_object.jl")
 export  BinnedObject,
         DiscreteBinning,
@@ -50,6 +31,52 @@ export  BinnedObject,
         get_edges,
         get_values,
         set!
+
+include("logweights/abstractions.jl")
+include("logweights/linear.jl")
+include("logweights/binned.jl")
+include("logweights/function.jl")
+include("logweights/composite.jl")
+include("logweights/box.jl")
+export  AbstractLogWeight,
+        LinearLogWeight,
+        BinnedLogWeight,
+        FunctionLogWeight,
+        CompositeLogWeight,
+        BoxLogWeight,
+        logweight,
+        delta_logweight,
+        obsname,
+        observables,
+        islinear,
+        records,
+        record!,
+        terms,
+        table,
+        coef,
+        validate,
+        assert_linear,
+        set_logweight!,
+        update_logweight!,
+        modification_factor,
+        set_modification_factor!
+
+include("ensembles/physics.jl")
+export  BoltzmannEnsemble,
+        MicrocanonicalEnsemble,
+        GrandCanonicalEnsemble,
+        update!
+
+include("algorithms/abstract_algorithm.jl")
+export  AbstractAlgorithm,
+        AbstractMarkovChainMonteCarlo,
+        AbstractAcceptAlgorithm,
+        AbstractSelectAlgorithm,
+        AbstractKineticMonteCarlo,
+        steps,
+        accepted
+
+# ── Infrastructure ──────────────────────────────────────────────────────────
 
 include("infrastructure/utils.jl")
 export  log_sum,
@@ -110,23 +137,12 @@ export  Measurement,
 
 # ── Ensembles ───────────────────────────────────────────────────────────────
 
-include("ensembles/function.jl")
-export  FunctionEnsemble
-
-include("ensembles/boltzmann.jl")
-export  BoltzmannEnsemble
-
-include("ensembles/constant.jl")
-export  ConstantEnsemble
-
 include("ensembles/multicanonical.jl")
 export  MulticanonicalEnsemble,
         visited_range
 
 include("ensembles/wang_landau.jl")
-export  WangLandauEnsemble,
-        modification_factor,
-        set_modification_factor!
+export  WangLandauEnsemble
 
 # ── Reweighting ─────────────────────────────────────────────────────────────
 
@@ -226,8 +242,7 @@ export  EventRateTree
 # NFoldRates is the balance-induced rate rule (rejection-free Metropolis/Glauber).
 include("event_handler/site_events.jl")
 export  SiteEvents,
-        NFoldRates,
-        assert_linear_ensemble
+        NFoldRates
 
 include("event_handler/reaction_events.jl")
 export  ReactionEvents,
@@ -238,18 +253,5 @@ export  ReactionEvents,
 
 include("algorithms/rejection_sampling.jl")
 export  RejectionSampling
-
-# ── Deprecated names (old API resolves with a warning) ──────────────────────
-
-Base.@deprecate_binding MetropolisHastings MetropolisHastingsAlgorithm
-Base.@deprecate_binding Metropolis MetropolisAlgorithm
-Base.@deprecate_binding Glauber GlauberAlgorithm
-Base.@deprecate_binding HeatBath HeatBathAlgorithm
-export  HeatBath, MetropolisHastings, Metropolis, Glauber
-
-# Deprecated ensemble-mutation names: logweight is read-only, mutations are explicit.
-Base.@deprecate update!(ens::MulticanonicalEnsemble; kwargs...) update_logweight!(ens; kwargs...)
-Base.@deprecate update!(ens::WangLandauEnsemble; kwargs...) update_logweight!(ens; kwargs...)
-Base.@deprecate set!(ens::MulticanonicalEnsemble, args...; kwargs...) set_logweight!(ens, args...; kwargs...)
 
 end # module MonteCarloX

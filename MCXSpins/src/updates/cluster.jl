@@ -80,7 +80,7 @@ end
 @inline activate!(::Tuple{}, rng, spins, i, c_i, ens, R, in_cluster, stack) = nothing
 
 # Cluster moves are ALGORITHM OBJECTS like MetropolisAlgorithm: rng, target ENSEMBLE (bond
-# probabilities go through logweight; gated to linear log-weights by assert_linear_ensemble),
+# probabilities go through logweight; gated to linear log-weights by assert_linear),
 # counters, and their scratch buffers. The unified entry point cluster_update!(sys, alg)
 # mirrors spin_flip!(sys, alg); the convenience keyword Wolff(rng; β) mirrors
 # MetropolisAlgorithm(rng; β).
@@ -91,25 +91,25 @@ MonteCarloX.steps(alg::AbstractClusterUpdate) = alg.steps
 
 """
     Wolff(rng, ensemble)
-    Wolff(rng; β)
+    Wolff(rng; beta|β|T)
 
 Wolff single-cluster algorithm object: owns the rng, the target ensemble (linear log-weight
 required), counters, and scratch buffers. Apply with `cluster_update!(sys, alg)`.
 """
 mutable struct Wolff{R<:AbstractRNG, E} <: AbstractClusterUpdate
     rng::R
-    ensemble::E
+    logweight::E
     steps::Int
     summed_size::Int
     in_cluster::BitVector
     stack::Vector{Int}
 end
 function Wolff(rng::AbstractRNG, ensemble)
-    assert_linear_ensemble(ensemble, "cluster updates")
+    assert_linear(ensemble, "cluster updates")
     @warn "Wolff algorithm is experimental"
     return Wolff(rng, ensemble, 0, 0, falses(0), Int[])
 end
-Wolff(rng::AbstractRNG; β::Real) = Wolff(rng, BoltzmannEnsemble(β=β))
+Wolff(rng::AbstractRNG; kwargs...) = Wolff(rng, BoltzmannEnsemble(; kwargs...))
 
 "Mean Wolff cluster size over all updates performed with this algorithm object."
 mean_cluster_size(alg::Wolff) = alg.summed_size / alg.steps
@@ -124,7 +124,7 @@ function cluster_update!(sys::SpinSystem, alg::Wolff)
     assert_clusterable(sys.interactions)
     spins = sys.spins
     rng = alg.rng
-    ens = alg.ensemble
+    ens = alg.logweight
     length(alg.in_cluster) == length(spins) || (alg.in_cluster = falses(length(spins)))
     in_cluster = alg.in_cluster
     stack = alg.stack
@@ -192,13 +192,13 @@ activate_bonds!(::Tuple{}, rng, spins, ens, R, parent) = nothing
 
 """
     SwendsenWang(rng, ensemble)
-    SwendsenWang(rng; β)
+    SwendsenWang(rng; beta|β|T)
 
 Swendsen–Wang algorithm object; apply with `cluster_update!(sys, alg)`.
 """
 mutable struct SwendsenWang{R<:AbstractRNG, E} <: AbstractClusterUpdate
     rng::R
-    ensemble::E
+    logweight::E
     steps::Int
     summed_clusters::Int
     parent::Vector{Int}
@@ -206,11 +206,11 @@ mutable struct SwendsenWang{R<:AbstractRNG, E} <: AbstractClusterUpdate
     decided::BitVector
 end
 function SwendsenWang(rng::AbstractRNG, ensemble)
-    assert_linear_ensemble(ensemble, "cluster updates")
+    assert_linear(ensemble, "cluster updates")
     @warn "Swendsen–Wang algorithm is experimental"
     return SwendsenWang(rng, ensemble, 0, 0, Int[], falses(0), falses(0))
 end
-SwendsenWang(rng::AbstractRNG; β::Real) = SwendsenWang(rng, BoltzmannEnsemble(β=β))
+SwendsenWang(rng::AbstractRNG; kwargs...) = SwendsenWang(rng, BoltzmannEnsemble(; kwargs...))
 
 "Mean number of Swendsen–Wang clusters per sweep for this algorithm object."
 mean_cluster_count(alg::SwendsenWang) = alg.summed_clusters / alg.steps
@@ -225,7 +225,7 @@ function cluster_update!(sys::SpinSystem, alg::SwendsenWang)
     assert_clusterable(sys.interactions)
     spins = sys.spins
     rng = alg.rng
-    ens = alg.ensemble
+    ens = alg.logweight
     N = length(spins)
     if length(alg.parent) != N
         alg.parent = collect(1:N)

@@ -12,8 +12,8 @@ Umbrella type for all Markov-chain Monte Carlo algorithms. This is the whole cat
 covers both readings of a Markov chain:
 
 - the accept/reject engine [`MetropolisHastingsAlgorithm`](@ref) (Metropolis, Glauber, Multicanonical,
-  Wang-Landau, …), which carries an `ensemble`, a `balance`, and `steps`/`accepted` counters;
-- direct conditional samplers such as [`HeatBathAlgorithm`](@ref), which carry an `ensemble` and `steps`
+  Wang-Landau, …), which carries a `logweight`, a `balance`, and `steps`/`accepted` counters;
+- direct conditional samplers such as [`HeatBathAlgorithm`](@ref), which carry a `logweight` and `steps`
   but no accept step (no `accepted` counter).
 
 The accept/reject interface (`accept!`, `acceptance_rate`) therefore lives on the concrete
@@ -31,7 +31,7 @@ move and [`accept!`](@ref) (or [`accept_logratio!`](@ref)) answers yes or no. Me
 This is the type the system-level updates dispatch on — MCXSpins' `spin_flip!` /
 `spin_exchange!`, MCXSoftMatter's `translate!` — so a custom accept/reject driver inherits the
 entire hook chain (`propose_state` → `delta_sys` → `delta_energy` → `accept!` → `modify!`)
-instead of reimplementing it. The contract is `steps`, `accepted`, `ensemble` and an
+instead of reimplementing it. The contract is `steps`, `accepted`, `logweight` and an
 `accept!` method.
 """
 abstract type AbstractAcceptAlgorithm <: AbstractMarkovChainMonteCarlo end
@@ -70,19 +70,12 @@ end
 @inline steps(alg::AbstractKineticMonteCarlo) = getfield(alg, :steps)
 
 """
-    ensemble(alg::AbstractMarkovChainMonteCarlo)
+    logweight(alg::AbstractAlgorithm)
 
-Return the ensemble object carried by an MCMC algorithm — the object whose `logweight` defines
-the acceptance.
+The target carried by the algorithm — the log-weight whose ratio defines the acceptance. It is
+callable, so `logweight(alg)(x)` is the log weight at `x`.
 """
-@inline ensemble(alg::AbstractMarkovChainMonteCarlo) = getfield(alg, :ensemble)
-
-"""
-    logweight(alg::AbstractMarkovChainMonteCarlo)
-
-Return the algorithm's ensemble as a logweight callable. Equivalent to `logweight(ensemble(alg))`.
-"""
-@inline logweight(alg::AbstractMarkovChainMonteCarlo) = logweight(ensemble(alg))
+@inline logweight(alg::AbstractAlgorithm) = getfield(alg, :logweight)
 
 function Base.:(==)(a::T, b::T) where {T<:AbstractAlgorithm}
     all(getfield(a, f) == getfield(b, f) for f in fieldnames(T))
@@ -120,7 +113,61 @@ end
 """
     reset!(alg::AbstractMarkovChainMonteCarlo)
 
-Zero the update counters. Universal across drivers, so callers never need to guard with
-`hasmethod`.
+Zero the update counters and clear every adaptive histogram. The learned weights survive —
+only the statistics gathered since the last reset are discarded.
 """
-@inline reset!(alg::AbstractMarkovChainMonteCarlo) = _reset!(alg)
+@inline function reset!(alg::AbstractMarkovChainMonteCarlo)
+    _reset!(alg)
+    foreach(reset!, filter(records, terms(logweight(alg))))
+    return nothing
+end
+
+#### Reaching the target through the algorithm ####
+#
+# The adaptation lives in the log-weight, but callers talk to the algorithm. Reading needs a
+# unique recorder — a sum may carry two (2D multicanonical) or none; writing applies to all,
+# which is unambiguous.
+
+_recorders(alg::AbstractMarkovChainMonteCarlo) = filter(records, terms(logweight(alg)))
+
+function _recorder(alg::AbstractMarkovChainMonteCarlo)
+    rec = _recorders(alg)
+    isempty(rec) && throw(ArgumentError("$(typeof(alg)) carries no adaptive log-weight"))
+    length(rec) == 1 || throw(ArgumentError(
+        "this log-weight adapts over $(map(obsname, rec)); name the observable, e.g. " *
+        "histogram(alg, :$(obsname(first(rec))))"))
+    return only(rec)
+end
+
+function _recorder(alg::AbstractMarkovChainMonteCarlo, obs::Symbol)
+    rec = filter(t -> obsname(t) === obs, _recorders(alg))
+    isempty(rec) && throw(ArgumentError("no adaptive log-weight on :$obs"))
+    return only(rec)
+end
+
+for f in (:histogram, :visited, :modification_factor, :table)
+    @eval $f(alg::AbstractMarkovChainMonteCarlo) = $f(_recorder(alg))
+    @eval $f(alg::AbstractMarkovChainMonteCarlo, obs::Symbol) = $f(_recorder(alg, obs))
+end
+
+set_modification_factor!(alg::AbstractMarkovChainMonteCarlo, logf::Real) =
+    set_modification_factor!(_recorder(alg), logf)
+set_logweight!(alg::AbstractMarkovChainMonteCarlo, args...; kwargs...) =
+    set_logweight!(_recorder(alg), args...; kwargs...)
+
+"""
+    records(alg) -> Bool
+
+Whether the algorithm's target carries an adaptive log-weight.
+"""
+records(alg::AbstractMarkovChainMonteCarlo) = records(logweight(alg))
+
+"""
+    update_logweight!(alg; kwargs...)
+
+Refine **every** adaptive log-weight the target carries.
+"""
+function update_logweight!(alg::AbstractMarkovChainMonteCarlo; kwargs...)
+    foreach(lw -> update_logweight!(lw; kwargs...), _recorders(alg))
+    return nothing
+end

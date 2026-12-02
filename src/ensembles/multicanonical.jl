@@ -12,7 +12,7 @@ convergence with [`flatness`](@ref), [`Roundtrips`](@ref), [`smooth!`](@ref), [`
 and [`visited_range`](@ref). `bins` is a range/vector of bin edges (or a `BinnedObject`);
 `init` sets the initial flat log-weight.
 """
-mutable struct MulticanonicalEnsemble{BO<:BinnedObject} <: AbstractEnsemble
+mutable struct MulticanonicalEnsemble{BO<:BinnedObject} <: AbstractLogWeight
     logweight::BO
     histogram::BO
     d_logweight::Vector{Float64}     # n-1: d_logweight[k] = W[k+1] - W[k]
@@ -44,12 +44,27 @@ function MulticanonicalEnsemble(bins; init::Real=0.0, kwargs...)
     return MulticanonicalEnsemble(lw, histogram; kwargs...)
 end
 
-@inline logweight(e::MulticanonicalEnsemble) = e.logweight # this is already a callable BinnedObject, so we can just return it
 @inline logweight(e::MulticanonicalEnsemble, arg) = e.logweight(arg)
+@inline delta_logweight(e::MulticanonicalEnsemble, old, new) = e.logweight[new] - e.logweight[old]
+
+@inline table(e::MulticanonicalEnsemble) = e.logweight
+@inline Base.getindex(e::MulticanonicalEnsemble, x) = e.logweight[x]
+@inline Base.setindex!(e::MulticanonicalEnsemble, v, x) = (e.logweight[x] = v)
+@inline get_values(e::MulticanonicalEnsemble) = get_values(e.logweight)
+@inline get_centers(e::MulticanonicalEnsemble, dim::Int=1) = get_centers(e.logweight, dim)
+@inline get_edges(e::MulticanonicalEnsemble, dim::Int=1) = get_edges(e.logweight, dim)
+@inline set!(e::MulticanonicalEnsemble, args...; kwargs...) = set_logweight!(e, args...; kwargs...)
+
+# Clears the histogram only: the learned weights and the cumulative visited range survive.
+function reset!(e::MulticanonicalEnsemble)
+    h = get_values(e.histogram)
+    fill!(h, zero(eltype(h)))
+    return nothing
+end
 
 @inline histogram(e::MulticanonicalEnsemble) = e.histogram
 
-@inline should_record_visit(ens::MulticanonicalEnsemble) = ens.record_visits
+@inline records(ens::MulticanonicalEnsemble) = ens.record_visits
 
 """
     visited_range(ens::MulticanonicalEnsemble)
@@ -60,7 +75,7 @@ Returns `(Inf, -Inf)` if no visits have been recorded yet.
 """
 @inline visited_range(ens::MulticanonicalEnsemble) = (ens.visited_min, ens.visited_max)
 
-@inline function record_visit!(ens::MulticanonicalEnsemble, x_vis)
+@inline function record!(ens::MulticanonicalEnsemble, x_vis)
     h = ens.histogram
     # multidimensional aspects should be handled by the BinnedObject indexing.
     h[x_vis] += 1

@@ -40,26 +40,26 @@ function test_checkpoint_restore_ensembles()
 
     # Multicanonical ensemble: logweight + histogram
     alg_muca = MulticanonicalAlgorithm(MersenneTwister(2), 0:10)
-    ens_muca = ensemble(alg_muca)
+    ens_muca = logweight(alg_muca)
     get_values(logweight(ens_muca)) .= 0:10
     get_values(MonteCarloX.histogram(ens_muca)) .= 2 .* (0:10)
 
     file = _tmp_checkpoint_file("ens")
     ckpt = init_checkpoint(file, (alg=alg_muca, sweep=0))
     ckpt2 = restore_checkpoint(file)
-    pass &= check(ensemble(ckpt2.alg) == ens_muca, "muca ensemble restored\n")
+    pass &= check(logweight(ckpt2.alg) == ens_muca, "muca ensemble restored\n")
     finalize!(ckpt)
 
     # WangLandau ensemble: logweight + logf
     alg_wl = WangLandauAlgorithm(MersenneTwister(3), 0:5; logf=2.0)
-    ens_wl = ensemble(alg_wl)
+    ens_wl = logweight(alg_wl)
     get_values(logweight(ens_wl)) .= [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
     set_modification_factor!(ens_wl, 1.5)
 
     file = _tmp_checkpoint_file("ens")
     ckpt = init_checkpoint(file, (alg=alg_wl, sweep=0))
     ckpt2 = restore_checkpoint(file)
-    pass &= check(ensemble(ckpt2.alg) == ens_wl, "wl ensemble restored\n")
+    pass &= check(logweight(ckpt2.alg) == ens_wl, "wl ensemble restored\n")
     finalize!(ckpt)
 
     return pass

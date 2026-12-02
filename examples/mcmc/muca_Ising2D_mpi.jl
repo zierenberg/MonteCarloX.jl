@@ -67,10 +67,10 @@ for iter in 1:n_iter
     merge_histograms!(pmuca)
 
     on_root(pmuca) do
-        update_logweight!(ensemble(alg); mode=:simple)
-        rmse = rmse_exact(logweight(ensemble(alg)))
-        push!(mpi_hists, deepcopy(MonteCarloX.histogram(ensemble(alg))))
-        push!(mpi_lws, deepcopy(logweight(ensemble(alg))))
+        update_logweight!(alg;  mode=:simple)
+        rmse = rmse_exact(logweight(alg))
+        push!(mpi_hists, deepcopy(MonteCarloX.histogram(alg)))
+        push!(mpi_lws, deepcopy(logweight(alg)))
     end
 
     distribute_logweight!(pmuca)

@@ -63,7 +63,7 @@ dx_long  = mean(sys.env.L) / 4
 
 E_min, E_max = e_min * N, e_max * N
 alg = MulticanonicalAlgorithm(Xoshiro(42), E_min - N:dE:E_max + N; warn_overwrite = false)
-ens = ensemble(alg)
+ens = logweight(alg)
 rt  = Roundtrips(E_min, E_max)
 set_logweight!(ens, E -> -E / T_max)
 

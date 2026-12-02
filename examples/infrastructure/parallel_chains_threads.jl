@@ -186,7 +186,7 @@ time_iter = @elapsed for iter in 1:n_iter
     merge_histograms!(pmuca)
     on_root(pmuca) do i
         alg = algorithm(pmuca, i)
-        MonteCarloX.update!(ensemble(alg); mode=:simple)
+        update_logweight!(alg;  mode=:simple)
         set!(logweight(alg), (E_right, E_max),
              E -> logweight(alg)(E_right) - beta_bound * (E - E_right))
         next!(prog)

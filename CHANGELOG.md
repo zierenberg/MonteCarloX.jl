@@ -9,11 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Planned — API redesign (design settled in `brainstorm.md` + `plan.md`)
 - **Log-weight is the central object**, not "ensemble": `AbstractLogWeight` with
-  `LinearLogWeight`, `BinnedLogWeight`, `LogDensity`, `CompositeLogWeight`, each carrying the
+  `LinearLogWeight`, `BinnedLogWeight`, `FunctionLogWeight`, `CompositeLogWeight`, each carrying the
   observable it acts on as a type parameter (`ln w = Σ f_k(O_k)`).
 - Ensembles and log-densities build *on* log-weights, as constructors:
   `BoltzmannEnsemble(β) == LinearLogWeight(:E, -β)`, `GrandCanonicalEnsemble(; β, μ, V)`,
-  `MicrocanonicalEnsemble(E0, ΔE)`, `LogDensity(f; dimension)`.
+  `MicrocanonicalEnsemble(E0, ΔE)`. A bare callable is accepted directly and wrapped.
 - Linearity becomes structural instead of a hand-set `linear=true` flag; `FunctionEnsemble`
   is deleted (a log-posterior is just the weight object).
 - Flat-histogram weights keep their learning state but are log-weights too:
@@ -54,6 +54,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   overrides to declare that a local delta suffices.
 
 ### Removed
+- **All deprecation shims** — 0.4 is a breaking release, so old names are gone rather than
+  forwarding: `Metropolis`, `Glauber`, `HeatBath`, `MetropolisHastings` (use the `…Algorithm`
+  names), `AbstractEnsemble`, `linear_logweight` (use `islinear`), `assert_linear_ensemble`
+  (use `assert_linear`), `should_record_visit` (use the `records` trait), `record_visit!`
+  (use `record!`), and the deprecated `update!`/`set!` methods on ensembles (use
+  `update_logweight!` / `set_logweight!`).
+- `ensemble(alg)` — renamed to `logweight(alg)`, with no alias. The struct field is
+  `logweight` too, and `logweight(lw) === lw` holds for every log-weight, so
+  `logweight(alg)` is both the target object and its own partial application. The tabulated
+  weights of an adaptive log-weight are reached with `table(lw)`, and `getindex` /
+  `get_values` / `get_centers` forward to it.
+- `FunctionEnsemble`, `ConstantEnsemble`, `BoltzmannEnsemble` as a *type* (now a constructor).
+
 - The deprecated bindings `Multicanonical` and `WangLandau` (aliases of
   `MulticanonicalAlgorithm` / `WangLandauAlgorithm`). They are needed as log-weight type
   names in the redesign, so they are gone one step before being reused rather than silently

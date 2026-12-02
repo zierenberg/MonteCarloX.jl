@@ -7,6 +7,6 @@ module DistributionsExt
 using MonteCarloX
 using Distributions: Distribution, logpdf
 
-MonteCarloX._as_ensemble(d::Distribution) = FunctionEnsemble(x -> logpdf(d, x); dimension=length(d))
+MonteCarloX._as_logweight(d::Distribution) = FunctionLogWeight(x -> logpdf(d, x); dimension=length(d))
 
 end # module DistributionsExt

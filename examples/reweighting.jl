@@ -117,14 +117,14 @@ for _ in 1:muca_iter
     sweep!(sys_m, alg_m, sweeps_therm)
     reset!(alg_m)
     sweep!(sys_m, alg_m, muca_sweeps)
-    update_logweight!(ensemble(alg_m); mode = :simple)
+    update_logweight!(alg_m;  mode = :simple)
 end
 reset!(alg_m)
 meas_m = Measurements([:E => energy => Float64[]], interval = 1)
 measured_sweeps!(sys_m, alg_m, meas_m, sweeps_prod)
 energies_m = meas_m[:E].data
 
-source_m = ensemble(alg_m)
+source_m = logweight(alg_m)
 # thinned muca energies + the converged multicanonical log-weights W(E), so the
 # docs page can reconstruct the muca source and reweight live
 writetsv("reweighting_energies_muca.tsv", ("E",), reshape(thin(energies_m), :, 1))

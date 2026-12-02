@@ -30,7 +30,7 @@ function benchmark_case(case::AbstractString, mode::AbstractString,
     rng_sys = make_rng(seed)
     sys = setup_sys(seed)
     init!(sys, :random; rng=rng_sys)
-    alg = Metropolis(make_rng(seed + 1); β=β)
+    alg = MetropolisAlgorithm(make_rng(seed + 1); β=β)
 
     run_updates!(sys, alg, move!, UPDATES_EQUI)
 
