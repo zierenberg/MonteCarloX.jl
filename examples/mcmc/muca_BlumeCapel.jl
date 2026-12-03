@@ -27,51 +27,23 @@ thermalization_sweeps = 200        # one sweep = one attempted flip per site
 recording_sweeps      = 16_000
 nothing # hide
 
-# ## Custom ensemble
+# ## A log-weight per observable
 #
-# We combine a Boltzmann weight for the pairwise interaction with a
-# multicanonical weight for the crystal-field term ``\sum_i s_i^2``.
-# The `CustomEnsemble` routes each contribution to the appropriate ensemble.
-
-mutable struct CustomEnsemble <: AbstractLogWeight
-    pair          :: LinearLogWeight
-    spin2         :: AdaptiveLogWeight
-    record_visits :: Bool
-end
-
-@inline function MonteCarloX.logweight(lw::CustomEnsemble, H::Tuple{<:Real,<:Real})
-    return MonteCarloX.logweight(lw.pair, H[1]) + MonteCarloX.logweight(lw.spin2, H[2])
-end
-
-@inline MonteCarloX.records(lw::CustomEnsemble) = lw.record_visits
-
-@inline function MonteCarloX.record!(lw::CustomEnsemble, H_vis::Tuple{<:Real,<:Real})
-    MonteCarloX.record!(lw.spin2, H_vis[2])
-    return nothing
-end
-
-# `reset!(alg)` clears the counters and then every recording log-weight, so a custom one only
-# has to say how to clear itself.
-@inline MonteCarloX.reset!(lw::CustomEnsemble) = MonteCarloX.reset!(lw.spin2)
-nothing # hide
-
-# ## Spin flip
+# The two interaction terms are sampled differently: the pairwise energy under a Boltzmann
+# weight, the crystal field ``\sum_i s_i^2`` under a multicanonical one. That is a sum of two
+# log-weights over two named observables, and `accept!` takes one field per name.
 #
-# We implement a custom `spin_flip!` for the Blume-Capel system that evaluates
-# the two-component observable ``(\sum s_i s_j,\, \sum s_i^2)`` and passes
-# it to `accept!` as a tuple — the `CustomEnsemble` routes each component
-# to the correct acceptance weight. Both components are exactly the interaction
-# caches (the coupling-free sums the pair and crystal-field terms maintain), and
-# their changes are the first two entries of the delta payload tuple.
+# Each field says what that observable needs: `:E_pair` is linear, so its **delta** determines
+# the change; `:M2` is not, so it takes the **endpoints**. Both come straight from the
+# interaction caches — the coupling-free sums the terms already maintain — and their changes are
+# the entries of the delta payload.
 
 function spin_flip!(sys::SpinSystem{<:Any, <:Spin{1//1}}, alg::MetropolisHastingsAlgorithm)
     i     = pick_site(alg.rng, length(sys.spins))
     s_new = propose_state(alg.rng, sys, i)
     δs    = MCXSpins.delta_sys(sys, i, s_new)
-    pair, crystal = sys.interactions
-    H_old = (pair.cache.val, crystal.cache.val)
-    H_new = (H_old[1] + δs[1], H_old[2] + δs[2])
-    accept!(alg, H_old => H_new) && modify!(sys, i, s_new, δs)
+    M2    = sys.interactions[2].cache.val
+    accept!(alg, (E_pair = δs[1], M2 = M2 => M2 + δs[2])) && modify!(sys, i, s_new, δs)
     return nothing
 end
 nothing #hide
@@ -99,16 +71,15 @@ end
 
 if rerun || !isfile(lw_file)                                       # hide
 sys = BlumeCapelSystem([L, L])
-ens = CustomEnsemble(BoltzmannEnsemble(T = T),
-                     MulticanonicalEnsemble(0:1:length(sys.spins)), true)
+lw  = BoltzmannEnsemble(:E_pair; T = T) + MulticanonicalEnsemble(:M2, 0:1:length(sys.spins))
 rng = Xoshiro(42)
-alg = MetropolisHastingsAlgorithm(rng, ens)
+alg = MetropolisHastingsAlgorithm(rng, lw)
 
 N_sites = length(sys.spins)
 s2_min, s2_max = 0, N_sites
 rt = Roundtrips(s2_min + 0.01 * N_sites, s2_max - 0.01 * N_sites)
 
-s2 = collect(get_centers(MonteCarloX.histogram(logweight(alg).spin2)))
+s2 = collect(get_centers(MonteCarloX.histogram(alg, :M2)))
 H  = zeros(length(s2), num_iter)      # recorded histogram of each iteration
 W  = zeros(length(s2), num_iter)      # log-weights after each iteration
 acceptrate    = zeros(num_iter)
@@ -120,13 +91,12 @@ for iter in 1:num_iter
     reset!(alg)
     reset!(rt)
     record_sweeps!(sys, alg, rt, recording_sweeps)
-    muca_ens = logweight(alg).spin2
-    update_logweight!(muca_ens; mode = :recursive)
-    smooth!(muca_ens, (s2_min, s2_max); window = 3)
-    H[:, iter]       = get_values(MonteCarloX.histogram(muca_ens))
-    W[:, iter]       = get_values(logweight(muca_ens))
+    update_logweight!(alg, :M2; mode = :recursive)
+    smooth!(logweight(alg, :M2), (s2_min, s2_max); window = 3)
+    H[:, iter]       = get_values(MonteCarloX.histogram(alg, :M2))
+    W[:, iter]       = get_values(logweight(alg, :M2))
     acceptrate[iter]    = acceptance_rate(alg)
-    flatness_log[iter]  = flatness(MonteCarloX.histogram(muca_ens), s2_min, s2_max)
+    flatness_log[iter]  = flatness(MonteCarloX.histogram(alg, :M2), s2_min, s2_max)
     roundtrip_log[iter] = rt.count
 end
 

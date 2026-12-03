@@ -28,6 +28,7 @@ end
     include("test_message_backend.jl")
     include("test_balance.jl")
     include("test_markov_chain_monte_carlo.jl")
+    include("test_performance_contract.jl")
     include("test_step_size.jl")
     include("test_log_density_problems.jl")
     include("test_diagnostics.jl")

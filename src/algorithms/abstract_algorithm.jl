@@ -124,25 +124,43 @@ end
 
 #### Reaching the target through the algorithm ####
 #
-# The adaptation lives in the log-weight, but callers talk to the algorithm. Reading needs a
-# unique recorder — a sum may carry two (2D multicanonical) or none; writing applies to all,
-# which is unambiguous.
+# The adaptation lives in the log-weight, but callers talk to the algorithm. The unnamed forms
+# are defined only while the target has a single observable — the same rule as `accept!(alg, Δ)`
+# and `coef(lw)`. Once it spans several, naming the observable is the only honest spelling, even
+# where the compiler could guess.
+
+@inline _single_observable(alg) =
+    allequal(observables(logweight(alg))) ? nothing : throw(ArgumentError(
+        "this target spans $(observables(logweight(alg))); name the observable, " *
+        "e.g. histogram(alg, :$(first(observables(logweight(alg)))))"))
+
+"""
+    logweight(alg, obs::Symbol)
+
+The log-weight acting on `obs`. Errors if there is none, or more than one.
+"""
+function logweight(alg::AbstractAlgorithm, obs::Symbol)
+    sel = filter(t -> obsname(t) === obs, terms(logweight(alg)))
+    isempty(sel) && throw(ArgumentError(
+        "no log-weight on :$obs; observables are $(observables(logweight(alg)))"))
+    length(sel) == 1 || throw(ArgumentError(
+        "$(length(sel)) log-weights act on :$obs; reach them with terms(logweight(alg))"))
+    return only(sel)
+end
 
 _recorders(alg::AbstractMarkovChainMonteCarlo) = filter(records, terms(logweight(alg)))
 
 function _recorder(alg::AbstractMarkovChainMonteCarlo)
+    _single_observable(alg)
     rec = _recorders(alg)
     isempty(rec) && throw(ArgumentError("$(typeof(alg)) carries no adaptive log-weight"))
-    length(rec) == 1 || throw(ArgumentError(
-        "this log-weight adapts over $(map(obsname, rec)); name the observable, e.g. " *
-        "histogram(alg, :$(obsname(first(rec))))"))
     return only(rec)
 end
 
 function _recorder(alg::AbstractMarkovChainMonteCarlo, obs::Symbol)
-    rec = filter(t -> obsname(t) === obs, _recorders(alg))
-    isempty(rec) && throw(ArgumentError("no adaptive log-weight on :$obs"))
-    return only(rec)
+    lw = logweight(alg, obs)
+    records(lw) || throw(ArgumentError(":$obs is not adaptive; it carries no statistics"))
+    return lw
 end
 
 for f in (:histogram, :visited, :modification_factor, :table)
@@ -152,6 +170,8 @@ end
 
 set_modification_factor!(alg::AbstractMarkovChainMonteCarlo, logf::Real) =
     set_modification_factor!(_recorder(alg), logf)
+set_modification_factor!(alg::AbstractMarkovChainMonteCarlo, obs::Symbol, logf::Real) =
+    set_modification_factor!(_recorder(alg, obs), logf)
 set_logweight!(alg::AbstractMarkovChainMonteCarlo, args...; kwargs...) =
     set_logweight!(_recorder(alg), args...; kwargs...)
 
@@ -164,10 +184,11 @@ records(alg::AbstractMarkovChainMonteCarlo) = records(logweight(alg))
 
 """
     update_logweight!(alg; kwargs...)
+    update_logweight!(alg, obs::Symbol; kwargs...)
 
-Refine **every** adaptive log-weight the target carries.
+Refine the adaptive log-weight. The unnamed form needs a single-observable target.
 """
-function update_logweight!(alg::AbstractMarkovChainMonteCarlo; kwargs...)
-    foreach(lw -> update_logweight!(lw; kwargs...), _recorders(alg))
-    return nothing
-end
+update_logweight!(alg::AbstractMarkovChainMonteCarlo; kwargs...) =
+    update_logweight!(_recorder(alg); kwargs...)
+update_logweight!(alg::AbstractMarkovChainMonteCarlo, obs::Symbol; kwargs...) =
+    update_logweight!(_recorder(alg, obs); kwargs...)

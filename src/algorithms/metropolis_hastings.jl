@@ -108,6 +108,73 @@ way as `reweight`'s `source => target`. See the difference form for `correction`
     return accepted
 end
 
+"""
+    accept!(alg::MetropolisHastingsAlgorithm, payload::NamedTuple; correction=0) -> Bool
+
+Acceptance over **several observables**, one field per name the target declares:
+
+```julia
+accept!(alg, (E_pair = ΔE, M2 = M2 => M2_new))
+```
+
+A field is a bare **delta** where every log-weight on that observable is linear, and the
+**endpoints** `old => new` otherwise. Mixing is the point — a Boltzmann weight on one
+coordinate and a multicanonical weight on another need different things, and the payload says
+so per observable.
+
+Extra fields are ignored, so one payload can serve several targets (a replica-exchange ladder,
+say). A missing one is an error naming the observable. Field names live in the type, so the
+lookup resolves at compile time.
+"""
+@inline function accept!(alg::MetropolisHastingsAlgorithm, payload::NamedTuple; correction::Real=0)
+    lw = logweight(alg)
+    logR = _payload_logratio(terms(lw), payload)
+    accepted = accept_logratio!(alg, iszero(correction) ? logR : logR + correction)
+    _record_payload!(terms(lw), payload, accepted)
+    return accepted
+end
+
+# One term's contribution. A delta is only meaningful for a linear weight; the endpoints work
+# for any. Both branches are resolved from the term's type, so neither test survives codegen.
+@inline function _term_logratio(t, Δ::Real)
+    islinear(t) || throw(ArgumentError(
+        "observable :$(obsname(t)) got a bare delta, but $(typeof(t)) is not linear; " *
+        "pass the endpoints for it: ($(obsname(t)) = old => new,)"))
+    return logweight(t, Δ)
+end
+@inline _term_logratio(t, p::Pair) = logweight(t, p.second) - logweight(t, p.first)
+
+@inline function _payload_logratio(ts::Tuple, payload)
+    t = first(ts)
+    return _term_logratio(t, _field(t, payload)) + _payload_logratio(Base.tail(ts), payload)
+end
+@inline _payload_logratio(::Tuple{}, _payload) = false
+
+@inline function _field(t, payload::NamedTuple)
+    n = obsname(t)
+    haskey(payload, n) || throw(ArgumentError(
+        "payload is missing observable :$n; it carries $(keys(payload))"))
+    return getfield(payload, n)
+end
+
+# An adaptive term records the coordinate it ended up at, so it needs the endpoints.
+@inline _record_term!(t, p::Pair, accepted) = (record!(t, accepted ? p.second : p.first); nothing)
+@inline _record_term!(t, _Δ::Real, _accepted) = nothing
+
+@inline function _record_payload!(ts::Tuple, payload, accepted)
+    t = first(ts)
+    records(t) && _record_term!(t, _field(t, payload), accepted)
+    _record_payload!(Base.tail(ts), payload, accepted)
+    return nothing
+end
+@inline _record_payload!(::Tuple{}, _payload, _accepted) = nothing
+
+# A positional Tuple was the old protocol: position-coupled, so a reordered target silently
+# mis-routes. The named form is the replacement.
+accept!(::MetropolisHastingsAlgorithm, ::Tuple; correction::Real=0) = throw(ArgumentError(
+    "a positional tuple payload is not supported — name the observables: " *
+    "accept!(alg, (E = ΔE, M2 = M2 => M2_new))"))
+
 # Arity 3 was `accept!(alg, new, old)` — NEW first, the opposite order to `old => new`. An
 # inverted logR samples the wrong distribution in silence, so this is a hard error rather than
 # a deprecation.

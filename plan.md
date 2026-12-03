@@ -859,19 +859,95 @@ its DOS compares **column by column** — `MCX bridge`, `MCX native` and `exact`
 only Sunny's own column drifted, which is the unpinned `repo-rev = "main"` of §1.1 rather than
 anything here.
 
-### Step 5 — named observables and the NamedTuple payload
+### Step 5a — the NamedTuple payload  *(done 2026-12-02)*
 
-`observables`; `accept!(alg, nt::NamedTuple)` with compile-time name lookup; the §3.4 hooks;
-extend the single-observable-implies-the-name rule to `exchange!`. **Per-observable
-delta-vs-pair:** several terms may carry the same observable
-(`LinearLogWeight(:E,-β) + MulticanonicalLogWeight(:E,bins)` is metadynamics' shape), so the
-payload for an observable must be the *pair* if **any** term on it is nonlinear, and
-`islinear` is asked per observable, not per term.
+```julia
+accept!(alg, (E_pair = ΔE, M2 = M2 => M2_new))
+```
 
-**Why after 5:** the NamedTuple is the generalisation of the pair, so one payload convention
-changes at a time. *Acceptance test:* `muca_BlumeCapel.jl` loses its `CustomEnsemble` and its
-positional-tuple protocol, and gets **faster** — its Boltzmann part stops being evaluated
-absolutely twice per step.
+One field per declared observable, and **the field shape is per observable**: a bare delta
+where every log-weight on that name is linear, the endpoints `old => new` otherwise. Mixing is
+the point. Extra fields are ignored, so one payload can serve several targets; a missing one
+errors naming the observable; a positional `Tuple` errors pointing at the named form. Names are
+type parameters, so the lookup is a static `getfield` and both the linearity test and the
+`records` test resolve from the term's type.
+
+`term(lw, obs)` / `term(alg, obs)` added as the single-term selector, beside `terms`. Not
+`logweight(alg, :M2)` — that would read as *evaluate at* `:M2`, colliding with
+`logweight(lw, x)`.
+
+*Acceptance test met.* `muca_BlumeCapel.jl` drops its `CustomEnsemble` — a 3-field struct plus
+`logweight`, `records`, `record!` and `reset!` methods — for
+
+```julia
+lw = BoltzmannEnsemble(:E_pair; T = T) + MulticanonicalEnsemble(:M2, 0:1:length(sys.spins))
+```
+
+**110 → 91 code lines**, and the custom `spin_flip!` shrinks to one `accept!` call. 4 suites
+pass, 21 examples run, **45/45 caches byte-identical** — which also settles a floating-point
+worry: the old code formed the pairwise term's ratio as
+`logweight(w, E_new) - logweight(w, E_old)` while the new one uses `logweight(w, ΔE)` directly,
+and the accept decisions did not shift.
+
+### 5a.1 The accessor rule, and the cost of getting it wrong  *(revised 2026-12-02)*
+
+**One rule across the whole API: an unnamed accessor is defined only while the target has a
+single observable.** Once it spans several, naming it is the only honest spelling — even where
+the compiler could guess, because the *reader* cannot.
+
+```julia
+histogram(alg)            # single-observable target only
+histogram(alg, :M2)       # otherwise
+update_logweight!(alg)    # same rule
+update_logweight!(alg, :M2; mode = :recursive)
+logweight(alg)            # the target
+logweight(alg, :M2)       # the log-weight acting on :M2
+```
+
+This replaces an earlier version that resolved `histogram(alg)` whenever exactly one *term*
+recorded — unambiguous to the compiler but not to a reader of Blume-Capel, where the target has
+two observables and only one of them adapts. It also retires `term(lw, obs)`:
+`logweight(alg, obs)` is the same thing under the name that was already there. Note the selector
+is defined on the **algorithm** only — `logweight(lw, x)` already means *evaluate at x*, so
+`logweight(lw, ::Symbol)` would be ambiguous for every log-weight whose coordinate is untyped.
+
+**A performance bug this flushed out.** `_one_observable` tested
+`length(unique(observables(lw))) == 1`, and `unique` allocates a `Vector` — on a path that
+`logweight(composite, x)` reaches from the hot pair accept. Measured **800 bytes per
+`accept!`** on a single-observable composite, which no example happened to exercise.
+`observables` is a type parameter, so `allequal` folds to a constant and the throw becomes dead
+code. Measured after the fix:
+
+| path | ns | allocs |
+|---|---|---|
+| linear, delta | **3.46** | 0 |
+| linear, pair | 6.29 | 0 |
+| composite (1 observable), pair | **6.29** | 0 |
+| multicanonical, pair | 13.51 | 0 |
+| NamedTuple, 2 observables | **7.88** | 0 |
+
+The composite costs nothing over a single term, which is the proof that the fold happened.
+Against brainstorm §6.1's targets — 3.5 ns for the all-linear scalar path, 11.2 ns for the
+payload — this is at or better than design. **Any further work on this layer should re-measure
+these five rows**: it is the layer every future algorithm goes through, and the `unique` bug
+shows a one-line convenience can cost 800 bytes a step without failing a single test.
+
+### Step 5b — system-side observable hooks  *(not started)*
+
+`muca_BlumeCapel` still writes its own `spin_flip!`, because the generic one cannot know that
+`:E_pair` and `:M2` live in `sys.interactions[1]` and `[2]`. Closing that needs the §3.4 hooks,
+keyed by name per §3.8:
+
+```julia
+observable(sys, ::Val{:M2})                  # absolute, for a nonlinear term
+delta_observable(sys, ::Val{:M2}, i, s, δs)  # the delta
+```
+
+**Open before building it:** who declares the mapping. Two one-liners per observable on the
+system is explicit and handles repeats; naming the *interactions* instead
+(`obsname(::CrystalField) = :M2`) writes itself but breaks the moment a model carries two
+interactions of the same type. 5a already took the large win, so 5b should justify its own
+complexity rather than be assumed.
 
 ### Step 6 — populations
 

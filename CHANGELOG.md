@@ -44,6 +44,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `histogram` collides with Plots).
 
 ### Changed
+- `accept!(alg, (E = ΔE, M2 = M2 => M2_new))` — a NamedTuple payload over several observables,
+  one field per name the target declares, each field a delta or endpoints depending on whether
+  that observable's log-weights are linear. Extra fields are ignored; a positional tuple is an
+  error.
+- Accessors follow one rule: the unnamed form is defined only for a single-observable target,
+  otherwise name the observable — `histogram(alg, :M2)`, `update_logweight!(alg, :M2)`,
+  `logweight(alg, :M2)`.
 - `accept!(alg, new, old)` → **`accept!(alg, old => new)`** — the endpoints are now a `Pair` in
   flow order, matching `reweight`'s `source => target`. The old three-argument form raises an
   `ArgumentError` that names the reversal, since an inverted log-ratio samples the wrong

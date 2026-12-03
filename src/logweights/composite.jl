@@ -34,7 +34,9 @@ Base.:+(a::AbstractLogWeight, b::AbstractLogWeight) = CompositeLogWeight((terms(
 @inline _sum_logweight(ts::Tuple, x) = logweight(first(ts), x) + _sum_logweight(Base.tail(ts), x)
 @inline _sum_logweight(::Tuple{}, x) = false
 
-_one_observable(lw) = length(unique(observables(lw))) == 1 ? nothing : throw(ArgumentError(
+# `observables` is a type parameter, so `allequal` folds to a constant and the throw is dead
+# code — unlike `length(unique(...))`, which allocated a Vector on every call.
+@inline _one_observable(lw) = allequal(observables(lw)) ? nothing : throw(ArgumentError(
     "this log-weight spans $(observables(lw)); evaluating it needs the named payload"))
 
 @inline function logweight(lw::CompositeLogWeight, x)
