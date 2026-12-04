@@ -95,12 +95,12 @@ for iter in 1:n_iter
         # propose a move; compute arg_new and arg_old (the ensemble argument, e.g. reaction coordinate), then:
         accept!(alg, arg_new, arg_old) && commit!(...)
     end
-    update_logweight!(ensemble(alg); mode = iter <= 5 ? :simple : :recursive)
+    update_logweight!(logweight(alg); mode = iter <= 5 ? :simple : :recursive)
     reset!(alg)                     # zero histogram + accept counters
 end
 
 # Phase 2: production with frozen weights
-ensemble(alg).record_visits = false   # optional: skip histogram bookkeeping
+logweight(alg).record_visits = false   # optional: skip histogram bookkeeping
 for _ in 1:n_production
     accept!(alg, arg_new, arg_old) && commit!(...)
     measure!(measurements, sys, step)
@@ -111,24 +111,26 @@ The `NegInfBoundary` on the bins means proposals that fall outside the bin range
 
 ### Parallel refinement
 
-`ParallelMulticanonical` runs independent muca chains and merges their histograms between iterations so the weights converge faster.
-It is not a separate type — a `ParallelChains` whose algorithms carry a `MulticanonicalEnsemble` qualifies:
+Parallel multicanonical runs independent muca chains and merges their histograms between
+iterations so the weights converge faster. There is no separate type: it is a
+[`Population`](@ref) whose algorithms carry a `MulticanonicalEnsemble`.
 
 ```julia
-pmuca = ParallelMulticanonical(ThreadsBackend(4), [Multicanonical(Xoshiro(s), bins) for s in 1:4])
+backend  = init(:threads)
+alg_list = [MetropolisHastingsAlgorithm(Xoshiro(s), MulticanonicalEnsemble(bins)) for s in 1:4]
+sys_list = [init!(System(), :random; rng = alg.rng) for alg in alg_list]
+pop      = Population(backend, alg_list, sys_list)
 
 for iter in 1:n_iter
-    with_parallel(pmuca) do alg
-        for _ in 1:n_sample
-            accept!(alg, arg_new, arg_old) && commit!(...)
-        end
+    with_parallel(pop) do i, sys, alg
+        sweep!(sys, alg, n_sample)
     end
-    merge_histograms!(pmuca)                                # accumulate into root
-    on_root(pmuca) do i
-        update_logweight!(ensemble(algorithm(pmuca, i)); mode=:recursive)
+    merge_statistics!(pop)                       # histograms -> root
+    on_root(pop) do i, sys, alg
+        update_logweight!(alg; mode = :recursive)
     end
-    distribute_logweight!(pmuca)                            # broadcast refined W
-    with_parallel(pmuca) do alg; reset!(alg); end
+    distribute_logweight!(pop)                   # refined weights -> everyone
+    with_parallel(pop) do i, sys, alg; reset!(alg); end
 end
 ```
 
@@ -170,11 +172,11 @@ for iter in 1:30
             spins[i] = !spins[i]        # revert
         end
     end
-    update_logweight!(ensemble(alg); mode = iter <= 3 ? :simple : :recursive)
+    update_logweight!(logweight(alg); mode = iter <= 3 ? :simple : :recursive)
     reset!(alg)
 end
 
-# After convergence: ensemble(alg).logweight ≈ -log binomial(N, M).
+# After convergence: logweight(alg).logweight ≈ -log binomial(N, M).
 # A subsequent sampling phase visits M ∈ [0, N] approximately uniformly.
 ```
 
@@ -199,7 +201,7 @@ for iter in 1:40
     for _ in 1:200_000
         spin_flip!(sys, alg)
     end
-    update_logweight!(ensemble(alg); mode = iter <= 5 ? :simple : :recursive)
+    update_logweight!(logweight(alg); mode = iter <= 5 ? :simple : :recursive)
     reset!(alg)
 end
 ```
@@ -221,7 +223,7 @@ For Blume-Capel, the pair interaction ``J \sum_{\langle ij \rangle} s_i s_j`` st
 ```julia
 using MonteCarloX
 
-struct CustomEnsemble{B,M} <: AbstractEnsemble
+struct CustomEnsemble{B,M} <: AbstractLogWeight
     pair  :: B           # BoltzmannEnsemble for the spin-pair term
     spin2 :: M           # MulticanonicalEnsemble for ∑ s_i²
 end
@@ -289,8 +291,7 @@ update_logweight!
 visited_range
 extend!
 smooth!
-ParallelMulticanonical
-merge_histograms!
+merge_statistics!
 distribute_logweight!
 flatness
 Roundtrips

@@ -63,21 +63,22 @@ function main()
     nreplicas = size(backend)
     nreplicas >= 2 || throw(ArgumentError("MPI PT requires at least 2 ranks"))
 
-    betas = set_betas(nreplicas, inv(Tmax), inv(Tmin), :uniform)
-    pt = ParallelTempering(betas; seed=seed, rng=Xoshiro, backend=backend)
-    alg = algorithm(pt)
+    betas    = set_betas(nreplicas, inv(Tmax), inv(Tmin), :uniform)
+    alg_list = [MetropolisAlgorithm(Xoshiro(seed + i), BoltzmannEnsemble(β = betas[i]))
+                for i in distribute(nreplicas, backend)]
+    sys_list = [init!(IsingSystem([L, L]), :random; rng = alg.rng) for alg in alg_list]
+    pt       = Population(backend, alg_list, sys_list)
 
-    sys = IsingSystem([L, L])
-    init!(sys, :random; rng=alg.rng)
-
-    on_root(pt) do
+    on_root(pt) do i, sys, alg
         println("════════════════════════════════════════")
         println(" PT Ising2D MPI full-power (L = $(L))  ")
         println(" Ranks = $(nreplicas), Measurements = $(nmeasurements)")
         println("════════════════════════════════════════")
     end
 
-    sweep!(sys, alg, ntherm_init)
+    with_parallel(pt) do i, sys, alg
+        sweep!(sys, alg, ntherm_init)
+    end
 
     local_samples = Tuple{Int,Float64}[]
     sweeps_after_exchange = fill(base_post_exchange_sweeps, nreplicas)
@@ -86,13 +87,14 @@ function main()
     exchange_counter = 0
 
     for meas in 1:nmeasurements
-        sweep!(sys, alg, 1)
-        e = energy(sys)
-        push!(local_samples, (index(pt), e))
+        with_parallel(pt) do i, sys, alg
+            sweep!(sys, alg, 1)
+            push!(local_samples, (indices(pt)[i], energy(sys)))
+        end
 
         sweeps_since_exchange += 1
         if sweeps_since_exchange >= next_exchange_interval
-            MonteCarloX.update!(pt, e)
+            exchange!(pt, energy)
             exchange_counter += 1
             sweeps_since_exchange = 0
 
@@ -108,19 +110,22 @@ function main()
                     max_lag=tau_lag_cap,
                 )
 
-                # Propose a rank-local interval from the current ladder index,
-                # then synchronize to one global interval via max-reduction.
-                interval_buf = [sweeps_after_exchange[index(pt)]]
+                # Propose a rank-local interval from the current ladder position, then
+                # synchronize to one global interval via max-reduction.
+                interval_buf = [maximum(sweeps_after_exchange[indices(pt)[i]] for i in members(pt))]
                 MPI.Allreduce!(interval_buf, max, backend.comm)
                 next_exchange_interval = only(interval_buf)
             end
         end
     end
 
-    rates = acceptance_rates(pt)
+    stats  = exchange_statistics(pt)
+    totals = reduce_to_root!(pt, stats.attempts)
+    accs   = reduce_to_root!(pt, stats.accepted)
+    rates  = [t > 0 ? a / t : 0.0 for (a, t) in zip(accs, totals)]
     all_samples = MPI.gather(local_samples, backend.comm; root=backend.root)
 
-    on_root(pt) do
+    on_root(pt) do i, sys, alg
         energy_samples = merge_samples_by_index(all_samples, nreplicas)
         taus_final = integrated_autocorrelation_times(energy_samples;
                                                       min_points=tau_min_points,

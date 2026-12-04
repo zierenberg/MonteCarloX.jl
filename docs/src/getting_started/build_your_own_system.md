@@ -150,6 +150,6 @@ You can measure manually with vectors if you prefer — `Measurements` just adds
 - **State management is yours**: MonteCarloX never modifies your system directly; updates happen in your code or mediated by other packages (cf. MCXSpins).
 - **RNG is passed from algorithm**: always use `alg.rng` for randomness.
 - **Checkpointing**: serialize (e.g. `sys` and `alg`) for restart capability.
-- **Parallel extensions build on the same interface**: `ParallelTempering`, `ParallelMulticanonical`, etc.
+- **Parallel extensions build on the same interface**: a `Population` of your systems, with `exchange!` or `merge_statistics!` on top.
 
 See the `MCXSpins` package as example for system implementations.

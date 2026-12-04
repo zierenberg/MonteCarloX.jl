@@ -93,31 +93,34 @@ sweep!(sys, alg, n) = (for _ in 1:n, _ in 1:L^2; spin_flip!(sys, alg); end)
 function run_pt_bridge(; n_therm=n_therm, n_measure=n_measure)
     t_create = @elapsed begin
         kT_sched = collect(range(kT_min, kT_max, length=n_replicas))
-        systems = [SunnyIsing(L) for _ in 1:n_replicas]
-        pt = ParallelTempering(1 ./ kT_sched; seed=SEED, rng=Xoshiro)
+        backend = init(:threads)
+        alg_list = [MetropolisAlgorithm(Xoshiro(SEED + r), BoltzmannEnsemble(β = 1 / kT_sched[r]))
+                    for r in distribute(n_replicas, backend)]
+        systems  = [SunnyIsing(L) for _ in distribute(n_replicas, backend)]
+        pt = Population(backend, alg_list, systems)
         E_hists = [BinnedObject(-2L^2:4:2L^2, 0.0; boundary=ZeroBoundary()) for _ in 1:n_replicas]
     end
     t_run = @elapsed begin
         for _ in 1:(n_therm ÷ exch_interval)
-            with_parallel(pt) do r, alg
-                sweep!(systems[r], alg, exch_interval)
+            with_parallel(pt) do r, sys, alg
+                sweep!(sys, alg, exch_interval)
             end
-            MonteCarloX.update!(pt, energy.(systems))
+            exchange!(pt, energy)
         end
         for _ in 1:n_measure
             for _ in 1:(measure_interval ÷ exch_interval)
-                with_parallel(pt) do r, alg
-                    sweep!(systems[r], alg, exch_interval)
+                with_parallel(pt) do r, sys, alg
+                    sweep!(sys, alg, exch_interval)
                 end
-                MonteCarloX.update!(pt, energy.(systems))
+                exchange!(pt, energy)
             end
-            for (r, s) in enumerate(systems)
-                E_hists[index(pt, r)][energy(s)] += 1
+            with_parallel(pt) do r, sys, alg
+                E_hists[indices(pt)[r]][energy(sys)] += 1
             end
         end
     end
     t_wham = @elapsed dos = wham(E_hists, kT_sched, n_iters=10_000)
-    dos, acceptance_rates(pt), (t_create, t_run, t_wham)
+    dos, exchange_statistics(pt).acceptance, (t_create, t_run, t_wham)
 end
 
 # ## 3. Full MCX
@@ -129,32 +132,35 @@ end
 function run_pt_mcx(; n_therm=n_therm, n_measure=n_measure)
     t_create = @elapsed begin
         kT_sched = collect(range(kT_min, kT_max, length=n_replicas))
-        systems = [IsingSystem([L, L]) for _ in 1:n_replicas]
-        pt = ParallelTempering(1 ./ kT_sched; seed=SEED, rng=Xoshiro)
+        backend = init(:threads)
+        alg_list = [MetropolisAlgorithm(Xoshiro(SEED + r), BoltzmannEnsemble(β = 1 / kT_sched[r]))
+                    for r in distribute(n_replicas, backend)]
+        systems  = [IsingSystem([L, L]) for _ in distribute(n_replicas, backend)]
+        pt = Population(backend, alg_list, systems)
         E_hists = [BinnedObject(-2L^2:4:2L^2, 0.0; boundary=ZeroBoundary()) for _ in 1:n_replicas]
         for s in systems; init!(s, :up) end
     end
     t_run = @elapsed begin
         for _ in 1:(n_therm ÷ exch_interval)
-            with_parallel(pt) do r, alg
-                sweep!(systems[r], alg, exch_interval)
+            with_parallel(pt) do r, sys, alg
+                sweep!(sys, alg, exch_interval)
             end
-            MonteCarloX.update!(pt, energy.(systems))
+            exchange!(pt, energy)
         end
         for _ in 1:n_measure
             for _ in 1:(measure_interval ÷ exch_interval)
-                with_parallel(pt) do r, alg
-                    sweep!(systems[r], alg, exch_interval)
+                with_parallel(pt) do r, sys, alg
+                    sweep!(sys, alg, exch_interval)
                 end
-                MonteCarloX.update!(pt, energy.(systems))
+                exchange!(pt, energy)
             end
-            for (r, s) in enumerate(systems)
-                E_hists[index(pt, r)][energy(s)] += 1
+            with_parallel(pt) do r, sys, alg
+                E_hists[indices(pt)[r]][energy(sys)] += 1
             end
         end
     end
     t_wham = @elapsed dos = wham(E_hists, kT_sched, n_iters=10_000)
-    dos, acceptance_rates(pt), (t_create, t_run, t_wham)
+    dos, exchange_statistics(pt).acceptance, (t_create, t_run, t_wham)
 end
 
 # ## 4. Comparison

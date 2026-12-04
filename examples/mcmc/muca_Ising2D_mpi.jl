@@ -14,7 +14,6 @@ Pkg.instantiate()                                   #src
 include(joinpath(@__DIR__, "..", "defaults.jl"))    #src
 
 using Random, StatsBase, Plots
-using MonteCarloX: update!
 using MonteCarloX, MCXSpins
 using MPI
 
@@ -35,18 +34,20 @@ function rmse_exact(lw)
 end
 nothing #hide
 
-# Setup
-backend = init(:MPI)
-alg = MetropolisHastingsAlgorithm(Xoshiro(1000 + rank(backend)), MulticanonicalEnsemble(get_centers(exact_logdos)))
-pmuca = ParallelMulticanonical(backend, alg)
+# Setup: one replica per rank. `distribute` says which members this rank owns, so the same
+# script runs unchanged over a ThreadsBackend.
+backend   = init(:MPI)
+nreplicas = size(backend)
+alg_list  = [MetropolisHastingsAlgorithm(Xoshiro(1000 + i - 1),
+                                         MulticanonicalEnsemble(get_centers(exact_logdos)))
+             for i in distribute(nreplicas, backend)]
+sys_list  = [init!(IsingSystem([L, L]), :random; rng = alg.rng) for alg in alg_list]
+pop       = Population(backend, alg_list, sys_list)
 
-sys = IsingSystem([L, L])
-init!(sys, :random, rng=alg.rng)
-
-on_root(pmuca) do
+on_root(pop) do i, sys, alg
     println("════════════════════════════════════════")
     println(" MPI Multicanonical Ising (L = $(L))    ")
-    println(" Ranks = $(size(pmuca)), Iterations = $n_iter")
+    println(" Members = $(size(pop)), Iterations = $n_iter")
     println("════════════════════════════════════════")
     println("Starting simulation...")
 end
@@ -56,30 +57,27 @@ sweep!(sys, alg, n_sweeps) =
     (for _ in 1:n_sweeps, _ in 1:length(sys.spins); spin_flip!(sys, alg); end)
 
 # Main iteration loop
-mpi_hists, mpi_lws = BinnedObject[], BinnedObject[]
+mpi_lws = BinnedObject[]
 for iter in 1:n_iter
-    sweep!(sys, alg, sweeps_therm)
-    reset!(alg)
-
-    # Each rank does 1/nprocs of the total sweeps
-    sweep!(sys, alg, sweeps_record ÷ size(pmuca))
-
-    merge_histograms!(pmuca)
-
-    on_root(pmuca) do
-        update_logweight!(alg;  mode=:simple)
-        rmse = rmse_exact(logweight(alg))
-        push!(mpi_hists, deepcopy(MonteCarloX.histogram(alg)))
-        push!(mpi_lws, deepcopy(logweight(alg)))
+    with_parallel(pop) do i, sys, alg
+        sweep!(sys, alg, sweeps_therm)
+        reset!(alg)
+        sweep!(sys, alg, sweeps_record ÷ size(pop))   # each member: 1/n of the sweeps
     end
 
-    distribute_logweight!(pmuca)
+    merge_statistics!(pop)                            # histograms -> root
+
+    on_root(pop) do i, sys, alg
+        update_logweight!(alg; mode = :simple)
+        push!(mpi_lws, deepcopy(table(alg)))
+    end
+
+    distribute_logweight!(pop)                        # refined weights -> everyone
 end
 
-on_root(pmuca) do
+on_root(pop) do i, sys, alg
     println("Simulation finished!")
-    final_rmse = rmse_exact(mpi_lws[end])
-    println("Final RMSE (vs exact Beale): $(round(final_rmse, digits=4))")
+    println("Final RMSE (vs exact Beale): $(round(rmse_exact(mpi_lws[end]), digits=4))")
 end
 finalize!(backend)
 

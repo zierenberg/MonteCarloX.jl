@@ -1182,6 +1182,73 @@ file that uses both. `sunny_ising.jl:113`, `sunny_heisenberg.jl:97` and `sunny_p
 bare and therefore cannot run; `sunny_rewl` now spells out `MCXSpins.energy`. Invisible so far
 because the gate skips `external/sunny/`.
 
+### 6.7 Cluster updates are moves, not algorithms  *(resolved 2026-12-04)*
+
+`Wolff`/`SwendsenWang` were algorithm objects carrying rng + log-weight + buffers while
+executing the whole model-specific move — the inverse of `spin_flip!`, where the caller's move
+touches the system and the algorithm only decides. Under a hybrid run (which Blume–Capel needs
+for ergodicity) that duplicated β across two objects, and `exchange!` would swap only one of
+them: silently wrong, no error.
+
+Now `cluster_update!(sys, alg, scheme)` in `MCXSpins/src/updates/cluster_update.jl`. The
+algorithm carries rng and target, the scheme carries buffers and statistics
+(`cluster_statistics(scheme)`), so one β and one rng drive both move types. The linearity gate
+moved from the constructor to the call, where the log-weight now arrives.
+
+Generic for future variants: a scheme implements `build_cluster!` + `flipmask`, and may override
+`bond_probability` (Niedermayer) or `involution` (geometric cluster). Measured identity:
+`p_bond = 1 - acceptance_probability(MetropolisBalance(), Δ)` to 6e-17, which is why the move is
+rejection-free — and why it is Metropolis-specific (Glauber gives 0.731 vs 0.632). Bonds are an
+MCXSpins concept; nothing was added to MonteCarloX.
+
+### 6.8 What two production scripts ask for  *(raised 2026-12-04)*
+
+Read against the new API: a parallel-muca KPZ polymer run and a parallel-muca ABP noise sweep.
+Both are iterative multicanonical weight learning over a population, written independently.
+
+**Already covered, no new API** (verified):
+- `on_root` returns its value — kills ABP's `alg_final = Ref{Any}(); on_root(...) do ... end` dance.
+- `Measurements` observables are `f(x)` for whatever `x` you pass, so an **algorithm** works:
+  `Measurements((flat = a -> flatness(histogram(a), lo, hi), acc = acceptance_rate))`. That is
+  the 8 and 11 parallel `iter_*` history vectors the two scripts keep by hand.
+- `with_parallel(pop; combine = +)` replaces `sum(rt.count for rt in rts)` and
+  `mean([acceptance_rate(...) for j in 1:n])` — and is correct under MPI, which those are not.
+
+**To build:**
+
+1. **A convergence monitor.** ABP hand-rolls consecutive hits (`stop_hits += 1` / `= 0`, then
+   `>= roundtrip_convergence_hits`); the polymer hand-rolls a trailing-window mean
+   (`mean(flatness_history[end-4:end]) >= target`). Same idea twice:
+   `Converged(target; hits = 3)` / `Converged(target; window = 5)`, fed one scalar per
+   iteration, returning whether to stop.
+
+2. **Per-member state in `with_parallel`.** Both keep arrays indexed by chain beside the
+   population — `pmuca_sys[i]`, `pmuca_rts[i]`, `chain_fields[i]`, `sweeps[i]`. `i` is a
+   **global** index into **local** storage: right under Threads, silently wrong under MPI.
+   `with_parallel(pop) do i, sys, alg, state`.
+
+3. **A weighted move mixture.** Both build one by hand — the polymer's `make_sweep` with
+   `sample(rng, 1:n, Weights(w))`, ABP's `random_move!(sys, alg, moves, weights)`.
+
+4. **A binned adaptive step** (polymer only, but general): `StepField` is a per-bin δ(H) retuned
+   toward a target acceptance, where MCX has only the scalar `AdaptiveStep`. Any muca run
+   reaching into a deep tail needs a coordinate-dependent step.
+
+**Considered and rejected** (2026-12-04):
+- *Tail extrapolation as a protocol/`tails =` keyword.* Both scripts re-apply `extend!` after
+  every `update_logweight!`, which argued for folding it in. Johannes: the explicit
+  `extend!(lw, :low; anchor, slope)` **is** the readable part of the loop; automating it hides
+  the physics.
+- *`refine_logweight!(f, pop)`* wrapping merge → root refine → distribute (five occurrences
+  across the two scripts and three examples). Hides more than it helps.
+- *A `learn_multicanonical!` driver.* The two scripts differ in exactly the places that matter
+  (budget schedule, early-stop rule, retuning, movie capture). Ship pieces, not a driver.
+
+Also exposed: `extend!`, `visited_range` and `smooth!` are **not** in the algorithm accessor
+forwarding list (`histogram`, `visited`, `modification_factor`, `table`, `support`), so user code
+must write `extend!(logweight(alg), …)` — the `histogram(logweight(alg))` shape already rejected
+in §3. They should join the list.
+
 ## 5. What the gate does not cover
 
 20 of 37 example scripts are discovered; the rest are `*_mpi.jl` / `*_threads.jl`,

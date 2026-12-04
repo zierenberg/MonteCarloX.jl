@@ -1,109 +1,150 @@
 # MonteCarloX.jl
 
-MonteCarloX.jl is a modular Monte Carlo framework in Julia.
-It separates the sampling algorithm from the system under study:
-the user defines the system state and proposes changes; MonteCarloX provides the acceptance criterion.
-By explicitly separating the algorithm from the system, every simulation becomes a template — replacing the system yields a new application without modifying the algorithmic loop.
+A modular Monte Carlo framework in Julia. **You own the system and the move; MonteCarloX owns the
+decision.** Replace the system and the algorithmic loop is unchanged, so every simulation is a
+template.
 
-## Separation of concerns
+```julia
+alg = MetropolisAlgorithm(Xoshiro(42), BoltzmannEnsemble(β = 0.44))
+for _ in 1:nsteps
+    ΔE = propose_a_change(sys)          # yours
+    accept!(alg, ΔE) && commit!(sys)    # ours
+end
+```
 
-A Monte Carlo simulation in this framework consists of two parts:
+## Four layers
 
-1. **Problem-specific** (provided by the user/community): the system state and a rule for proposing changes.
-2. **Algorithms** (provided by MonteCarloX): the development of the Markov Chain that can vary from simple to complex.
+Everything in the package sits in one of four layers, each built on the one above.
 
-This separation keeps algorithm code model-agnostic:
-We can use the same MCMC algorithm to sample the posterior distribution in Bayesian inference, the Boltzmann distribution of an Ising model, or any other system/ for that a weight function can be defined.
+### 1. Log-weight — *what* to sample
 
-Because the user retains full control over the system definition and update rule, it is straightforward to build companion packages that provide these for entire model families.
-For example, `MCXSpins` implements states, updates, and observables for Ising and Blume-Capel models, so that a simulation reduces to choosing an algorithm and running the loop.
+A log-weight scores a configuration: `logweight(lw, x)`. The target is
+``\pi(x) \propto \exp(\mathrm{logweight}(x))`` — Boltzmann ``-\beta E`` in statistical physics,
+a log-posterior in inference. It is the only thing an algorithm needs to know about your problem.
 
-## Scope
+| | |
+|---|---|
+| [`LinearLogWeight`](@ref) | ``a\,x`` — the one form where a *difference* determines the change |
+| [`BinnedLogWeight`](@ref) | a table over bins |
+| [`BoxLogWeight`](@ref) | `0` inside an interval, `-Inf` outside |
+| [`FunctionLogWeight`](@ref) | any callable |
 
-MonteCarloX provides the algorithmic core.
-Concrete model families (e.g., `MCXSpins`) are maintained as separate companion packages.
-This keeps the framework compact and allows independent development of new models.
+Physics presets build these: [`BoltzmannEnsemble`](@ref), [`MicrocanonicalEnsemble`](@ref),
+[`GrandCanonicalEnsemble`](@ref). Adding them composes:
+`BoltzmannEnsemble(:E, β = 1.0) + BinnedLogWeight(:M, bins)`.
 
-## Algorithms
+Some log-weights **adapt**: they record what they visit and rewrite themselves, which is what
+turns a sampler into a flat-histogram method — [`MulticanonicalEnsemble`](@ref),
+[`WangLandauEnsemble`](@ref), [`SAMCEnsemble`](@ref). They keep a
+[`MonteCarloX.histogram`](@ref) and refine on [`update_logweight!`](@ref).
 
-Sorted by the standard literature partition, MonteCarloX organizes algorithms into method classes:
+### 2. Algorithm — *how* to move
 
-- **[Basic Sampling](algorithms/basic_sampling.md)** — simple (i.i.d.) sampling and standard importance sampling, expressed as one-line idioms over `AbstractEnsemble` objects. These have no dedicated algorithm type; their genuinely scalable variants are population-based and live under Population Monte Carlo.
+An algorithm is an RNG plus a log-weight. Two families, by what they do with a proposal:
 
-- **[Markov Chain Monte Carlo](algorithms/markov_chain_monte_carlo.md)** — discrete-step chains whose transitions follow a local rule: accept/reject from a log-weight difference, or resample one coordinate from its conditional. When that rule derives from a global log-weight (detailed balance), the stationary distribution is the target ``\pi(x) \propto \exp(\text{logweight}(x))``; when only a local difference is defined (e.g. nonreciprocal couplings), detailed balance breaks and the chain instead converges to a nonequilibrium steady state.
-  - [`MetropolisAlgorithm`, `GlauberAlgorithm`](algorithms/metropolis.md) — accept/reject with a symmetric proposal; the two differ only in the **balance function** (`MetropolisBalance` vs `GlauberBalance`), which also supplies the continuous-time rates of the rejection-free n-fold way. Both build the `MetropolisHastingsAlgorithm` engine; Metropolis–Hastings needs no separate type — an asymmetric proposal just adds its ratio to ``\log R``.
-  - `HeatBathAlgorithm` — Gibbs-style sampling of one coordinate from its conditional (Bayesian "Gibbs sampling"). Subpage TODO.
-  - [`MulticanonicalEnsemble`](algorithms/multicanonical.md), `WangLandauEnsemble`, `SAMCEnsemble` — flat-histogram log-weights: one `AdaptiveLogWeight` under a Metropolis balance, differing only in their adaptation protocol.
-  - `ReplicaExchange`, `ParallelTempering` — parallel chains coupled by ensemble swaps. Subpage TODO.
-  - `HMC` (TODO) — gradient-informed Hamiltonian proposals.
+- **Accept** ([`AbstractAcceptAlgorithm`](@ref)) — propose, then accept or reject:
+  [`MetropolisAlgorithm`](@ref), [`GlauberAlgorithm`](@ref),
+  [`MetropolisHastingsAlgorithm`](@ref), [`RejectionSampling`](@ref).
+- **Select** ([`AbstractSelectAlgorithm`](@ref)) — choose among outcomes, never rejecting:
+  [`HeatBathAlgorithm`](@ref), [`Gillespie`](@ref).
 
-- **[Kinetic Monte Carlo](algorithms/kinetic_monte_carlo.md)** — continuous-time dynamics on a discrete state space, governed by a master equation. Draws `(time, event)` from a rate-based event source.
-  - `Gillespie` — exact stochastic simulation via event rates.
-  - `Poisson` — primitives for (inhomogeneous) Poisson processes.
-  - `BKL` / `n-fold way` (TODO) — discrete-time projection of `Gillespie`.
+[`accept!`](@ref) takes what your move can cheaply report:
 
-- **[Population Monte Carlo](algorithms/population_monte_carlo.md)** (planned class, stub) — a weighted particle ensemble evolved through a sequence of intermediate targets. Sits orthogonally to MCMC and KMC, with any of them serving as the per-particle mutation kernel. Future home of all advanced importance-sampling methods (annealed IS, SMC samplers, population annealing, PERM, nested sampling, cross-entropy).
+```julia
+accept!(alg, ΔE)                          # a difference — needs a linear log-weight
+accept!(alg, E_old => E_new)              # endpoints — works for any log-weight
+accept!(alg, (E = ΔE, M2 = m => m_new))   # one field per observable
+accept!(alg, ΔE; correction = logq)       # asymmetric proposal
+```
 
-**Continuous-state stochastic dynamics** (Langevin SDE / Fokker-Planck) are out of scope for the core package and can be handled by [`StochasticDiffEq.jl`](https://github.com/SciML/StochasticDiffEq.jl); we may add a thin wrapper later if motivated by a concrete use case.
+The pair reads in flow order: where the chain *is* ``\Rightarrow`` where it would *go*.
 
-The classes can be combined. Population MC uses MCMC as a per-particle kernel; MCMC on the random numbers underlying a KMC trajectory enables rare-event sampling of stochastic dynamics.
+### 3. Population — *many at once*
+
+A [`Population`](@ref) drives several chains together over a backend
+([`ThreadsBackend`](@ref), [`MPIBackend`](@ref)). One script serves both:
+[`distribute`](@ref) says which members this worker owns, and
+[`with_parallel`](@ref) runs the per-member work.
+
+```julia
+with_parallel(pop) do i, sys, alg
+    sweep!(sys, alg, 1)
+end
+exchange!(pop, energy)                    # neighbours trade log-weights
+```
+
+Combining is explicit, so nothing communicates behind your back:
+[`reduce_to_root!`](@ref), [`broadcast_from_root!`](@ref), [`gather_to_root`](@ref), and
+`with_parallel(f, pop; combine = &)` for a population-wide answer. Parallel tempering,
+parallel multicanonical and replica-exchange Wang–Landau are all this layer plus a choice of
+log-weight — there is no separate type for each.
+
+### 4. Measurement and analysis
+
+[`Measurements`](@ref) records named observables on a schedule; [`labels`](@ref) tags each tick
+with its source so [`group_samples`](@ref) can regroup afterwards.
+[`reweight`](@ref) moves samples between log-weights, and [`wham`](@ref) solves for one
+log-density from several biased runs — including windowed ones.
+
+## Method classes
+
+- **Markov chain Monte Carlo** — [overview](algorithms/markov_chain_monte_carlo.md),
+  [Metropolis](algorithms/metropolis.md), [multicanonical](algorithms/multicanonical.md).
+- **Kinetic Monte Carlo** — [continuous-time dynamics](algorithms/kinetic_monte_carlo.md) from a
+  rate-based event source; `advance!` runs the event loop.
+- **Basic sampling** — [i.i.d. and importance sampling](algorithms/basic_sampling.md) as
+  one-line idioms over log-weights.
+- **Population Monte Carlo** — [planned](algorithms/population_monte_carlo.md): annealed IS,
+  SMC samplers, population annealing, nested sampling.
+
+The classes combine: population MC uses MCMC as its per-particle kernel, and MCMC on the random
+numbers behind a KMC trajectory gives rare-event sampling of stochastic dynamics.
+
+Continuous-state stochastic dynamics (Langevin / Fokker–Planck) are out of scope; use
+[StochasticDiffEq.jl](https://github.com/SciML/StochasticDiffEq.jl).
+
+## Systems
+
+The core is model-agnostic; model families live in companion packages. `MCXSpins` provides
+states, updates and observables for Ising and Blume–Capel models, so a simulation reduces to
+choosing an algorithm and running the loop. To bring your own, see
+[Build Your Own System](getting_started/build_your_own_system.md).
 
 ## Infrastructure
 
-The package comes with helpful infrastructure for advanced Monte Carlo algorithms including
-- `BinnedObjects` - object for storing binned weight functions or histograms, both for discrete and continuous binning.
-- `ParallelBackends` - backends for parallel computing, includes `ThreadsBackend` and `MPIBackend`.
-- `ParallelChains` - handles parallel algorithms for MCMC (TODO: may need refactor if we do not consider PopMC Markov Chain).
-- `CheckpointSession` - uses Serialization to checkpoint and recover simulations
-- `Monitoring` - monitoring tools, including `RoundTrips`, and histogram flatness criteria
-- `MutableRandomNumbers` - useful to update random numbers themselves for rare-event sampling. (TODO: needs to be included into actual examples, so far we just did that manually, so not sure if this is really helping or confusing)
+[`BinnedObject`](@ref) (discrete or continuous binning, shared by tables and histograms) ·
+[`CheckpointSession`](@ref) for restartable runs · [`flatness`](@ref) and round-trip monitoring ·
+[`MutableRandomNumbers`](@ref), an RNG whose draws you can perturb, for rare-event sampling of
+stochastic dynamics.
+
+Any `AbstractRNG` works and is passed explicitly, so switching is a one-line change: `Xoshiro`
+as a modern default, `MersenneTwister` for compatibility.
 
 ## Examples as templates
 
-The documentation includes worked examples across several domains.
-Each example is a self-contained simulation that serves as a template:
-the algorithmic structure remains unchanged when the system is replaced.
+Each example is self-contained, and its structure survives replacing the system:
 
-- **Bayesian inference**: posterior sampling for coin flips, linear regression, hierarchical models.
-- **Statistical mechanics**: importance sampling, multicanonical sampling, and parallel tempering for Ising and Blume-Capel models.
-- **Stochastic processes**: Poisson processes, birth-death dynamics, reversible dimerization via the Gillespie algorithm.
-- **Large deviation theory**: multicanonical sampling of rare fluctuations in sums of random variables and the Ornstein-Uhlenbeck process.
-- **Infrastructure**: checkpointing and parallel chains (MPI, threads).
+- **Statistical mechanics** — importance sampling, multicanonical, parallel tempering,
+  Wang–Landau for Ising and Blume–Capel.
+- **Bayesian inference** — coin flips, linear regression, hierarchical models.
+- **Stochastic processes** — Poisson, birth–death, dimerization via Gillespie.
+- **Large deviations** — rare fluctuations in sums of random variables and the
+  Ornstein–Uhlenbeck process.
+- **Infrastructure** — checkpointing, threads and MPI.
 
-## Related Julia packages
+## Related packages
 
-The Julia ecosystem already has several Monte Carlo packages with different goals and interfaces.
-If your use case is better served by a domain-specific implementation, these are useful alternatives or complements:
+Lattice and many-body: [MonteCarlo.jl](https://github.com/carstenbauer/MonteCarlo.jl),
+[Carlo.jl](https://github.com/lukas-weber/Carlo.jl),
+[SpinMC.jl](https://github.com/fbuessen/SpinMC.jl),
+[Sunny.jl](https://github.com/SunnySuite/Sunny.jl).
+Bayesian inference: [Turing.jl](https://github.com/TuringLang/Turing.jl),
+[AbstractMCMC.jl](https://github.com/TuringLang/AbstractMCMC.jl),
+[AdvancedHMC.jl](https://github.com/TuringLang/AdvancedHMC.jl),
+[BAT.jl](https://github.com/bat/BAT.jl).
+Integration: [Cuba.jl](https://github.com/giordano/Cuba.jl),
+[QuasiMonteCarlo.jl](https://github.com/SciML/QuasiMonteCarlo.jl).
 
-- [MonteCarlo.jl](https://github.com/carstenbauer/MonteCarlo.jl): quantum many-body focused Monte Carlo framework.
-- [Carlo.jl](https://github.com/lukas-weber/Carlo.jl): lattice-model Monte Carlo toolkit with a strong focus on physics applications.
-- [SpinMC.jl](https://github.com/fbuessen/SpinMC.jl): classical Monte Carlo for lattice spin models, with parallel tempering.
-
-Other related packages (grouped by common use cases):
-
-- Bayesian inference and MCMC:
-  - [Turing.jl](https://github.com/TuringLang/Turing.jl)
-  - [AbstractMCMC.jl](https://github.com/TuringLang/AbstractMCMC.jl)
-  - [AdvancedMH.jl](https://github.com/TuringLang/AdvancedMH.jl)
-  - [AdvancedHMC.jl](https://github.com/TuringLang/AdvancedHMC.jl)
-  - [DynamicHMC.jl](https://github.com/tpapp/DynamicHMC.jl)
-  - [BAT.jl](https://github.com/bat/BAT.jl)
-  - [Gen.jl](https://github.com/probcomp/Gen.jl)
-- Monte Carlo integration and low-discrepancy sampling:
-  - [Cuba.jl](https://github.com/giordano/Cuba.jl)
-  - [QuasiMonteCarlo.jl](https://github.com/SciML/QuasiMonteCarlo.jl)
-- Uncertainty propagation with particle arithmetic:
-  - [MonteCarloMeasurements.jl](https://github.com/baggepinnen/MonteCarloMeasurements.jl)
-
-MonteCarloX stays focused on compact, model-agnostic algorithmic building blocks, while these packages offer specialized ecosystems for their target domains.
-
-## Random number generators
-
-MonteCarloX works with any Julia `AbstractRNG`.
-
-- Prefer `Xoshiro` as a modern default for new projects.
-- Use `MersenneTwister` when compatibility with existing workflows is needed.
-- Use `MutableRandomNumbers` — a custom `AbstractRNG` shipped with MonteCarloX that stores its draws in a mutable vector — when you need to control or perturb the underlying random numbers directly, as in rare-event sampling of stochastic dynamics.
-
-Because RNG is passed directly to algorithms, changing RNG is a one-line change.
-
+MonteCarloX stays focused on compact, model-agnostic building blocks; these offer specialized
+ecosystems for their domains. See [benchmarks](generated/benchmark_overview.md) for measured
+comparisons.

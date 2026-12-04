@@ -95,7 +95,7 @@ plot(p1, p2, p3; layout = (1, 3), size = (1100, 300), margin = 4Plots.mm)
 # each iteration, refine the shared weights on the root, and broadcast them back. With `n`
 # replicas each doing `1/n` of
 # the sweeps, an iteration finishes in a fraction of the wall time — and converges to the
-# *same* density of states. `ParallelMulticanonical` wraps this over a backend; only the
+# *same* density of states. A `Population` wraps this over a backend; only the
 # backend (and, on a cluster, the communication) changes. Both variants below reuse the same
 # `L`, `n_iter`, `E`, and `sweep!` as the serial run, and cache their per-iteration weights so
 # the single-process docs build can reload and compare them.

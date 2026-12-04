@@ -58,8 +58,7 @@ including multidimensional bin tuples.
 ## API reference
 ```@docs
 BoltzmannEnsemble
-FunctionEnsemble
-ConstantEnsemble
+FunctionLogWeight
 BinnedObject
 get_centers(bo::BinnedObject, dim::Int=1)
 get_values(bo::BinnedObject)

@@ -93,7 +93,7 @@ println("Acceptance rate: ", acceptance_rate(alg))
 - `spin_flip!(sys, alg)`: local update — Metropolis/Glauber (`MetropolisAlgorithm`,
   `GlauberAlgorithm`) or heat bath (`HeatBathAlgorithm`, generic over any discrete spin
   type)
-- `cluster_update!(sys, alg)`: `Wolff(rng; β)` or `SwendsenWang(rng; β)` cluster moves
+- `cluster_update!(sys, alg, scheme)`: `Wolff()` or `SwendsenWang()` cluster moves
   (embedded-Ising reflections for XY/Heisenberg)
 - `spin_exchange!(sys, alg)`: Kawasaki two-site exchange (conserved Σσ)
 - rejection-free: `SiteEvents(sys, NFoldRates(β=β))` under `Gillespie` — the n-fold way

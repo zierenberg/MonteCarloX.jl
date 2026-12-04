@@ -11,7 +11,7 @@ Concrete algorithms — [Metropolis-Hastings](metropolis.md), Heat bath, [Multic
     `AbstractMarkovChainMonteCarlo` is the umbrella for the whole category. The accept/reject engine is `MetropolisHastingsAlgorithm{E,B,RNG}` (ensemble × balance × rng); `HeatBath` is a sibling concrete type under the *same* umbrella — direct conditional sampling with no accept step, hence no `accepted` counter. `MetropolisAlgorithm`, `GlauberAlgorithm` and `HeatBathAlgorithm` name the balance; the target is always passed explicitly.
 
 !!! note "Direct & importance sampling"
-    Pure i.i.d. sampling from a tractable proposal and standard importance sampling (reweighting i.i.d. draws to a target) are not provided as dedicated algorithm types — they reduce to one-line idioms over two `AbstractEnsemble` objects. Genuinely scalable importance-sampling methods (annealed IS, SMC samplers, population MC, nested sampling, cross-entropy) all live under [Population Monte Carlo](population_monte_carlo.md).
+    Pure i.i.d. sampling from a tractable proposal and standard importance sampling (reweighting i.i.d. draws to a target) are not provided as dedicated algorithm types — they reduce to one-line idioms over two `AbstractLogWeight` objects. Genuinely scalable importance-sampling methods (annealed IS, SMC samplers, population MC, nested sampling, cross-entropy) all live under [Population Monte Carlo](population_monte_carlo.md).
 
 ## The ensemble-first framing
 
@@ -20,14 +20,14 @@ A simulation is built from three independent pieces:
 | Component | Role | Provided by |
 |-----------|------|-------------|
 | **System** (`AbstractSystem`) | Holds the state and proposes local changes | User / companion package |
-| **Ensemble** (`AbstractEnsemble`) | Defines the target distribution via `logweight(x)` | MonteCarloX or user |
+| **Ensemble** (`AbstractLogWeight`) | Defines the target distribution via `logweight(x)` | MonteCarloX or user |
 | **Algorithm** (`AbstractMarkovChainMonteCarlo`) | Consumes an ensemble; decides which proposals to accept | MonteCarloX |
 
 In the textbook presentation, an MCMC algorithm is parameterized directly by the physical quantity it samples (e.g. Metropolis with inverse temperature ``\beta``).
 MonteCarloX inverts this: the ensemble is the first-class object that defines the target, and algorithms are *consumers* of an ensemble.
 The consequences are concrete:
 
-- **Bayesian inference and statistical mechanics share an interface.** `MetropolisAlgorithm(rng, BoltzmannEnsemble(β=1.0))` and `MetropolisAlgorithm(rng, FunctionEnsemble(logposterior))` differ only in the ensemble.
+- **Bayesian inference and statistical mechanics share an interface.** `MetropolisAlgorithm(rng, BoltzmannEnsemble(β=1.0))` and `MetropolisAlgorithm(rng, FunctionLogWeight(logposterior))` differ only in the ensemble.
 - **Replica exchange is an ensemble swap.** Two algorithms hold two ensembles; a successful exchange moves the ensembles, not the configurations.
 - **Adaptive methods are ensembles that learn.** Multicanonical and Wang-Landau are not new algorithms; they are `MetropolisHastingsAlgorithm` (Metropolis balance) with an adaptive ensemble whose `update_logweight!` reshapes `logweight` from accumulated histograms.
 - **Metropolis vs Glauber is a balance-function choice.** The two differ only in the `BalanceFunction` slot; the same balance also supplies continuous-time rates via `transition_rate` (see [Metropolis, Glauber, and the balance function](metropolis.md)).
@@ -49,10 +49,10 @@ This log-ratio is what every accept/reject MCMC algorithm in MonteCarloX compute
 
 ## Ensembles
 
-An `AbstractEnsemble` must implement
+An `AbstractLogWeight` must implement
 
 ```julia
-logweight(ens::AbstractEnsemble, x) -> Real
+logweight(lw::AbstractLogWeight, x) -> Real
 ```
 
 returning ``\log \pi(x)`` up to an additive constant.
@@ -61,7 +61,7 @@ Built-in ensembles:
 | Ensemble | `logweight(x)` | Linear? | Typical use |
 |----------|----------------|---------|-------------|
 | `BoltzmannEnsemble(β=β)` | ``-\beta E`` | yes | Canonical equilibrium sampling |
-| `FunctionEnsemble(f; linear=false)` | ``f(x)`` | user-asserted | Bayesian posteriors, arbitrary densities |
+| `FunctionLogWeight(f; linear=false)` | ``f(x)`` | user-asserted | Bayesian posteriors, arbitrary densities |
 | `MulticanonicalEnsemble(bins)` | tabulated ``W(x)`` over bins | no | Flat-histogram sampling across barriers |
 | `WangLandauEnsemble(bins)` | tabulated ``W(x)``, modified on every visit | no | On-the-fly density-of-states estimation |
 
@@ -70,7 +70,7 @@ See [Multicanonical](multicanonical.md) and Wang-Landau for the update rules.
 
 ### The linearity trait
 
-`linear_logweight(ens)` returns `true` when
+`islinear(ens)` returns `true` when
 
 ```math
 \text{logweight}(\text{ens}, \Delta x) = \text{logweight}(\text{ens}, x + \Delta x) - \text{logweight}(\text{ens}, x),
@@ -83,7 +83,7 @@ For multicanonical and Wang-Landau, the tabulated weight is non-linear in ``x``,
 This trait selects which *form* of the log-ratio is cheap — not which algorithm you may build.
 For a linear ensemble the log-ratio comes from the local difference alone, so the model passes it directly: `accept!(alg, ΔE)` (the spin fast path).
 For a non-linear ensemble (multicanonical, Wang-Landau) the weight is not linear in ``\Delta E``, so the log-ratio is assembled from absolute values around the move via the two-argument `accept!(alg, arg_new, arg_old)`.
-Both forms drive the same `MetropolisHastingsAlgorithm` engine; `linear_logweight(ens)` is a compile-time constant, so a system's update can branch on it at no cost.
+Both forms drive the same `MetropolisHastingsAlgorithm` engine; `islinear(ens)` is a compile-time constant, so a system's update can branch on it at no cost.
 (Locality of the *weight* — needed by cluster bonds and cached n-fold rates — is a separate factorization property, asserted only where those constructions are built.)
 
 ## Algorithms
@@ -93,7 +93,7 @@ The accept/reject engine `MetropolisHastingsAlgorithm <: AbstractMarkovChainMont
 | Field | Meaning |
 |-------|---------|
 | `rng::AbstractRNG` | Random number source (any Julia `AbstractRNG`) |
-| `ensemble::AbstractEnsemble` | The target distribution |
+| `ensemble::AbstractLogWeight` | The target distribution |
 | `balance::BalanceFunction` | The dynamics (Metropolis / Glauber) |
 | `steps::Int` | Cumulative attempted moves |
 | `accepted::Int` | Cumulative accepted moves |
@@ -107,11 +107,11 @@ accept_logratio!(alg, logR)               -> Bool   # primitive: apply the balan
 acceptance_rate(alg)                      -> Float64
 balance(alg)                              -> BalanceFunction
 steps(alg)                                -> Int
-ensemble(alg)                             -> AbstractEnsemble
+logweight(alg)                             -> AbstractLogWeight
 reset!(alg)                                         # zeroes step and acceptance counters
 ```
 
-The algorithm owns the target ``\pi``: the model hands over *coordinates*, never a logweight, and the algorithm forms ``\log R`` from `ensemble(alg)`.
+The algorithm owns the target ``\pi``: the model hands over *coordinates*, never a logweight, and the algorithm forms ``\log R`` from `logweight(alg)`.
 For a symmetric move on a linear ensemble, pass the local difference `accept!(alg, ΔE)` (cheap for a spin flip); for any ensemble, pass the absolute pair `accept!(alg, arg_new, arg_old)` (unavoidable for a full Bayesian posterior move, and the form multicanonical / Wang-Landau use for visit recording).
 An asymmetric proposal folds into the `correction` keyword — the log proposal-ratio ``\log[q(x'\to x)/q(x\to x')]``, which also carries any additive log-target term the ensemble argument does not (e.g. a reference-process log-density).
 `accept_logratio!(alg, logR)` is the raw primitive underneath: it applies `balance(alg)` to a caller-assembled log acceptance-ratio and updates the counters — the escape hatch for a bespoke target not expressed as an MCX ensemble (e.g. HMC on a Hamiltonian).
@@ -155,7 +155,7 @@ using MonteCarloX, Random
 
 rng  = Xoshiro(1)
 θ    = zeros(D)
-alg  = MetropolisAlgorithm(rng, FunctionEnsemble(logposterior))
+alg  = MetropolisAlgorithm(rng, FunctionLogWeight(logposterior))
 
 measurements = Measurements(
     [:logp => logposterior => Float64[]],
@@ -182,7 +182,7 @@ Only the ensemble, the algorithm carrier, and the form of `accept!` differ.
 | Update one coordinate at a time from its exact conditional distribution | `HeatBath` (also: Gibbs sampling) |
 | Sample across free-energy barriers using pre-computed flat-histogram weights | [`Multicanonical`](multicanonical.md) |
 | Estimate the density of states without prior knowledge of the weights | `WangLandauEnsemble` |
-| Overcome critical slowing-down with parallel chains at different parameters | `ReplicaExchange` (also: `ParallelTempering`) |
+| Overcome critical slowing-down with parallel chains at different parameters | [`Population`](@ref) + [`exchange!`](@ref) |
 
 ## Diagnostics
 
@@ -206,11 +206,11 @@ For correlation diagnostics, the [measurements](../infrastructure/measurements.m
 AbstractMarkovChainMonteCarlo
 MetropolisHastingsAlgorithm
 HeatBathAlgorithm
-AbstractEnsemble
-linear_logweight
-logweight(ens::AbstractEnsemble)
-logweight(ens::AbstractEnsemble, arg)
-ensemble(alg::AbstractMarkovChainMonteCarlo)
+AbstractLogWeight
+islinear
+logweight(lw::AbstractLogWeight)
+logweight(lw::AbstractLogWeight, x)
+logweight(alg::AbstractMarkovChainMonteCarlo)
 accept!
 accept_logratio!
 acceptance_rate
@@ -222,7 +222,7 @@ steps
 
 - [Metropolis-Hastings](metropolis.md) — accept/reject sampler with symmetric proposals (covers `Glauber` as a variant)
 - Heat bath — conditional sampling (Gibbs)
-- [Multicanonical](multicanonical.md) — flat-histogram sampling with iterative weight refinement (covers `ParallelMulticanonical`)
+- [Multicanonical](multicanonical.md) — flat-histogram sampling with iterative weight refinement, serial and parallel
 - Wang-Landau — flat-histogram sampling with on-the-fly weight adaptation
-- Replica exchange — parallel chains coupled by ensemble swaps (covers `ParallelTempering`)
+- Replica exchange — a `Population` whose neighbours trade log-weights via `exchange!`
 - [Population Monte Carlo](population_monte_carlo.md) — home of advanced importance-sampling methods (AIS, SMC, PMC, nested sampling)

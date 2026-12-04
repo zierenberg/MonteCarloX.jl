@@ -14,7 +14,7 @@
 #
 # Key difference from threads: each rank checkpoints independently to its
 # own file.  The `MPI.Comm` handle is not serializable, so we checkpoint
-# the rank-local `sys` and `alg` and reconstruct `ParallelChains` from a
+# the rank-local `sys` and `alg` and reconstruct the `Population` from a
 # fresh backend on restore.
 
 using Random, Test
@@ -55,38 +55,40 @@ ckpt_file = joinpath(run_dir, "ckpt_rank$(rank(backend)).mcx")
 print("Rank $(rank(backend))) with checkpoint file: $(ckpt_file)\n")
 
 # ## Reference run (uninterrupted)
-ref_alg = MetropolisAlgorithm(Xoshiro(seed + rank(backend) + 1), BoltzmannEnsemble(β=β))
-ref_pc  = ParallelChains(backend, ref_alg)
-ref_sys = System(0.0)
-ref_xs  = Vector{Float64}(undef, n_total)
+nchains  = size(backend)
+ref_algs = [MetropolisAlgorithm(Xoshiro(seed + i), BoltzmannEnsemble(β=β))
+            for i in distribute(nchains, backend)]
+ref_sys  = [System(0.0) for _ in distribute(nchains, backend)]
+ref_pop  = Population(backend, ref_algs, ref_sys)
+ref_xs   = Vector{Float64}(undef, n_total)
 
-with_parallel(ref_pc) do alg
-    sys = ref_sys
+with_parallel(ref_pop) do i, sys, alg
     for j in 1:n_total
         for _ in 1:n_sweep; update!(sys, alg); end
         ref_xs[j] = sys.x
     end
 end
 
-on_root(ref_pc) do
-    println("Reference run: $(size(backend)) ranks × $(n_total) samples")
+on_root(ref_pop) do i, sys, alg
+    println("Reference run: $(nchains) ranks × $(n_total) samples")
 end
 
 # ## Checkpointed run
 #
-# With MPI, each rank owns one `sys` and one `alg`.  Each rank writes its
-# own checkpoint file.  The `ParallelChains` wrapper is reconstructed from
-# a fresh backend on restore (MPI communicators are not serializable).
+# With MPI, each rank owns its members.  Each rank writes its own checkpoint file, holding only
+# its local algorithms and systems: the `Population` is rebuilt from a fresh backend on restore,
+# because MPI communicators are not serializable.
 
 # ### First half
-alg = MetropolisAlgorithm(Xoshiro(seed + rank(backend) + 1), BoltzmannEnsemble(β=β))
-pc  = ParallelChains(backend, alg)
-sys = System(0.0)
+alg_list = [MetropolisAlgorithm(Xoshiro(seed + i), BoltzmannEnsemble(β=β))
+            for i in distribute(nchains, backend)]
+sys_list = [System(0.0) for _ in distribute(nchains, backend)]
+pop      = Population(backend, alg_list, sys_list)
 
-ckpt    = init_checkpoint(ckpt_file, (sys=sys, alg=alg, sample=0))
+ckpt    = init_checkpoint(ckpt_file, (sys=sys_list, alg=alg_list, sample=0))
 ckpt_xs = Vector{Float64}(undef, n_total)
 
-with_parallel(pc) do alg
+with_parallel(pop) do i, sys, alg
     for j in 1:n_half
         for _ in 1:n_sweep; update!(sys, alg); end
         ckpt_xs[j] = sys.x
@@ -95,7 +97,7 @@ end
 
 checkpoint!(ckpt; sample=n_half)
 
-on_root(pc) do
+on_root(pop) do i, sys, alg
     println("Checkpoint written at sample $(n_half)")
 end
 
@@ -103,21 +105,21 @@ end
 
 # ### Destroy and restore
 #
-# Each rank restores its own checkpoint file independently.
-# The `ParallelChains` wrapper is reconstructed from the existing backend.
-ckpt  = restore_checkpoint(ckpt_file)
-sys   = ckpt.sys
-alg   = ckpt.alg
-start = ckpt.sample + 1
-pc    = ParallelChains(backend, alg)
+# Each rank restores its own checkpoint file independently; the `Population` is rebuilt from
+# the existing backend.
+ckpt     = restore_checkpoint(ckpt_file)
+sys_list = ckpt.sys
+alg_list = ckpt.alg
+start    = ckpt.sample + 1
+pop      = Population(backend, alg_list, sys_list)
 
-on_root(pc) do
+on_root(pop) do i, sys, alg
     println("Restored from checkpoint: sample=$(ckpt.sample)")
 end
 
 # ### Second half
 
-with_parallel(pc) do alg
+with_parallel(pop) do i, sys, alg
     for j in start:n_total
         for _ in 1:n_sweep; update!(sys, alg); end
         ckpt_xs[j] = sys.x
@@ -126,8 +128,8 @@ end
 
 finalize!(ckpt)
 
-on_root(pc) do
-    println("Resumed run complete: $(size(backend)) ranks × $(n_total) samples")
+on_root(pop) do i, sys, alg
+    println("Resumed run complete: $(nchains) ranks × $(n_total) samples")
 end
 
 # ## Verify identical trajectories
@@ -136,7 +138,7 @@ end
 
 @assert ckpt_xs == ref_xs "Checkpointed run must exactly match reference on rank $(rank(backend))"
 
-on_root(pc) do
+on_root(pop) do i, sys, alg
     println("✓ Checkpointed trajectory is identical to uninterrupted reference.")
 end
 

@@ -26,7 +26,7 @@ lattice), a `SimpleGraph`, or a sparse J_ij matrix:
     modify!(sys, i, s_new, δs)          -> apply change
 
 # Updates
-`spin_flip!` (Metropolis/Glauber/heat bath), `cluster_update!` (`Wolff`, `SwendsenWang`),
+`spin_flip!` (Metropolis/Glauber/heat bath), `cluster_update!` (`Wolff`, `SwendsenWang` schemes),
 `spin_exchange!` (Kawasaki); the composed systems implement the core local-states interface,
 so `SiteEvents(sys, NFoldRates(β=β))` under `Gillespie` gives the n-fold way out of the box.
 
@@ -132,12 +132,11 @@ export  structure_factor,
 include("updates/spin_flip.jl")
 export  spin_flip!
 
-include("updates/cluster.jl")
+include("updates/cluster_update.jl")
 export  cluster_update!,
         Wolff,
         SwendsenWang,
-        mean_cluster_size,
-        mean_cluster_count
+        cluster_statistics
 
 include("updates/spin_exchange.jl")
 export  spin_exchange!

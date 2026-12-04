@@ -18,7 +18,7 @@ The classical answer to "advanced importance sampling in high dimensions" is *no
 | Population Annealing | Hukushima & Iba 2003; Machta 2010 | Resample-and-equilibrate sweep across a temperature schedule |
 | Cross-entropy method | Rubinstein & Kroese | Outer loop fits parametric ``q`` to high-weight samples (rare events) |
 
-A unified API will be built around four shared ingredients: (1) a sequence or schedule of ensembles, (2) an MCMC mutation step at each level, (3) a weight-accumulation primitive, (4) an optional resampling step. Concrete algorithms will reuse `AbstractEnsemble` and the existing MCMC algorithms as building blocks rather than introducing per-algorithm types.
+A unified API will be built around four shared ingredients: (1) a sequence or schedule of ensembles, (2) an MCMC mutation step at each level, (3) a weight-accumulation primitive, (4) an optional resampling step. Concrete algorithms will reuse `AbstractLogWeight` and the existing MCMC algorithms as building blocks rather than introducing per-algorithm types.
 
 ## Roadmap
 

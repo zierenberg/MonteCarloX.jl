@@ -83,26 +83,28 @@ finalize!(ckpt)
 ## Parallel chains with threads
 
 With thread-based parallelization, all chains share memory, so you can
-checkpoint the entire `ParallelChains` state plus system vector in one call:
+checkpoint the whole `Population` plus its systems in one call:
 
 ```julia
 using Random, MonteCarloX
 
-backend = ThreadsBackend()
-algs    = [Metropolis(Xoshiro(42 + i); β=2.0) for i in 1:size(backend)]
-pc      = ParallelChains(backend, algs)
-sys     = [System(0.0) for _ in 1:size(backend)]
+backend  = init(:threads)
+nchains  = 4
+alg_list = [MetropolisAlgorithm(Xoshiro(42 + i), BoltzmannEnsemble(β = 2.0))
+            for i in distribute(nchains, backend)]
+sys_list = [System(0.0) for _ in distribute(nchains, backend)]
+pop      = Population(backend, alg_list, sys_list)
 
 # Create checkpoint session
-ckpt = init_checkpoint("ckpt.mcx", (sys=sys, pc=pc, sample=0))
+ckpt = init_checkpoint("ckpt.mcx", (sys = sys_list, pop = pop, sample = 0))
 
 # Inside simulation loop
 checkpoint!(ckpt; sample=0)
 
 # On restart
 ckpt  = restore_checkpoint("ckpt.mcx")
-pc    = ckpt.pc
-sys   = ckpt.sys
+pop   = ckpt.pop
+sys_list = ckpt.sys
 start = ckpt.sample + 1
 
 finalize!(ckpt)
@@ -110,28 +112,30 @@ finalize!(ckpt)
 
 ## Parallel chains with MPI
 
-Each MPI rank writes its own checkpoint file. The `ParallelChains` object
-must be reconstructed from a fresh backend on restore (MPI communicators
-are not serializable):
+Each MPI rank writes its own checkpoint file. The `Population` must be
+reconstructed from a fresh backend on restore (MPI communicators are not
+serializable):
 
 ```julia
 using Random, MonteCarloX, MPI
 
-backend = init(:MPI)
-alg     = Metropolis(Xoshiro(42 + rank(backend)); β=2.0)
-pc      = ParallelChains(backend, alg)
-sys     = System(0.0)
+backend  = init(:MPI)
+nchains  = size(backend)
+alg_list = [MetropolisAlgorithm(Xoshiro(42 + i), BoltzmannEnsemble(β = 2.0))
+            for i in distribute(nchains, backend)]
+sys_list = [System(0.0) for _ in distribute(nchains, backend)]
+pop      = Population(backend, alg_list, sys_list)
 
 # Each rank writes its own file
 ckpt_file = joinpath("./", "ckpt_rank$(rank(backend)).mcx")
-ckpt = init_checkpoint(ckpt_file, (sys=sys, alg=alg, sample=0))
+ckpt = init_checkpoint(ckpt_file, (sys = sys_list, alg = alg_list, sample = 0))
 
 # Restore on restart
-ckpt  = restore_checkpoint(ckpt_file)
-sys   = ckpt.sys
-alg   = ckpt.alg
-pc    = ParallelChains(backend, alg)  # reconstruct from existing backend
-start = ckpt.sample + 1
+ckpt     = restore_checkpoint(ckpt_file)
+sys_list = ckpt.sys
+alg_list = ckpt.alg
+pop      = Population(backend, alg_list, sys_list)  # rebuild from a fresh backend
+start    = ckpt.sample + 1
 
 finalize!(ckpt)
 ```

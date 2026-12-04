@@ -42,14 +42,15 @@ backend = init(:MPI)
 nranks = size(backend)
 nranks >= 2 || throw(ArgumentError("MPI PT requires at least 2 ranks"))
 
-betas = set_betas(nranks, inv(Tmax), inv(Tmin), :uniform)
-pt = ParallelTempering(betas; seed=seed, rng=Xoshiro, backend=backend)
-alg = algorithm(pt)
+# One replica per rank. `distribute` says which members this rank owns, so the same script runs
+# unchanged over a ThreadsBackend.
+betas    = set_betas(nranks, inv(Tmax), inv(Tmin), :uniform)
+alg_list = [MetropolisAlgorithm(Xoshiro(seed + i), BoltzmannEnsemble(β = betas[i]))
+            for i in distribute(nranks, backend)]
+sys_list = [init!(IsingSystem([L, L]), :random; rng = alg.rng) for alg in alg_list]
+pt       = Population(backend, alg_list, sys_list)
 
-sys = IsingSystem([L, L])
-init!(sys, :random; rng=alg.rng)
-
-on_root(pt) do
+on_root(pt) do i, sys, alg
     println("════════════════════════════════════════")
     println(" PT Ising2D MPI (L = $(L))              ")
     println(" Ranks = $(nranks), Measurements = $(nmeasurements)")
@@ -57,47 +58,47 @@ on_root(pt) do
     println("Thermalization...")
 end
 
-sweep!(sys, alg, ntherm_init)
+with_parallel(pt) do i, sys, alg
+    sweep!(sys, alg, ntherm_init)
+end
 
-on_root(pt) do
+on_root(pt) do i, sys, alg
     println("Starting measurements...")
 end
 
-# Main measurement loop
+# Main measurement loop. `exchange!` moves the log-weights, so a replica's samples belong to
+# whichever rung it held at the time: record the rung as a label and regroup afterwards.
 
-local_samples = Tuple{Int,Float64}[]
+obs = [Measurements((E = energy,)) for _ in 1:size(pt)]
 for meas in 1:nmeasurements
-    sweep!(sys, alg, 1)
-
-    e = energy(sys)
-    push!(local_samples, (index(pt), e))
-
-    if meas % sweeps_between_exchange == 0
-        MonteCarloX.update!(pt, e)
+    with_parallel(pt) do i, sys, alg
+        sweep!(sys, alg, 1)
+        measure!(obs[i], sys; label = indices(pt)[i])
     end
+    meas % sweeps_between_exchange == 0 && exchange!(pt, energy)
 end
 
-on_root(pt) do
+on_root(pt) do i, sys, alg
     println("Gathering results...")
 end
 
-all_samples = MPI.gather(local_samples, backend.comm; root=backend.root)
-rates = acceptance_rates(pt)
+# Collectives: every rank calls these, only the root gets a result.
+rungs  = gather_to_root(pt, [labels(o) for o in obs])
+Es     = gather_to_root(pt, [data(o, :E) for o in obs])
+stats  = exchange_statistics(pt)
+totals = reduce_to_root!(pt, stats.attempts)
+accs   = reduce_to_root!(pt, stats.accepted)
 
-on_root(pt) do
+on_root(pt) do i, sys, alg
     println("Simulation finished!")
     println("\nExchange acceptance rates:")
-    for (i, acc_rate) in enumerate(rates)
-        println("  (β=$(round(betas[i], digits=3)), β=$(round(betas[i+1], digits=3))): $(round(acc_rate, digits=3))")
+    for i in eachindex(totals)
+        rate = totals[i] > 0 ? accs[i] / totals[i] : 0.0
+        println("  (β=$(round(betas[i], digits=3)), β=$(round(betas[i+1], digits=3))): $(round(rate, digits=3))")
     end
 
     println("\nMean energy comparison:")
-    energy_samples = [Float64[] for _ in 1:nranks]
-    for rank_samples in all_samples
-        for (i, e) in rank_samples
-            push!(energy_samples[i], e)
-        end
-    end
+    energy_samples = group_samples(rungs, Es, size(pt))
     logdos = logdos_exact_ising2D(L)
     E_exact = get_centers(logdos)
     for (i, β) in enumerate(betas)

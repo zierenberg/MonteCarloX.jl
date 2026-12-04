@@ -192,52 +192,73 @@ end
 
 #### Cluster updates ####
 
-@testset "SpinSystem cluster updates" begin
-    βc = 1 / 2.269
+# Mean energy of the 8x8 Ising model at βc, from the exact density of states.
+function exact_mean_energy(β)
     data = logdos_exact_ising2D(8; format=:vector)
-    Ex = Float64.(first.(data))
-    lw = last.(data) .- βc .* Ex
-    wex = exp.(lw .- maximum(lw))
-    e_exact = sum(Ex .* wex) / sum(wex) / 64
+    E = Float64.(first.(data))
+    w = exp.((last.(data) .- β .* E) .- maximum(last.(data) .- β .* E))
+    return sum(E .* w) / sum(w) / 64
+end
 
-    wsys = IsingSystem([8, 8])
-    init!(wsys, :random, rng=MersenneTwister(21))
-    algw = Wolff(MersenneTwister(22), BoltzmannEnsemble(β=βc))
-    for _ in 1:500; cluster_update!(wsys, algw); end
-    nw = 8_000
-    ew = 0.0
-    for _ in 1:nw
-        cluster_update!(wsys, algw)
-        ew += energy(wsys)
+# Sample <E> with a scheme and compare against the exact value.
+function cluster_mean_energy(scheme, seed, nwarm, nmeas)
+    sys = IsingSystem([8, 8])
+    init!(sys, :random, rng = MersenneTwister(seed))
+    alg = MetropolisAlgorithm(MersenneTwister(seed + 1), BoltzmannEnsemble(β = 1 / 2.269))
+    for _ in 1:nwarm; cluster_update!(sys, alg, scheme); end
+    e = 0.0
+    for _ in 1:nmeas
+        cluster_update!(sys, alg, scheme)
+        e += energy(sys)
     end
-    @test abs(ew / nw / 64 - e_exact) < 0.02
-    @test 0 < mean_cluster_size(algw) < 64
+    return e / nmeas / 64
+end
 
-    ssys = IsingSystem([8, 8])
-    init!(ssys, :random, rng=MersenneTwister(23))
-    algs = SwendsenWang(MersenneTwister(24), BoltzmannEnsemble(β=βc))
-    for _ in 1:200; cluster_update!(ssys, algs); end
-    ns = 4_000
-    es = 0.0
-    for _ in 1:ns
-        cluster_update!(ssys, algs)
-        es += energy(ssys)
+@testset "SpinSystem cluster updates" begin
+    e_exact = exact_mean_energy(1 / 2.269)
+
+    wolff = Wolff()
+    @test abs(cluster_mean_energy(wolff, 21, 500, 8_000) - e_exact) < 0.02
+    @test 0 < cluster_statistics(wolff).mean_size < 64
+    @test cluster_statistics(wolff).moves == 8_500
+
+    sw = SwendsenWang()
+    @test abs(cluster_mean_energy(sw, 23, 200, 4_000) - e_exact) < 0.02
+    @test cluster_statistics(sw).mean_clusters > 1
+end
+
+# σ = 0 sites never join a cluster, so pure cluster moves conserve the zero count.
+@testset "SpinSystem cluster updates conserve Blume-Capel zeros" begin
+    sys = BlumeCapelSystem([8, 8]; J = 1, D = 0.5)
+    init!(sys, :random, rng = MersenneTwister(28))
+    alg = MetropolisAlgorithm(MersenneTwister(29), BoltzmannEnsemble(β = 0.6))
+    nzeros = count(iszero, sys.spins)
+    for _ in 1:200; cluster_update!(sys, alg, Wolff()); end
+    @test count(iszero, sys.spins) == nzeros
+end
+
+@testset "SpinSystem cluster update gates" begin
+    alg = MetropolisAlgorithm(MersenneTwister(1), BoltzmannEnsemble(β = 0.4))
+    @test_throws ErrorException cluster_update!(IsingSystem([4, 4]; h = 0.3), alg, Wolff())
+
+    nonlinear = MetropolisHastingsAlgorithm(MersenneTwister(1), FunctionLogWeight(x -> -x^2))
+    @test_throws ArgumentError cluster_update!(IsingSystem([4, 4]), nonlinear, Wolff())
+    @test_throws ArgumentError cluster_update!(IsingSystem([4, 4]), nonlinear, SwendsenWang())
+end
+
+# One algorithm drives both move types: one β, one rng, and cluster moves leave the
+# accept counters alone.
+@testset "SpinSystem hybrid cluster and local updates" begin
+    sys = IsingSystem([8, 8])
+    init!(sys, :random, rng = MersenneTwister(32))
+    alg = MetropolisAlgorithm(MersenneTwister(31), BoltzmannEnsemble(β = 0.5))
+    wolff = Wolff()
+    for _ in 1:50
+        cluster_update!(sys, alg, wolff)
+        for i in eachindex(sys.spins); spin_flip!(sys, alg, i); end
     end
-    @test abs(es / ns / 64 - e_exact) < 0.02
-    @test mean_cluster_count(algs) > 1
-
-    # Blume–Capel: σ = 0 sites never join clusters — zero count conserved by pure cluster moves.
-    bc = BlumeCapelSystem([8, 8]; J=1, D=0.5)
-    init!(bc, :random, rng=MersenneTwister(28))
-    nzeros = count(iszero, bc.spins)
-    algb = Wolff(MersenneTwister(29), BoltzmannEnsemble(β=0.6))
-    for _ in 1:200; cluster_update!(bc, algb); end
-    @test count(iszero, bc.spins) == nzeros
-
-    # Gates: field breaks flip symmetry; nonlinear ensembles are refused.
-    @test_throws ErrorException cluster_update!(IsingSystem([4, 4]; h=0.3), algw)
-    @test_throws ArgumentError Wolff(MersenneTwister(1), FunctionLogWeight(x -> -x^2))
-    @test_throws ArgumentError SwendsenWang(MersenneTwister(1), FunctionLogWeight(x -> -x^2))
+    @test cluster_statistics(wolff).moves == 50
+    @test alg.steps == 50 * length(sys.spins)
 end
 
 #### Kawasaki spin exchange ####

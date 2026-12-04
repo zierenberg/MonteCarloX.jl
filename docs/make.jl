@@ -79,6 +79,7 @@ makedocs(;
             "Systems"                    => "getting_started/systems.md",
             "Build Your Own System"      => "getting_started/build_your_own_system.md",
             "Weights and Ensembles"      => "getting_started/weights.md",
+            "Algorithm Templates"        => "getting_started/templates.md",
         ],
         "Algorithm Classes" => [
             "Basic Sampling"    => "algorithms/basic_sampling.md",

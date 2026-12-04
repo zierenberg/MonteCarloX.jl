@@ -9,7 +9,7 @@ in your simulation loop.
 - `Measurements`: named collection with a shared schedule
 - schedule types:
   - `IntervalSchedule`
-  - `PreallocatedSchedule`
+  - `TimedSchedule`
 
 ## Step-based measurements (common in equilibrium loops)
 ```julia
@@ -40,7 +40,7 @@ measurements = Measurements([
 # stop criterion: is_complete(measurements)
 ```
 
-`PreallocatedSchedule` handles event skipping by consuming all crossed checkpoints.
+`TimedSchedule` handles event skipping by consuming all crossed checkpoints.
 
 ## Data access and reset
 - `measurements[:energy].data` — raw storage
@@ -76,7 +76,7 @@ Measurement
 Measurements
 MeasurementSchedule
 IntervalSchedule
-PreallocatedSchedule
+TimedSchedule
 measure!
 reset!(measurement::Measurement)
 reset!(schedule::IntervalSchedule)
@@ -84,7 +84,7 @@ reset!(measurements::Measurements)
 integrated_autocorrelation_time
 integrated_autocorrelation_times
 tau_int
-times(m::Measurements{K, PreallocatedSchedule}) where K
+times(m::Measurements{K, TimedSchedule}) where K
 data(m::Measurements{K}, key::K) where K
 is_complete
 ```

@@ -62,16 +62,17 @@ betas_pt = set_betas(size(backend), 0.1, beta_ref, :geometric)
 # Merging samples from all chains does NOT fix this — you just get a
 # biased mixture of trapped chains.
 
-pc_alg = MetropolisAlgorithm(Xoshiro(1000 + rank(backend) + 1), BoltzmannEnsemble(β=beta_ref))
-pc     = ParallelChains(backend, pc_alg)
-pc_sys = System(0.0)
+nchains = size(backend)
+pc_algs = [MetropolisAlgorithm(Xoshiro(1000 + i), BoltzmannEnsemble(β=beta_ref))
+           for i in distribute(nchains, backend)]
+pc_sys  = [System(0.0) for _ in distribute(nchains, backend)]
+pc      = Population(backend, pc_algs, pc_sys)
 
 # Rank-local storage: no cross-chain matrix exists in MPI memory.
 pc_xs_local = zeros(Float64, n_samples)
 pc_Es_local = zeros(Float64, n_samples)
 
-time = @elapsed with_parallel(pc) do alg
-    sys = pc_sys
+time = @elapsed with_parallel(pc) do i, sys, alg
     for _ in 1:n_burn_in
         for _ in 1:n_sweep; update!(sys, alg); end
     end
@@ -87,7 +88,7 @@ end
 pc_xs = MPI.gather(pc_xs_local, backend.comm; root=backend.root)
 pc_Es = MPI.gather(pc_Es_local, backend.comm; root=backend.root)
 
-on_root(pc) do
+on_root(pc) do i, sys, alg
     println("## Independent chains (beta=$beta_ref) took $(round(time; digits=2)) seconds")
     for i in 1:size(pc)
         println("  chain $i: mean_x=$(round(mean(pc_xs[i]); digits=3)), mean_E=$(round(mean(pc_Es[i]); digits=3))")
@@ -102,9 +103,10 @@ end
 # changes over time, each rank's samples cover many ladder indices — we
 # store them in a ragged per-ladder vector and gather to root for plots.
 
-pt_alg = MetropolisAlgorithm(Xoshiro(2000 + rank(backend) + 1), BoltzmannEnsemble(β=betas_pt[rank(backend) + 1]))
-pt     = ParallelTempering(backend, pt_alg)
-pt_sys = System(0.0)
+pt_algs = [MetropolisAlgorithm(Xoshiro(2000 + i), BoltzmannEnsemble(β=betas_pt[i]))
+           for i in distribute(nchains, backend)]
+pt_sys  = [System(0.0) for _ in distribute(nchains, backend)]
+pt      = Population(backend, pt_algs, pt_sys)
 
 # Each rank stores (ladder_index, x, E) tuples in a flat vector.
 pt_samples_local = Tuple{Int,Float64,Float64}[]
@@ -112,25 +114,26 @@ pt_samples_local = Tuple{Int,Float64,Float64}[]
 
 exchange_after_sample = 100
 time = @elapsed for s in 1:Int(n_samples / exchange_after_sample)
-    with_parallel(pt) do alg
-        sys = pt_sys
+    with_parallel(pt) do i, sys, alg
         for _ in 1:n_burn_in
             for _ in 1:n_sweep; update!(sys, alg); end
         end
         reset!(alg)
         for j in 1:exchange_after_sample
             for _ in 1:n_sweep; update!(sys, alg); end
-            # here store all samples in a local vector ths is sorted later
-            push!(pt_samples_local, (index(pt), sys.x, E(sys)))
+            # store (ladder index, x, E); grouped by index on root afterwards
+            push!(pt_samples_local, (indices(pt)[i], sys.x, E(sys)))
         end
-        # replica exchange gets only local energy value, rest is handled by MPI (needs to be within parallel block to have access to local alg state)
-        MonteCarloX.update!(pt, E(sys))
     end
+    exchange!(pt, E)
 end
 
 # One gather for all samples, then group by ladder index on root.
 pt_samples_all = MPI.gather(pt_samples_local, backend.comm; root=backend.root)
-pt_acc = acceptance_rates(pt)
+pt_stats = exchange_statistics(pt)
+pt_tot   = reduce_to_root!(pt, pt_stats.attempts)
+pt_okc   = reduce_to_root!(pt, pt_stats.accepted)
+pt_acc   = [t > 0 ? a / t : 0.0 for (a, t) in zip(pt_okc, pt_tot)]
 
 pt_xs = [Float64[] for _ in 1:size(pt)]
 pt_Es = [Float64[] for _ in 1:size(pt)]
@@ -141,7 +144,7 @@ if is_root(pt)
     end
 end
 
-on_root(pt) do
+on_root(pt) do i, sys, alg
     println("\n## Parallel Tempering (betas = $(round.(betas_pt; digits=2))) took $(round(time; digits=2)) seconds")
     println("Exchange acceptance rates: ", round.(pt_acc; digits=3))
     for (i, b) in enumerate(betas_pt)
@@ -155,15 +158,15 @@ end
 # Each rank runs a multicanonical sampler; after each iteration we merge
 # histograms to root, refine the logweight on root, and distribute the
 # new logweight back to all ranks.
-pmuca_alg = MetropolisHastingsAlgorithm(Xoshiro(3000 + rank(backend) + 1), MulticanonicalEnsemble(Ebins))
-pmuca     = ParallelMulticanonical(backend, pmuca_alg)
-pmuca_sys = System(0.0)
+pmuca_algs = [MetropolisHastingsAlgorithm(Xoshiro(3000 + i), MulticanonicalEnsemble(Ebins))
+              for i in distribute(nchains, backend)]
+pmuca_sys  = [System(0.0) for _ in distribute(nchains, backend)]
+pmuca      = Population(backend, pmuca_algs, pmuca_sys)
 
 # Initialize logweights with low temperature so chains stay in-range and
 # the first histogram merge has non-zero counts.
 beta_bound = beta_ref * 2
-on_root(pmuca) do i
-    alg = algorithm(pmuca, i)
+on_root(pmuca) do i, sys, alg
     set_logweight!(logweight(alg), E -> -beta_bound * E)
 end
 distribute_logweight!(pmuca)
@@ -173,8 +176,7 @@ E_right = 3.0
 
 prog = is_root(pmuca) ? Progress(n_iter; desc="pmuca iter") : nothing
 time_iter = @elapsed for iter in 1:n_iter
-    with_parallel(pmuca) do alg
-        sys = pmuca_sys
+    with_parallel(pmuca) do i, sys, alg
         for _ in 1:n_burn_in
             for _ in 1:n_sweep; update!(sys, alg, δ=0.05); end
         end
@@ -183,9 +185,8 @@ time_iter = @elapsed for iter in 1:n_iter
             for _ in 1:n_sweep; update!(sys, alg, δ=0.05); end
         end
     end
-    merge_histograms!(pmuca)
-    on_root(pmuca) do i
-        alg = algorithm(pmuca, i)
+    merge_statistics!(pmuca)
+    on_root(pmuca) do i, sys, alg
         update_logweight!(alg;  mode=:simple)
         set_logweight!(logweight(alg), (E_right, E_max),
              E -> logweight(alg)(E_right) - beta_bound * (E - E_right))
@@ -197,8 +198,7 @@ end
 # Production run with final weights.
 pmuca_xs_local = zeros(Float64, n_samples)
 pmuca_Es_local = zeros(Float64, n_samples)
-time_prod = @elapsed with_parallel(pmuca) do alg
-    sys = pmuca_sys
+time_prod = @elapsed with_parallel(pmuca) do i, sys, alg
     for j in 1:n_samples
         for _ in 1:n_sweep; update!(sys, alg, δ=0.05); end
         pmuca_xs_local[j] = sys.x
@@ -212,11 +212,11 @@ pmuca_Es = zeros(Float64, n_samples * size(backend))
 MPI.Gather!(pmuca_xs_local, pmuca_xs, backend.comm; root=backend.root)
 MPI.Gather!(pmuca_Es_local, pmuca_Es, backend.comm; root=backend.root)
 
-pmuca_acc_local = acceptance_rate(algorithm(pmuca))
+pmuca_acc_local = acceptance_rate(first(algorithms(pmuca)))
 pmuca_acc_all   = MPI.gather(pmuca_acc_local, backend.comm; root=backend.root)
 
 
-on_root(pmuca) do 
+on_root(pmuca) do i, sys, alg
     println("\n## Parallel Multicanonical took $(round(time_iter; digits=2)) seconds for iterations and $(round(time_prod; digits=2)) seconds for production runs")
 
     println("Acceptance rates (per rank): ", round.(pmuca_acc_all; digits=2))
@@ -297,7 +297,7 @@ if is_root(backend)
         pc_chain_Es = pc_Es,
         pmuca_xs    = pmuca_xs,
         pmuca_Es    = pmuca_Es,
-        lw_muca     = logweight(algorithm(pmuca)),
+        lw_muca     = logweight(first(algorithms(pmuca))),
         beta_ref    = beta_ref,
         xbins       = xbins,
         Ebins       = Ebins)
