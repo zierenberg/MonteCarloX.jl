@@ -109,25 +109,25 @@ threads_file = joinpath(datadir, "muca_Ising2D_threads.tsv")       # hide
 tsv_header   = permutedims(["E"; ["iter$(it)" for it in 1:n_iter]]) # hide
 E_bins       = get_centers(logdos_exact_ising2D(L))                 # hide
 if Threads.nthreads() > 1 && (rerun || !isfile(threads_file))      # hide
-backend = init(:threads)                                # one replica per thread
-algs    = [MetropolisHastingsAlgorithm(Xoshiro(1000 + i), MulticanonicalEnsemble(E_bins)) for i in 1:size(backend)]
-pmuca   = ParallelMulticanonical(backend, algs)
-systems = [IsingSystem([L, L]) for _ in 1:size(backend)]
-for i in 1:size(backend); init!(systems[i], :random; rng = algs[i].rng); end
+backend  = init(:threads)
+nreplicas = size(backend)                              # one replica per worker, our choice
+alg_list = [MetropolisHastingsAlgorithm(Xoshiro(1000 + i), MulticanonicalEnsemble(E_bins))
+            for i in distribute(nreplicas, backend)]
+sys_list = [init!(IsingSystem([L, L]), :random; rng = alg.rng) for alg in alg_list]
+pop      = Population(backend, alg_list, sys_list)
 
 W_par = zeros(length(E_bins), n_iter)
 for it in 1:n_iter
-    Threads.@threads for i in 1:size(pmuca)               # replicas run concurrently
-        alg, sys = algorithm(pmuca, i), systems[i]
+    with_parallel(pop) do i, sys, alg                     # replicas run concurrently
         sweep!(sys, alg, 1_000); reset!(alg)
-        sweep!(sys, alg, 100_000 ÷ size(pmuca))           # each thread: 1/n of the sweeps
+        sweep!(sys, alg, 100_000 ÷ size(pop))             # each member: 1/n of the sweeps
     end
-    merge_histograms!(pmuca)                              # collect histograms on the root
-    on_root(pmuca) do
-        update_logweight!(algorithm(pmuca, 1);  mode = :simple)
-        W_par[:, it] = get_values(logweight(algorithm(pmuca, 1)))
+    merge_statistics!(pop)                                # collect histograms on the root
+    on_root(pop) do i, sys, alg
+        update_logweight!(alg; mode = :simple)
+        W_par[:, it] = get_values(logweight(alg))
     end
-    distribute_logweight!(pmuca)                          # broadcast refined weights back
+    distribute_logweight!(pop)                            # broadcast refined weights back
 end
 writedlm(threads_file, [tsv_header; hcat(E_bins, W_par)], '\t')    # hide
 end                                                                # hide
@@ -142,23 +142,27 @@ nothing # hide
 
 mpi_file = joinpath(datadir, "muca_Ising2D_mpi.tsv")               # hide
 if get(ENV, "MCX_MPI", "0") == "1" && (rerun || !isfile(mpi_file)) # hide
-backend = init(:MPI)                                      # one rank per replica
-alg     = MetropolisHastingsAlgorithm(Xoshiro(1000 + rank(backend)), MulticanonicalEnsemble(E_bins))
-pmuca   = ParallelMulticanonical(backend, alg)
-sys     = IsingSystem([L, L]); init!(sys, :random; rng = alg.rng)
+backend  = init(:MPI)
+nreplicas = size(backend) # here we choose nreplicas=size(backend) so each rank has one replica
+alg_list = [MetropolisHastingsAlgorithm(Xoshiro(1000 + i - 1), MulticanonicalEnsemble(E_bins))
+            for i in distribute(nreplicas, backend)]
+sys_list = [init!(IsingSystem([L, L]), :random; rng = alg.rng) for alg in alg_list]
+pop      = Population(backend, alg_list, sys_list)
 
 W_par = zeros(length(E_bins), n_iter)
 for it in 1:n_iter
-    sweep!(sys, alg, 1_000); reset!(alg)
-    sweep!(sys, alg, 100_000 ÷ size(pmuca))               # each rank: 1/n of the sweeps
-    merge_histograms!(pmuca)                              # MPI reduction to the root
-    on_root(pmuca) do
-        update_logweight!(alg;  mode = :simple)
+    with_parallel(pop) do i, sys, alg                     # one member on this rank
+        sweep!(sys, alg, 1_000); reset!(alg)
+        sweep!(sys, alg, 100_000 ÷ size(pop))             # each member: 1/n of the sweeps
+    end
+    merge_statistics!(pop)                                # MPI reduction to the root
+    on_root(pop) do i, sys, alg
+        update_logweight!(alg; mode = :simple)
         W_par[:, it] = get_values(logweight(alg))
     end
-    distribute_logweight!(pmuca)                          # MPI broadcast
+    distribute_logweight!(pop)                            # MPI broadcast
 end
-on_root(pmuca) do; writedlm(mpi_file, [tsv_header; hcat(E_bins, W_par)], '\t'); end   # hide
+on_root(pop) do i, sys, alg; writedlm(mpi_file, [tsv_header; hcat(E_bins, W_par)], '\t'); end   # hide
 finalize!(backend)
 end                                                                # hide
 nothing # hide

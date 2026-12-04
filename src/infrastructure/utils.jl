@@ -53,6 +53,7 @@ julia> exp(MonteCarloX.log_sum(log(2.), log(3.)))
 """
 @inline function log_sum(a::Real, b::Real)
     ap, bp = promote(a, b)
+    ap == bp == -Inf && return ap # catch -Inf + -Inf = -Inf that would otherwise yield NaN
     return ap > bp ? ap + log1p(exp(bp - ap)) : bp + log1p(exp(ap - bp))
 end
 
@@ -173,4 +174,37 @@ function kldivergence(P::Histogram, Q::Function)
         end
     end
     return kld
+end
+
+"""
+    split_support(bins, n, overlap) -> Vector
+
+Split the support `bins` into `n` contiguous pieces, consecutive pieces sharing `overlap` of
+their width. The pieces cover all of `bins`, so they are a cover and not a partition.
+Every part has the same width, the first starts at `bins[1]` and the last ends at `bins[end]`.
+
+The width is a whole number of bins, rounded up, so the realised overlap is **at least**
+`overlap` -- exactly it only when the bins divide evenly.
+
+Indexing a range returns a range, so partitioning an energy spectrum yields ranges that a
+binned log-weight takes directly — no bounds to snap, no grid to re-derive:
+
+```julia
+spectrum = (-2L^2):4:(2L^2)
+wins = split_support(spectrum, 4, 0.8)
+algs = [WangLandauEnsemble(w; boundary = NegInfBoundary()) for w in wins]
+```
+
+`overlap = 0` gives pieces that merely touch. See [`support`](@ref).
+"""
+function split_support(bins::AbstractVector, n::Integer, overlap::Real)
+    n >= 1 || throw(ArgumentError("need at least one piece, got n = $(n)"))
+    0 <= overlap < 1 || throw(ArgumentError("overlap must lie in [0, 1), got $(overlap)"))
+    m = length(bins)
+    width = max(2, ceil(Int, m / (1 + (n - 1) * (1 - overlap))))
+    width <= m || throw(ArgumentError(
+        "$(n) pieces at overlap $(overlap) need $(width) of $(m) bins each"))
+    stride = (m - width) / max(n - 1, 1)
+    return [bins[clamp(round(Int, 1 + (k - 1) * stride), 1, m - width + 1) .+ (0:width - 1)]
+            for k in 1:n]
 end

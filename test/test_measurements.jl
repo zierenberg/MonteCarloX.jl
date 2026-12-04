@@ -15,8 +15,7 @@ function test_measurement_constructors()
     pass &= check(m.data == [9.0], "measure! applies observable\n")
 
     # Measurements from pairs + interval
-    m_interval = Measurements(
-        [:x => ((s -> s) => Float64[]), :y => ((s -> 2s) => Float64[])];
+    m_interval = Measurements((x = (s -> s), y = (s -> 2s));
         interval = 0.5,
     )
     pass &= check(m_interval.schedule isa IntervalSchedule, "IntervalSchedule\n")
@@ -26,8 +25,8 @@ function test_measurement_constructors()
     pass &= check(haskey(m_interval.measurements, :y), "has :y\n")
 
     # Measurements from pairs + preallocated times (verifies sorting)
-    m_pre = Measurements([:x => ((s -> s) => Float64[])], [3, 1, 2])
-    pass &= check(m_pre.schedule isa PreallocatedSchedule, "PreallocatedSchedule\n")
+    m_pre = Measurements((x = (s -> s),), [3, 1, 2])
+    pass &= check(m_pre.schedule isa TimedSchedule, "TimedSchedule\n")
     pass &= check(m_pre.schedule.times == [1.0, 2.0, 3.0], "times sorted\n")
     pass &= check(m_pre.schedule.checkpoint_idx == 1, "checkpoint_idx == 1\n")
 
@@ -35,8 +34,7 @@ function test_measurement_constructors()
 end
 
 function test_measurements_interval_behavior()
-    m = Measurements(
-        [:x => ((s -> s) => Float64[])],
+    m = Measurements((x = (s -> s),),
         interval = 1.0,
     )
 
@@ -60,11 +58,7 @@ function test_measurements_interval_behavior()
 end
 
 function test_measurements_preallocated_behavior()
-    m = Measurements(
-        [
-            :x => ((s -> s) => Float64[]),
-            :y => ((s -> 2s) => Float64[]),
-        ],
+    m = Measurements((x = (s -> s), y = (s -> 2s)),
         [1.0, 2.0, 3.0]
     )
 
@@ -90,10 +84,20 @@ function test_measurements_preallocated_behavior()
     measure!(m, 11.0, 20.0)
     pass &= check(m[:x].data == [7.0, 7.0, 9.0], "no append after completion\n")
 
-    # setindex!
-    replacement = Measurement((s -> 3s), Float64[])
-    m[:x] = replacement
-    pass &= check(m[:x] === replacement, "setindex! replaces measurement\n")
+    # The measurement set is fixed at construction: a NamedTuple of CONCRETE Measurements,
+    # which is what makes a tick statically dispatched. `setindex!` is deliberately gone — that
+    # immutability is the thing being bought.
+    pass &= check(m.measurements isa NamedTuple, "measurements are a NamedTuple\n")
+    pass &= check(isconcretetype(typeof(m[:x])), "each Measurement keeps its concrete type\n")
+    pass &= check(!hasmethod(setindex!, Tuple{typeof(m),Measurement,Symbol}),
+                  "setindex! is not supported\n")
+
+    # The payoff: with a histogram sink (which never grows) a tick allocates nothing. Held by a
+    # Dict{Symbol,Measurement} the values are type-erased and every tick boxes instead.
+    mh = Measurements((h = (s -> s) => fit(Histogram, Float64[], 0:1.0:10),); interval = 1.0)
+    measure!(mh, 5.0, 1.0)
+    allocs = @allocated measure!(mh, 5.0, 2.0)
+    pass &= check(allocs == 0, "a measurement tick allocates nothing (got $(allocs))\n")
 
     return pass
 end
@@ -116,11 +120,7 @@ function test_measurements_reset()
     pass &= check(all(iszero, m_hist.data.weights), "histogram weights zeroed\n")
 
     # Measurements with interval schedule
-    m_interval = Measurements(
-        [
-            :x => ((s -> s) => Float64[]),
-            :h => ((s -> Int(s)) => fit(Histogram, Int[], 0:1:4)),
-        ],
+    m_interval = Measurements((x = (s -> s), h = (s -> Int(s)) => fit(Histogram, Int[], 0:1:4)),
         interval=1.0,
     )
     measure!(m_interval, 1.0, 0.0)
@@ -131,8 +131,7 @@ function test_measurements_reset()
     pass &= check(all(iszero, m_interval[:h].data.weights), "histogram weights zeroed\n")
 
     # Measurements with preallocated schedule
-    m_pre = Measurements(
-        [:x => ((s -> s) => Float64[])],
+    m_pre = Measurements((x = (s -> s),),
         [1.0, 2.0],
     )
     measure!(m_pre, 7.0, 5.0)
@@ -187,6 +186,72 @@ function test_tau_int_estimator()
     return pass
 end
 
+
+# The labelled path the parallel-tempering examples use: one `Measurements` per source, each
+# labelled with the rung it currently sits on, regrouped afterwards. The labels must follow the
+# data even as the sources trade rungs mid-run, which is the whole point of recording them on
+# the same schedule tick.
+function test_labelled_grouping()
+    pass = true
+    n = 3
+    obs = [Measurements((x = (s -> s),)) for _ in 1:n]
+
+    rung = collect(1:n)                      # source r starts on rung r, then they rotate
+    expected = [Float64[] for _ in 1:n]
+    for t in 1:6
+        for r in 1:n
+            v = 10.0 * r + t
+            measure!(obs[r], v; label = rung[r])
+            push!(expected[rung[r]], v)
+        end
+        rung = circshift(rung, 1)
+    end
+
+    grouped = group_samples([labels(o) for o in obs], [data(o, :x) for o in obs], n)
+    pass &= check(all(sort(grouped[k]) == sort(expected[k]) for k in 1:n),
+                  "labelled traces regroup onto their rungs\n")
+    pass &= check(sum(length, grouped) == 6n, "every sample lands exactly once\n")
+    pass &= check(all(length(labels(o)) == length(data(o, :x)) for o in obs),
+                  "labels stay in step with the data\n")
+
+    # unlabelled data has no label column, so grouping it is caught rather than mis-grouped
+    bare = Measurements((x = (s -> s),))
+    measure!(bare, 1.0)
+    pass &= check(isempty(labels(bare)), "an unlabelled run stores no labels\n")
+    threw = try
+        group_samples(labels(bare), data(bare, :x), 1); false
+    catch e
+        e isa DimensionMismatch
+    end
+    pass &= check(threw, "group_samples rejects a missing label column\n")
+
+    # a label need not be a position: any unique identifier groups into a dictionary
+    sym = Measurements((x = (s -> s),); labeltype = Symbol)
+    for (t, k) in enumerate((:a, :b, :a)); measure!(sym, Float64(t); label = k); end
+    pass &= check(group_samples(labels(sym), data(sym, :x)) == Dict(:a => [1.0, 3.0], :b => [2.0]),
+                  "symbol labels group into a Dict\n")
+    return pass
+end
+
+# No interval and no times: plain sequential recording, which needs no clock at all.
+function test_always_schedule()
+    pass = true
+    m = Measurements((x = (s -> s), y = (s -> 2s)))
+    pass &= check(m.schedule isa AlwaysSchedule, "no interval gives AlwaysSchedule\n")
+    for v in (1.0, 2.0, 3.0); measure!(m, v); end
+    pass &= check(data(m, :x) == [1.0, 2.0, 3.0], "every call records\n")
+    pass &= check(data(m, :y) == [2.0, 4.0, 6.0], "all observables record\n")
+    pass &= check(is_complete(m) == false, "sequential recording is open-ended\n")
+
+    # passing a time to a schedule that has none is an error, not a silently ignored argument
+    threw = try; measure!(m, 1.0, 99.0); false; catch e; e isa ArgumentError; end
+    pass &= check(threw, "a time is rejected when there is no schedule\n")
+
+    reset!(m)
+    pass &= check(isempty(data(m, :x)), "reset! clears sequential data\n")
+    return pass
+end
+
 @testset "Measurements" begin
     @testset "constructors" begin
         @test test_measurement_constructors()
@@ -199,6 +264,12 @@ end
     end
     @testset "reset!" begin
         @test test_measurements_reset()
+    end
+    @testset "sequential recording" begin
+        @test test_always_schedule()
+    end
+    @testset "labelled grouping" begin
+        @test test_labelled_grouping()
     end
     @testset "tau_int estimator" begin
         @test test_tau_int_estimator()

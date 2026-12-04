@@ -223,3 +223,33 @@ end
     w_pair = reweight(E, BoltzmannEnsemble(β=0.4) => BoltzmannEnsemble(β=0.5))
     @test w_pair.logw == w_pos.logw
 end
+
+# WHAM over histograms that cover different slices of one grid -- replica-exchange windows.
+# Nothing is padded: outside its window a source is -Inf and its histogram has no bin, so it
+# drops out of both sums. This is what replaces hand-rolled window stitching.
+@testset "wham over overlapping windows" begin
+    spectrum = -20:2:20
+    lng(e) = -0.004 * e^2                      # the truth, up to an additive constant
+    for (n_wins, overlap) in ((2, 0.5), (3, 0.4), (4, 0.6))
+        hists, sources = BinnedObject[], Any[]
+        for w in split_support(spectrum, n_wins, overlap)
+            lw = BinnedLogWeight(BinnedObject(w; boundary = NegInfBoundary()))
+            for e in w; lw[e] = -lng(e); end   # flat-histogram sampling inside the window
+            h = BinnedObject(w)
+            for e in w; h[e] = 1000 * exp(lng(e) + logweight(lw, e)); end
+            push!(hists, h); push!(sources, lw)
+        end
+        x, log_g = wham(hists, sources)
+        @test length(x) == length(spectrum)    # the union covers the whole spectrum
+        truth = lng.(x) .- minimum(lng.(x))
+        @test maximum(abs.(log_g .- truth)) < 1e-8
+    end
+
+    # a histogram off the shared grid is rejected rather than silently merged: these two
+    # interleave (even vs odd), so neither is a contiguous run of the union
+    a = BinnedObject(0:2:8)
+    b = BinnedObject(1:2:9)
+    for e in 0:2:8; a[e] = 1.0; end
+    for e in 1:2:9; b[e] = 1.0; end
+    @test_throws DimensionMismatch wham([a, b], [x -> 0.0, x -> 0.0])
+end

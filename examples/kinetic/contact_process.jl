@@ -73,8 +73,7 @@ measure_times = collect(0.0:dt_step:T);
 sys = ContactProcess(N, p, mu, lambda, h; initial="empty", seed=42)
 alg = Gillespie(Xoshiro(42))
 
-measurements = Measurements(
-    [:activity => (s -> sum(s.neurons)) => Float64[]],
+measurements = Measurements((activity = (s -> sum(s.neurons)),),
     measure_times,
 )
 measure!(measurements, sys, alg.time)

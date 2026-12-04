@@ -98,7 +98,9 @@ export  AbstractAlgorithm,
 include("infrastructure/utils.jl")
 export  log_sum,
         binary_search,
-        kldivergence
+        kldivergence,
+        split_support,
+        support
 
 include("infrastructure/rng.jl")
 export  MutableRandomNumbers,
@@ -113,12 +115,15 @@ export  ThreadsBackend,
         size,
         is_root
 
-include("infrastructure/parallel_chains.jl")
-export  ParallelChains,
-        algorithm,
+include("populations/population.jl")
+export  Population,
+        distribute,
+        members,
+        algorithms,
+        systems,
+        indices,
         on_root,
-        with_parallel,
-        merge!
+        with_parallel
 
 include("infrastructure/checkpointing.jl")
 export  CheckpointSession,
@@ -136,10 +141,12 @@ include("measurements/measurements.jl")
 include("measurements/autocorrelations.jl")
 include("measurements/diagnostics.jl")
 export  Measurement,
+        labels,
         Measurements,
         MeasurementSchedule,
+        AlwaysSchedule,
         IntervalSchedule,
-        PreallocatedSchedule,
+        TimedSchedule,
         integrated_autocorrelation_time,
         integrated_autocorrelation_times, #TODO: this needs to be solved in PT
         tau_int,
@@ -203,20 +210,23 @@ include("algorithms/heat_bath.jl")
 export  HeatBathAlgorithm,
         resample!
 
-include("algorithms/flat_histogram.jl")
-export  ParallelMulticanonical,
-        merge_histograms!,
+include("populations/collectives.jl")
+export  reduce_to_root!,
+        broadcast_from_root!,
+        gather_to_root,
+        merge_statistics!,
         distribute_logweight!
 
-include("algorithms/replica_exchange.jl")
-export  ReplicaExchange,
-        ParallelTempering,
-        index,
-        optimize_exchange_interval!,
-        acceptance_rates,
+include("populations/exchange.jl")
+export  exchange!,
+        exchange_statistics,
         exchange_log_ratio,
-        attempt_exchange_pair!,
-        set_betas
+        attempt_exchange_pair!
+
+include("populations/ladder.jl")
+export  set_betas,
+        group_samples,
+        optimize_exchange_interval!
 
 include("infrastructure/step_size.jl")
 export  AdaptiveStep,

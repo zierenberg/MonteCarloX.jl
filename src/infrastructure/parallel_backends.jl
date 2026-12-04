@@ -1,33 +1,29 @@
 """
     Parallel backends for MonteCarloX.
 
-Two backends determine how parallel algorithms are constructed:
+A backend says what WORKERS are available, nothing about how much work there is:
 
 - `ThreadsBackend`: shared-memory parallelism via Julia threads (single node).
 - `MPIBackend`: distributed-memory parallelism via MPI (multi-node / HPC).
 
-The backend is passed to parallel algorithm constructors (e.g. `ParallelChains`,
-`ParallelMulticanonical`, `ParallelTempering`) to select the concrete variant.
+`size(backend)` is therefore a worker count -- threads or ranks. How many members a
+[`Population`](@ref) holds is its own business, and `distribute` splits them over the workers.
 """
 
 import Base: size, merge!
 function rank end
 
 """
-    ThreadsBackend(nthreads::Int)
     ThreadsBackend()
 
-Shared-memory backend. Defaults to `Threads.nthreads()` chains, but can be
-overridden to run more (or fewer) chains than available threads.
+Shared-memory backend over the threads Julia was started with. It carries no member count:
+every member lives in this process, so `with_parallel` can spread any number of them over
+`Threads.nthreads()`.
 """
-struct ThreadsBackend
-    nthreads::Int
-end
-
-ThreadsBackend() = ThreadsBackend(Threads.nthreads())
+struct ThreadsBackend end
 
 @inline rank(::ThreadsBackend) = 0
-@inline size(backend::ThreadsBackend) = backend.nthreads
+@inline size(::ThreadsBackend) = Threads.nthreads()
 @inline is_root(::ThreadsBackend) = true
 
 """
@@ -79,16 +75,16 @@ Supported modes:
 Examples:
 - `init(:MPI)`
 - `init(:threads)`
-- `init(:threads; nthreads=8)`
 """
 function init(mode::Symbol; kwargs...)
     m = Symbol(lowercase(String(mode)))
     if m == :mpi
         return MPIBackend(; kwargs...)
     elseif m == :threads
-        kw = (; kwargs...)
-        n = get(kw, :nthreads, Threads.nthreads())
-        return ThreadsBackend(n)
+        isempty(kwargs) || throw(ArgumentError(
+            "init(:threads) takes no keywords: the thread count comes from Julia (-t) and the " *
+            "member count from the Population. Got $(keys((; kwargs...)))."))
+        return ThreadsBackend()
     else
         throw(ArgumentError("unknown backend mode $(mode); use :MPI or :threads"))
     end

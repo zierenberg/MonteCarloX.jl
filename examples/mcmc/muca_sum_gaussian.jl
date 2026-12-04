@@ -99,9 +99,9 @@ dist_direct    = normalize(fit(Histogram, direct_samples, bins_sum); mode = :pdf
 function run_metropolis(β)
     sys  = SumGaussianRVs(Xoshiro(23), N; μ = μ, σ = σ)
     alg  = MetropolisAlgorithm(Xoshiro(42), BoltzmannEnsemble(β = β))
-    meas = Measurements([:sum => sum_rvs => fit(Histogram, [], bins_sum)], interval = 1)
+    meas = Measurements((sum = sum_rvs => fit(Histogram, [], bins_sum),))
     for _ in 1:n_therm; update!(sys, alg); end
-    for i in 1:n_metro; update!(sys, alg); measure!(meas, sys, i); end
+    for _ in 1:n_metro; update!(sys, alg); measure!(meas, sys); end
     return density(meas[:sum].data.weights)
 end
 is_dists = [run_metropolis(β) for β in βs]

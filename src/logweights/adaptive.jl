@@ -38,6 +38,7 @@ end
 @inline get_values(lw::AdaptiveLogWeight) = get_values(lw.table)
 @inline get_centers(lw::AdaptiveLogWeight, dim::Int = 1) = get_centers(lw.table, dim)
 @inline get_edges(lw::AdaptiveLogWeight, dim::Int = 1) = get_edges(lw.table, dim)
+@inline support(lw::AdaptiveLogWeight, dim::Int = 1) = support(lw.table, dim)
 @inline set!(lw::AdaptiveLogWeight, args...; kwargs...) = set_logweight!(lw, args...; kwargs...)
 
 #### the recorded statistics ####

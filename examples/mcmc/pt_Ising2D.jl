@@ -44,50 +44,35 @@ nothing # hide
 # temperature index) and exchange attempts between neighbors.
 
 if rerun || !isfile(samples_file)                               # hide
+backend = ThreadsBackend()
 betas   = set_betas(nreplicas, inv(Tmax), inv(Tmin), :uniform)
-systems = [IsingSystem([L, L]) for _ in 1:nreplicas]
-pt      = ParallelTempering(betas; seed = seed, rng = Xoshiro)
+alg_list = [MetropolisAlgorithm(Xoshiro(seed + i), BoltzmannEnsemble(β = betas[i]))
+            for i in distribute(nreplicas, backend)]
+sys_list = [init!(IsingSystem([L, L]), :random; rng = alg.rng) for alg in alg_list]
+pt       = Population(backend, alg_list, sys_list)
 
-for r in 1:nreplicas
-    init!(systems[r], :random; rng = algorithm(pt, r).rng)
-    sweep!(systems[r], algorithm(pt, r), ntherm_init)
-end
+for (sys, alg) in zip(sys_list, alg_list); sweep!(sys, alg, ntherm_init); end
 
-energies = zeros(Float64, nreplicas)
-mags     = zeros(Float64, nreplicas)
-meas = Measurements([
-    :energies => (_ -> copy(energies)) => Vector{Vector{Float64}}(),
-    :mags     => (_ -> copy(mags))     => Vector{Vector{Float64}}(),
-], interval = 1)
-index_trace = Vector{Vector{Int}}()
+# One `Measurements` per replica, labelled with the rung it was sitting on: `exchange!` moves
+# the log-weights, so a replica's samples belong to whichever β it held at the time. Recording
+# the label through the same schedule keeps it in step with the data, and `group_samples` puts
+# the traces back together per β. The threads and MPI runs below do exactly this.
+obs = [Measurements((E = energy,)) for _ in 1:nreplicas]
 
 n_exchanges = nmeasurements ÷ sweeps_between_exchange
 for exch in 1:n_exchanges
-    for r in 1:nreplicas                                      # re-thermalize after an exchange
-        sweep!(systems[r], algorithm(pt, r), ntherm_after_exchange)
-    end
-    for s in 1:sweeps_between_exchange                        # measurement sweeps
-        for r in 1:nreplicas
-            sweep!(systems[r], algorithm(pt, r), 1)
-            energies[r] = energy(systems[r])
-            mags[r]     = magnetization(systems[r])
+    with_parallel(pt) do r, sys, alg                          # once per member this process owns
+        sweep!(sys, alg, ntherm_after_exchange)               # re-thermalize after an exchange
+        for _ in 1:sweeps_between_exchange                    # measurement sweeps
+            sweep!(sys, alg, 1)
+            measure!(obs[r], sys; label = indices(pt)[r])
         end
-        step     = (exch - 1) * sweeps_between_exchange + s
-        n_before = length(data(meas, :energies))
-        measure!(meas, nothing, step)
-        length(data(meas, :energies)) > n_before && push!(index_trace, copy(index(pt)))
     end
-    MonteCarloX.update!(pt, energies)                         # replica exchange
+    exchange!(pt, energy)                                     # the log-weights move
 end
 
-energy_samples = [Float64[] for _ in 1:nreplicas]            # regroup samples by temperature
-energy_trace   = data(meas, :energies)
-for k in eachindex(energy_trace)
-    idxs = index_trace[k]; es = energy_trace[k]
-    for r in eachindex(idxs)
-        push!(energy_samples[idxs[r]], es[r])
-    end
-end
+energy_samples = group_samples([labels(o) for o in obs],      # regroup by β
+                               [data(o, :E) for o in obs], nreplicas)
 
 replica_col = reduce(vcat, [fill(r, length(energy_samples[r])) for r in 1:nreplicas])  # hide
 energy_col  = reduce(vcat, energy_samples)                                              # hide
@@ -147,25 +132,27 @@ plot(plots...; layout = (2, 2), size = (950, 720), margin = 3Plots.mm)
 pt_threads_file = joinpath(datadir, "pt_Ising2D_threads.tsv")      # hide
 if Threads.nthreads() > 1 && (rerun || !isfile(pt_threads_file))   # hide
 backend = init(:threads)
-betas_p = set_betas(size(backend), inv(Tmax), inv(Tmin), :uniform)
-algs    = [MetropolisAlgorithm(Xoshiro(seed + i), BoltzmannEnsemble(β = betas_p[i])) for i in 1:size(backend)]
-pt      = ParallelTempering(backend, algs)
-systems = [IsingSystem([L, L]) for _ in 1:size(pt)]
-for i in 1:size(pt); init!(systems[i], :random; rng = algs[i].rng); end
+betas_p = set_betas(nreplicas, inv(Tmax), inv(Tmin), :uniform)
+alg_list = [MetropolisAlgorithm(Xoshiro(seed + i), BoltzmannEnsemble(β = betas_p[i]))
+            for i in distribute(nreplicas, backend)]
+sys_list = [init!(IsingSystem([L, L]), :random; rng = alg.rng) for alg in alg_list]
+pt       = Population(backend, alg_list, sys_list)
 
-sumE = zeros(size(pt)); cntE = zeros(Int, size(pt))       # ⟨E⟩ accumulators per ladder rung
-for i in 1:size(pt); sweep!(systems[i], algs[i], ntherm_init); end
+obs = [Measurements((E = energy,)) for _ in 1:size(pt)]
+for (sys, alg) in zip(sys_list, alg_list); sweep!(sys, alg, ntherm_init); end
 for exch in 1:(nmeasurements ÷ sweeps_between_exchange)
-    with_parallel(pt) do i, alg                           # per-replica sweeps run concurrently
-        sys = systems[i]
+    with_parallel(pt) do i, sys, alg                      # per-replica sweeps run concurrently
         for _ in 1:sweeps_between_exchange
             sweep!(sys, alg, 1)
-            sumE[index(pt, i)] += energy(sys); cntE[index(pt, i)] += 1
+            measure!(obs[i], sys; label = indices(pt)[i])
         end
     end
-    MonteCarloX.update!(pt, [energy(systems[i]) for i in 1:size(pt)])   # replica exchange
+    exchange!(pt, energy)                                 # the log-weights move
 end
-writedlm(pt_threads_file, ["beta" "meanE"; hcat(betas_p, sumE ./ cntE)], '\t')  # hide
+rungs = gather_to_root(pt, [labels(o) for o in obs])      # a no-op here, the collective under MPI
+Es    = gather_to_root(pt, [data(o, :E) for o in obs])
+meanE = mean.(group_samples(rungs, Es, size(pt)))         # regroup by β, then average
+writedlm(pt_threads_file, ["beta" "meanE"; hcat(betas_p, meanE)], '\t')  # hide
 end                                                                # hide
 nothing # hide
 
@@ -177,22 +164,30 @@ nothing # hide
 
 pt_mpi_file = joinpath(datadir, "pt_Ising2D_mpi.tsv")             # hide
 if get(ENV, "MCX_MPI", "0") == "1" && (rerun || !isfile(pt_mpi_file))  # hide
-backend = init(:MPI)                                      # one rank per replica
-betas_p = set_betas(size(backend), inv(Tmax), inv(Tmin), :uniform)
-pt  = ParallelTempering(betas_p; seed = seed, rng = Xoshiro, backend = backend)
-alg = algorithm(pt)
-sys = IsingSystem([L, L]); init!(sys, :random; rng = alg.rng)
+backend = init(:MPI)
+betas_p = set_betas(nreplicas, inv(Tmax), inv(Tmin), :uniform)
+alg_list = [MetropolisAlgorithm(Xoshiro(seed + i), BoltzmannEnsemble(β = betas_p[i]))
+            for i in distribute(nreplicas, backend)]   # one entry: this rank owns one member
+sys_list = [init!(IsingSystem([L, L]), :random; rng = alg.rng) for alg in alg_list]
+pt       = Population(backend, alg_list, sys_list)
 
-sumE = zeros(size(backend)); cntE = zeros(Int, size(backend))
-sweep!(sys, alg, ntherm_init)
-for meas in 1:nmeasurements
-    sweep!(sys, alg, 1)
-    sumE[index(pt)] += energy(sys); cntE[index(pt)] += 1  # accumulate into the current rung
-    meas % sweeps_between_exchange == 0 && MonteCarloX.update!(pt, energy(sys))
+obs = [Measurements((E = energy,)) for _ in 1:size(pt)]
+for (sys, alg) in zip(sys_list, alg_list); sweep!(sys, alg, ntherm_init); end
+for exch in 1:(nmeasurements ÷ sweeps_between_exchange)
+    with_parallel(pt) do i, sys, alg                      # just this rank's one member
+        for _ in 1:sweeps_between_exchange
+            sweep!(sys, alg, 1)
+            measure!(obs[i], sys; label = indices(pt)[i])
+        end
+    end
+    exchange!(pt, energy)
 end
-gsumE = MPI.Reduce(sumE, +, backend.comm; root = backend.root)   # combine rungs on the root
-gcntE = MPI.Reduce(cntE, +, backend.comm; root = backend.root)
-on_root(pt) do; writedlm(pt_mpi_file, ["beta" "meanE"; hcat(betas_p, gsumE ./ gcntE)], '\t'); end  # hide
+rungs = gather_to_root(pt, [labels(o) for o in obs])      # collective: every rank calls these
+Es    = gather_to_root(pt, [data(o, :E) for o in obs])
+on_root(pt) do i, sys, alg                                                                  # hide
+    meanE = mean.(group_samples(rungs, Es, size(pt)))     # regroup by β, then average      # hide
+    writedlm(pt_mpi_file, ["beta" "meanE"; hcat(betas_p, meanE)], '\t')                     # hide
+end                                                                                         # hide
 finalize!(backend)
 end                                                               # hide
 nothing # hide

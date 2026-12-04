@@ -141,8 +141,9 @@ Z_i = \\sum_x g(x)\\exp[b_i(x)],
 iteratively in log space. Thus `log Zᵢ` are fitted normalization constants,
 not values that need to be supplied or matched between histograms. `sources[i]`
 may be any `AbstractLogWeight` or callable accepted by [`reweight`](@ref), so
-WHAM is not limited to Boltzmann weights. Histograms must be one-dimensional,
-non-empty, and share identical bins. Empty bins are omitted from the result.
+WHAM is not limited to Boltzmann weights. Histograms must be one-dimensional and non-empty;
+they may cover **different slices of one shared grid**, which is what lets windowed
+Wang-Landau runs be combined without any padding. Empty bins are omitted from the result.
 
 By default (`n_iters=:auto`) the iteration runs to self-consistency: it stops once
 no `log Zᵢ` changes by more than `tol` in one iteration, capped at `max_iters`
@@ -165,15 +166,27 @@ function wham(histograms::AbstractVector{<:BinnedObject}, sources::AbstractVecto
         throw(DimensionMismatch("one source is required per histogram"))
     all(length(h.bins) == 1 for h in histograms) ||
         throw(ArgumentError("WHAM requires one-dimensional histograms"))
-    reference = histograms[1]
-    all(h -> h.bins == reference.bins, histograms) ||
-        throw(DimensionMismatch("histograms must have identical bins"))
 
-    counts = reduce(hcat, (Float64.(h.values) for h in histograms))
+    # Histograms need not cover the same range: replica-exchange windows each see a slice of one
+    # common grid, and outside its own slice a source has no counts and `-Inf` bias, so it drops
+    # out of both sums on its own. Nothing has to be padded by the caller -- the counts matrix is
+    # assembled on the union of the bin centres, zero where a histogram has no bin.
+    centers = sort!(unique(reduce(vcat, (Float64.(get_centers(h)) for h in histograms))))
+    counts = zeros(Float64, length(centers), length(histograms))
+    for (j, h) in enumerate(histograms)
+        cs = Float64.(get_centers(h))
+        lo = searchsortedfirst(centers, first(cs))
+        hi = lo + length(cs) - 1
+        (hi <= length(centers) && centers[lo:hi] == cs) || throw(DimensionMismatch(
+            "histogram $j does not sit on the same grid as the others: its bin centres are not " *
+            "a contiguous run of the shared grid"))
+        counts[lo:hi, j] = Float64.(h.values)
+    end
+
     totals = vec(sum(counts; dims=1))
     any(iszero, totals) && throw(ArgumentError("histograms must contain at least one sample each"))
     observed = vec(sum(counts; dims=2)) .> 0
-    x = Float64.(get_centers(reference))[observed]
+    x = centers[observed]
     counts = counts[observed, :]
     log_sources = [_as_logweight(source) for source in sources]
     log_bias = [logweight(source, xᵢ) for xᵢ in x, source in log_sources]

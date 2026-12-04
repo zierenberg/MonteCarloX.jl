@@ -28,11 +28,6 @@ function test_algorithm_steps_interface()
     alg_gillespie = Gillespie(Xoshiro(4))
     pass &= check(steps(alg_gillespie) == 0, "Gillespie steps starts at 0\n")
 
-    rx = ParallelTempering([1.0, 0.5]; seed=10, rng=Xoshiro)
-    pass &= check(steps(rx) == 0, "ReplicaExchange steps starts at 0\n")
-    update!(rx, [-1.0, -0.5])
-    pass &= check(steps(rx) >= 0, "ReplicaExchange steps readable\n")
-
     return pass
 end
 

@@ -5,14 +5,11 @@ using MPI
 function test_parallel_backends()
     pass = true
 
-    # ThreadsBackend
-    tb = ThreadsBackend(4)
+    # ThreadsBackend: a worker count, never a member count
+    tb = ThreadsBackend()
     pass &= check(rank(tb) == 0, "ThreadsBackend rank == 0\n")
-    pass &= check(size(tb) == 4, "ThreadsBackend size == 4\n")
+    pass &= check(size(tb) == Threads.nthreads(), "ThreadsBackend size is the thread count\n")
     pass &= check(is_root(tb), "ThreadsBackend is_root\n")
-
-    tb_default = ThreadsBackend()
-    pass &= check(size(tb_default) == Threads.nthreads(), "ThreadsBackend default size\n")
 
     # MPIBackend
     MPI.Initialized() || MPI.Init()
@@ -28,9 +25,10 @@ function test_parallel_backends()
     # init convenience
     pass &= check(init(:MPI) isa MPIBackend, "init(:MPI)\n")
     pass &= check(init(:threads) isa ThreadsBackend, "init(:threads)\n")
-    pass &= check(init(:threads; nthreads=2) isa ThreadsBackend, "init(:threads; nthreads=2)\n")
-    pass &= check(size(init(:threads; nthreads=2)) == 2, "init(:threads) size\n")
     @test_throws ArgumentError init(:unknown_backend)
+    # The member count belongs to the Population now, so a thread/member keyword is an error
+    # rather than something silently ignored.
+    @test_throws ArgumentError init(:threads; nthreads=2)
 
     # finalize! is safe to call on ThreadsBackend
     pass &= check(finalize!(tb) === nothing, "finalize! ThreadsBackend\n")

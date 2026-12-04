@@ -23,12 +23,12 @@ Create a Measurement from a Pair of observable function => data container.
 Measurement(pair::Pair) = Measurement(pair.first, pair.second)
 
 """
-    measure!(measurement::Measurement, sys; kwargs...)
+    measure!(measurement::Measurement, sys)
 
-Perform a single measurement by evaluating the observable on the system
-and storing the result.
+Evaluate the observable on the system and store the result. The [`Measurements`](@ref) methods
+decide when to call it.
 """
-function measure!(measurement::Measurement, sys; kwargs...)
+function measure!(measurement::Measurement, sys)
     value = measurement.observable(sys)
     push!(measurement.data, value)
 end
@@ -62,6 +62,13 @@ Abstract type for different measurement scheduling strategies.
 abstract type MeasurementSchedule end
 
 """
+    AlwaysSchedule <: MeasurementSchedule
+
+Record on every call. [`measure!`](@ref) takes no time argument.
+"""
+struct AlwaysSchedule <: MeasurementSchedule end
+
+"""
     IntervalSchedule <: MeasurementSchedule
 
 Schedule measurements at regular intervals.
@@ -77,18 +84,18 @@ mutable struct IntervalSchedule <: MeasurementSchedule
 end
 
 """
-    PreallocatedSchedule <: MeasurementSchedule
+    TimedSchedule <: MeasurementSchedule
 
-Schedule measurements at pre-specified times.
+Schedule measurements at a fixed list of times.
 
 # Fields
 - `times::Vector{Float64}`: Sorted vector of measurement times
 - `checkpoint_idx::Int`: Current index in times vector
 """
-mutable struct PreallocatedSchedule <: MeasurementSchedule
+mutable struct TimedSchedule <: MeasurementSchedule
     times::Vector{Float64}
     checkpoint_idx::Int
-    PreallocatedSchedule(times) = new(sort(times), 1)
+    TimedSchedule(times) = new(sort(times), 1)
 end
 
 """
@@ -96,12 +103,14 @@ end
 
 Reset schedule counters/checkpoints back to their initial state.
 """
+reset!(schedule::AlwaysSchedule) = schedule
+
 function reset!(schedule::IntervalSchedule)
     schedule._checkpoint = 0.0
     return schedule
 end
 
-function reset!(schedule::PreallocatedSchedule)
+function reset!(schedule::TimedSchedule)
     schedule.checkpoint_idx = 1
     return schedule
 end
@@ -109,109 +118,144 @@ end
 # Main measurements container
 
 """
-    Measurements{K,S<:MeasurementSchedule}
+    Measurements{NT<:NamedTuple,S<:MeasurementSchedule,L}
 
-Container for multiple measurements with a shared schedule.
+Several named measurements sharing one schedule. The set is fixed at construction.
 
 # Fields
-- `measurements::Dict{K, Measurement}`: Dictionary of named measurements
-- `schedule::S`: Measurement schedule
+- `measurements::NT`: named `Measurement`s
+- `schedule::S`: when to measure
+- `labels::Vector{L}`: recorded labels, empty unless [`measure!`](@ref) is given one
 """
-mutable struct Measurements{K,S<:MeasurementSchedule}
-    measurements::Dict{K, Measurement}
+mutable struct Measurements{NT<:NamedTuple,S<:MeasurementSchedule,L}
+    measurements::NT
     schedule::S
+    labels::Vector{L}
 end
+
+"""
+    labels(m::Measurements) -> Vector
+
+The labels recorded alongside the observables, one per recorded tick, or empty if none were
+given. A label says which of several sources a tick came from — the ladder position a replica
+held when it was measured, say — and [`group_samples`](@ref) regroups by it.
+
+`labeltype` at construction (`Int` by default) sets the type: an integer groups into a vector,
+any other identifier into a dictionary.
+"""
+labels(m::Measurements) = m.labels
 
 """
     times(m::Measurements)
 
-Return the measurement time points for preallocated schedules.
+Return the measurement time points for a [`TimedSchedule`](@ref).
 """
-times(m::Measurements{K, PreallocatedSchedule}) where K = m.schedule.times
+times(m::Measurements{NT,TimedSchedule}) where NT = m.schedule.times
 
 """
-    data(m::Measurements{K}, key::K)
+    data(m::Measurements, key::Symbol)
 
 Return the raw data container for a named measurement.
 """
-data(m::Measurements{K}, key::K) where K = m[key].data
+data(m::Measurements, key::Symbol) = m.measurements[key].data
+
+# A field is `observable` or `observable => target`; a bare observable records to `Float64[]`.
+@inline _as_measurement(m::Measurement) = m
+@inline _as_measurement(p::Pair) = Measurement(p.first, p.second)
+@inline _as_measurement(observable) = Measurement(observable, Float64[])
 
 """
-    Measurements(measurements::Dict{K, Measurement}; interval::Real)
+    Measurements(observables::NamedTuple; labeltype=Int)
+    Measurements(observables::NamedTuple; interval, labeltype=Int)
+    Measurements(observables::NamedTuple, times; labeltype=Int)
 
-Create Measurements with an interval-based schedule.
+Build from named observables. With no `interval` and no `times` every call records, which is
+plain sequential recording and needs no clock:
+
+```julia
+obs = Measurements((E = energy, M = magnetization))
+measure!(obs, sys)
+
+obs = Measurements((E = energy,); interval = 100)   # every 100 ticks of a clock you supply
+measure!(obs, sys, sweep)
+```
+
+A field is a bare observable, which records to `Float64[]`, or `observable => target`:
+
+```julia
+Measurements((E = energy,
+              h = energy => fit(Histogram, Float64[], bins)); interval = 1)
+```
+
+One field needs the usual trailing comma: `(E = energy,)`.
 """
-function Measurements(measurements::Dict{K, Measurement}; interval::Real) where K
-    schedule = IntervalSchedule(interval)
-    Measurements{K, typeof(schedule)}(measurements, schedule)
+function Measurements(observables::NamedTuple; interval::Union{Nothing,Real}=nothing,
+                      labeltype::Type=Int)
+    nt = map(_as_measurement, observables)
+    schedule = interval === nothing ? AlwaysSchedule() : IntervalSchedule(interval)
+    return Measurements{typeof(nt),typeof(schedule),labeltype}(nt, schedule, labeltype[])
+end
+
+function Measurements(observables::NamedTuple, times::AbstractVector{<:Real};
+                      labeltype::Type=Int)
+    nt = map(_as_measurement, observables)
+    schedule = TimedSchedule(Float64.(times))
+    return Measurements{typeof(nt),typeof(schedule),labeltype}(nt, schedule, labeltype[])
+end
+
+# No `setindex!`: the measurements are a NamedTuple, fixed once built.
+Base.getindex(m::Measurements, key::Symbol) = m.measurements[key]
+
+# Tail recursion so the heterogeneous tuple unrolls and each `measure!` resolves statically.
+@inline _measure_all!(::Tuple{}, _sys) = nothing
+@inline function _measure_all!(ms::Tuple, sys)
+    measure!(first(ms), sys)
+    return _measure_all!(Base.tail(ms), sys)
+end
+
+@inline _reset_all!(::Tuple{}) = nothing
+@inline function _reset_all!(ms::Tuple)
+    reset!(first(ms))
+    return _reset_all!(Base.tail(ms))
 end
 
 """
-    Measurements(measurements::Dict{K, Measurement}, times::Vector{<:Real})
+    measure!(measurements, sys, t; label=nothing)
 
-Create Measurements with a preallocated time-based schedule.
+Perform the measurements due at time `t` — at regular intervals for an `IntervalSchedule`, at
+every passed checkpoint for a [`TimedSchedule`](@ref).
+
+`label` records which source this sample came from, on the same tick as the observables, and is
+stored only when given. See [`labels`](@ref).
 """
-function Measurements(measurements::Dict{K, Measurement}, times::Vector{<:Real}) where K
-    schedule = PreallocatedSchedule(Float64.(times))
-    Measurements{K, typeof(schedule)}(measurements, schedule)
+
+function measure!(m::Measurements{NT,AlwaysSchedule}, sys; label=nothing) where NT
+    _measure_all!(values(m.measurements), sys)
+    label === nothing || push!(m.labels, label)
+    return nothing
 end
 
-"""
-    Measurements(pairs::Vector{<:Pair{K}}; interval::Real)
+measure!(::Measurements{NT,AlwaysSchedule}, sys, t; label=nothing) where NT = throw(ArgumentError(
+    "this Measurements has no schedule, so a time means nothing to it: call measure!(m, sys), " *
+    "or build it with an `interval` or a list of `times`"))
 
-Create Measurements from a vector of name => (observable => data) pairs
-with an interval-based schedule.
-"""
-function Measurements(pairs::Vector{<:Pair{K}}; interval::Real) where K <: Union{Symbol, String}
-    measurements = Dict{K, Measurement}(name => Measurement(pair) for (name, pair) in pairs)
-    Measurements(measurements, interval=interval)
-end
-
-"""
-    Measurements(pairs::Vector{<:Pair{K}}, times::Vector{<:Real})
-
-Create Measurements from a vector of name => (observable => data) pairs
-with a preallocated time-based schedule.
-"""
-function Measurements(pairs::Vector{<:Pair{K}}, times::Vector{<:Real}) where K <: Union{Symbol, String}
-    measurements = Dict{K, Measurement}(name => Measurement(pair) for (name, pair) in pairs)
-    Measurements(measurements, times)
-end
-
-# Indexing interface
-Base.getindex(m::Measurements{K}, key::K) where K = m.measurements[key]
-Base.setindex!(m::Measurements{K}, val, key::K) where K = m.measurements[key] = val
-
-"""
-    measure!(measurements::Measurements{K, IntervalSchedule}, sys, t; kwargs...)
-
-Perform measurements at regular intervals (indefinite simulation).
-"""
-function measure!(measurements::Measurements{K, IntervalSchedule}, sys, t; kwargs...) where K
-    schedule = measurements.schedule
+function measure!(m::Measurements{NT,IntervalSchedule}, sys, t; label=nothing) where NT
+    schedule = m.schedule
     if t >= schedule._checkpoint
-        for (name, measurement) in measurements.measurements
-            measure!(measurement, sys; kwargs...)
-        end
+        _measure_all!(values(m.measurements), sys)
+        label === nothing || push!(m.labels, label)
         schedule._checkpoint += schedule.interval
     end
 end
 
-"""
-    measure!(measurements::Measurements{K, PreallocatedSchedule}, sys, t; kwargs...)
-
-Perform measurements at preallocated times (handles event skipping).
-"""
-function measure!(measurements::Measurements{K, PreallocatedSchedule}, sys, t; kwargs...) where K
-    schedule = measurements.schedule
+function measure!(m::Measurements{NT,TimedSchedule}, sys, t; label=nothing) where NT
+    schedule = m.schedule
     # Process all checkpoints that have been passed
     while schedule.checkpoint_idx <= length(schedule.times) &&
         t >= schedule.times[schedule.checkpoint_idx]
-            
-        for (name, measurement) in measurements.measurements
-            measure!(measurement, sys; kwargs...)
-        end
-        
+
+        _measure_all!(values(m.measurements), sys)
+        label === nothing || push!(m.labels, label)
         schedule.checkpoint_idx += 1
     end
 end
@@ -219,23 +263,22 @@ end
 """
     reset!(measurements::Measurements)
 
-Reset all measurement data containers and schedule state in-place.
+Reset all measurement data containers, the recorded labels, and the schedule state in-place.
 """
-function reset!(measurements::Measurements)
-    for measurement in values(measurements.measurements)
-        reset!(measurement)
-    end
-    reset!(measurements.schedule)
-    return measurements
+function reset!(m::Measurements)
+    _reset_all!(values(m.measurements))
+    empty!(m.labels)
+    reset!(m.schedule)
+    return m
 end
 
 """
     is_complete(m::Measurements)
 
-Check if all scheduled measurements are complete.
-Returns false for interval-based schedules (indefinite).
+Check if all scheduled measurements are complete. Always `false` for an interval schedule, which
+is open-ended.
 """
-is_complete(m::Measurements{K, IntervalSchedule}) where K = false  # indefinite
-is_complete(m::Measurements{K, PreallocatedSchedule}) where K = 
+is_complete(m::Measurements{NT,AlwaysSchedule}) where NT = false
+is_complete(m::Measurements{NT,IntervalSchedule}) where NT = false
+is_complete(m::Measurements{NT,TimedSchedule}) where NT =
     m.schedule.checkpoint_idx > length(m.schedule.times)
-

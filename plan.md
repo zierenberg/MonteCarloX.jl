@@ -949,12 +949,89 @@ system is explicit and handles repeats; naming the *interactions* instead
 interactions of the same type. 5a already took the large win, so 5b should justify its own
 complexity rather than be assumed.
 
-### Step 6 — populations
+### Step 6 — populations  *(done 2026-12-04)*
 
-`Population`, serial by default; `reduce_to_root!` / `broadcast_from_root!` with identical
-semantics across backends, plus the portability test `test_parallel_ensembles.jl` currently
-contradicts; `exchange!`, `ensemble_index`, `advance!`; retire `ParallelMulticanonical` and
-`ParallelTempering`.
+`Population`; `reduce_to_root!` / `broadcast_from_root!` with identical semantics across
+backends, replacing the `merge!` extension the old portability test contradicted; retire
+`ParallelMulticanonical`, `ParallelTempering` and `ParallelChains`.
+
+#### 6.1 A backend counts workers, a population counts members  *(resolved 2026-12-04)*
+
+The first cut baked `nmembers == nworkers` in: `ThreadsBackend` stored a **member** count, and
+`Population` asserted the local length against `rank_indices(backend)`. Johannes caught that the
+two need not match. Now:
+
+- `size(backend)` is threads or ranks; `ThreadsBackend()` carries no count at all, because under
+  shared memory every member is local and threads only schedule the loop.
+- `size(pop)` is the member count, derived at construction (an `Allreduce` under MPI).
+- `distribute(n, backend)` maps members onto workers — `1:n` under Threads, a balanced
+  contiguous block under MPI. `members(pop)` is the range afterwards.
+
+`exchange!` was rewritten for several members per worker: every worker walks **all** pairs in
+increasing ladder order and classifies each one — both members local (swap in-process, no
+comms), one local (point-to-point), neither (skip) — then one `Allgatherv` rebuilds the global
+permutation. Two things that only matter once a rank holds more than one pair: the MPI tag is
+the **pair id**, not the stage (the old tag would cross messages), and the ratio needs both
+log-weights, so the weight travels even under `move = :states`. Deadlock-free because a rank can
+only be past pair *k* once both participants finished it. With one member per rank it degenerates
+to the previous code, and the gate confirms byte-identical streams.
+
+#### 6.2 Naming  *(resolved 2026-12-04)*
+
+| was | is | why |
+|---|---|---|
+| `rank_indices(backend)` | `distribute(n, backend)` | the backend no longer knows `n`; "rank" is not a Threads concept |
+| `nmembers(pop)` | `size(pop)` | one word for a count, matching `size(backend)` |
+| `rung(pop, i)` | `indices(pop)[i]` | "in principle it is just an index" — plain data beats a concept name |
+| `exchange_logweights!` | `exchange!(pop, coord; move)` | `move = :logweights` (default) or `:states`, documented |
+| `acceptance_rates` / `acceptance_rate` | `exchange_acceptance` | the `exchange_` prefix keeps it clear of an algorithm's own `acceptance_rate`; the pooled scalar hid the stuck pair |
+| — | `exchange_accepted` | the second raw tally, so the global view can reduce before dividing |
+| `_group_samples` | `group_samples` | promoted: it is how a ladder measurement comes back |
+| `all_members(f, pop)` | `with_parallel(f, pop; combine)` | one way to run over members; asking for a combined answer is a keyword, not a second function |
+| — | `gather_to_root` | the missing collective |
+
+#### 6.2b Example naming  *(resolved 2026-12-04)*
+
+Local collections are `alg_list` / `sys_list`, singulars stay `alg` / `sys`. The plain plurals
+are **not** available: `algorithms(pop)` and `systems(pop)` are exported accessors, so a local
+named `algorithms` shadows one (Johannes caught this). `syss` was rejected on the s-s.
+
+`first(distribute(n, backend))` is gone from the examples. It was never about `distribute` --
+which does return the local list, a range of global indices -- but about extracting a scalar for
+the single-member `Population(backend, alg, sys)` form. Building the one-element lists instead
+makes the Threads and MPI blocks textually identical, which is worth more than avoiding a
+length-1 vector. Replica counts come from `size(backend)`, not `Threads.nthreads()`, which is
+threads-only.
+
+#### 6.2c `with_parallel(f, pop; combine)`  *(resolved 2026-12-04)*
+
+`all_members` was a second way to iterate members, and its name read like a listing when it was
+a boolean reduction -- `members(pop)` is the listing. Johannes: bake it into the
+`with_parallel() do ... end` framing. `combine` folds the per-member results and reduces across
+workers (`Allreduce` under MPI); without it nothing is collected and nothing is communicated.
+
+It is **one method with `combine=nothing`**, not two: keywords do not dispatch in Julia, so a
+second method with the same positional signature is a method-overwriting error at precompile
+time. Same lesson as the `label` keyword -- the `nothing` default folds at compile time, so the
+plain path is unaffected.
+
+#### 6.3 No accessor communicates  *(resolved 2026-12-04)*
+
+`acceptance_rates`/`acceptance_rate` each ran two `MPI.Reduce` calls, so the natural
+`if is_root(pt) … end` around them **deadlocked** — it did, in the MPI test, and had since the
+test was written. The invariant now: accessors are local and pure, every collective is a named
+`!` verb or `gather_to_root`. The whole class of bug is unwritable, and the global picture is an
+explicit `reduce_to_root!` on the raw tallies.
+
+#### 6.4 Ladder measurements are traces, not accumulators  *(resolved 2026-12-04)*
+
+`pt_Ising2D` accumulated `sumE[rung(pt, i)] += energy(sys)` into a full-ladder array on every
+rank and hand-wrote `MPI.Reduce`. The number was right, but the shape was a trap, and
+`reduce_to_root!` could not even take a plain array. The replacement is what
+`optimize_exchange_interval!` and `pt_Ising2D_fullpower_mpi` already did: each member pushes
+`(indices(pop)[i], value)` to its own trace, `gather_to_root` collects, `group_samples` groups.
+No scattered writes, one idiom on both backends, and the failure mode is loud — a forgotten
+gather leaves visibly empty traces where a forgotten sum left a plausible wrong average.
 
 ### Step 7 — additive, can slip
 
@@ -964,6 +1041,146 @@ contradicts; `exchange!`, `ensemble_index`, `advance!`; retire `ParallelMultican
 lines from each of the two sunny files and fix their disagreement about the support mask ·
 `resample!` + population annealing · a **log-weight ladder/schedule** type, the
 parameter-indexed family that PT and population annealing both consume (§3.6).
+
+### 6.5 Population measurements — drafted on REWL, not yet built  *(raised 2026-12-04)*
+
+`examples/external/sunny/sunny_rewl.jl` is the reworked draft. It needs three additions, and
+nothing else: no `exchange_states!`, no src-side window machinery (an earlier note claiming REWL
+needed step 7 was wrong — this REWL moves the WL **tables**, which is `exchange!`'s default).
+
+1. `measure!(m, sys, t; label = k)` plus `labels(m)`. The label is an **integer index**, passed
+   as a value at the call site — never a closure over the population, and never β or an energy
+   bound, which can be degenerate where an index cannot. Recorded on the same schedule tick as
+   the observables, which removes the `length(data(meas, :energies)) > n_before` guard the serial
+   `pt_Ising2D` needs today to keep its index trace in lockstep.
+   **Optional, and nothing is stored when it is absent** — a serial or multicanonical run must
+   not grow a label column it never asked for. Misalignment is caught where the columns meet:
+   `group_samples` rejects a label column shorter than its values.
+
+   Settled 2026-12-04, after one wrong turn: a first cut put `nrecorded += 1` and an
+   `isempty(labels)` check in the body, which runs **once per Monte Carlo step** at
+   `interval = 1` (both `muca_OU` and `muca_sum_gaussian` do this, `muca_OU` twice per step) and
+   showed up as ~5% on those two examples. The keyword was not the cause — a keyword with a
+   default is a compile-time constant and folds — the per-tick bookkeeping was. Measured after
+   the fix: 24.8 ns/call unlabelled, 26.1 ns labelled, so the label costs one `push!`.
+   `nrecorded` is gone; the count was recoverable from `length(labels)` anyway, and
+   `length(data(m, key))` was never available in general because a histogram-backed measurement
+   has no length.
+
+   **Construction and schedules reworked at the same time** (2026-12-04). The only constructor
+   now takes a `NamedTuple` of named observables, so a name reads as `E = energy` and cannot
+   collide with `interval`/`labeltype` the way a keyword would; a field may be a bare callable
+   (target defaults to a time series of reals) or `observable => sink` where the samples go
+   somewhere else. The `Dict{Symbol,Measurement}` and vector-of-pairs forms are gone, and with
+   them `setindex!`: a `NamedTuple` fixes the set at construction, which is what keeps each
+   `Measurement`'s concrete type and makes a tick statically dispatched — measured 24.8 ns and
+   ~1 allocation per call before, **3.8 ns and none** after (0 with a histogram sink, asserted
+   in `test_measurements.jl`).
+
+   Schedules: `PreallocatedSchedule` → `TimedSchedule`, because it is the *times* that are given
+   upfront and the name read as though the storage were preallocated. Storage never is: the
+   container protocol is one operation, `push!`, which has to serve a `Vector` (append) and a
+   `Histogram` (increment a bin) interchangeably — `muca_OU` uses both at once — so writing by
+   tick index is not available. Added `AlwaysSchedule`, which is what a Markov chain actually
+   wants: no `interval`, no clock, `measure!(m, sys)` records every call. A time passed to it is
+   an `ArgumentError`, not a silently ignored argument. An intermediate attempt to have
+   `Measurements` count its own calls was dropped — it added machinery to fake a clock nobody
+   wanted, where the real answer was to have no schedule at all (Johannes: "this is just
+   sequential recording").
+
+   `interval` **keeps requiring a clock**, and that is deliberate: it is a continuous time
+   interval for kinetic Monte Carlo, where an indefinite run cannot enumerate its measurement
+   times upfront (Johannes, 2026-12-04). Counting calls internally was considered and rejected
+   for that reason. The three cases each ask for what they need — no schedule takes no clock,
+   `interval` and `times` take one. Every `interval = 1` was removed, since that was the one
+   case asking for a clock to express "every call".
+
+   The label type is a parameter (`labeltype`, default `Int`): an integer indexes
+   `group_samples`' vector of groups, any other unique id (a `Symbol`) groups into a `Dict`.
+   What must be unique is the source-to-label mapping, not the labels within one `Measurements`
+   — they repeat as the source changes, and `indices(pop)` guarantees injectivity because it is
+   a permutation. `kwargs...` was removed from the whole `measure!` chain: it was forwarded from
+   the plural methods to the singular one and then **discarded** (an observable takes `sys`
+   alone), so it was dead plumbing that would have silently swallowed a mistyped `label`.
+
+   **`pt_Ising2D` unified** (2026-12-04): all three blocks now run the same loop —
+   `with_parallel` over the members, `Measurements` labelled with `indices(pt)[i]`,
+   `group_samples` to regroup by β. The serial block had been iterating replicas by hand, which
+   is precisely `with_parallel`'s job (Johannes: "why do we need to iterate over the replicas").
+   Two recorded caches changed deliberately: `pt_Ising2D_energies.tsv` in row order only
+   (multisets verified identical per replica, 20 000 samples each), and `pt_Ising2D_mpi.tsv`
+   because **the MPI block had been running a different protocol** — it never did the
+   `ntherm_after_exchange` re-thermalisation the other two do, so the page was comparing
+   serial/threads/MPI across different samplers. With that fixed the MPI run on 4 ranks
+   reproduces the threads run to the last digit, which is a strong consistency check on
+   `exchange!`: one member per rank makes the seeds line up and the shared random number comes
+   from the same member's RNG on both backends. Verified by deleting each cache and
+   regenerating: serial identical under `-t 1` and `-t 4` (so `with_parallel` is deterministic),
+   threads identical, MPI re-recorded.
+2. `all_members(f, pop) -> Bool`, the consensus collective: `all` under Threads, `Allreduce(&)`
+   under MPI. The WL flatness loop cannot break on local flatness alone.
+3. `group_samples(labels, values, n)` — the columnar form, over per-member nested input, so 15
+   observables are 15 gathers of plain vectors rather than one vector of 15-tuples.
+
+The shape that falls out: each member accumulates into **its own** container indexed by member,
+and records the window/rung index as a label. Nothing is ever written to a slot another worker
+also writes, which is what made `sumE[rung(pt,i)] += …` wrong-shaped. Per-rung *binned*
+accumulation is the case traces replace: under Threads shared memory makes it easy, under MPI a
+rung's histogram would be scattered across ranks (Johannes, 2026-12-04).
+
+Landed while shaping the draft: `split_support(bins, n, overlap)` in `infrastructure/utils.jl`
+(windows are slices of the integer spectrum, so `get_windows` + `window_ensemble` and all the
+float snapping are gone; named for the `support` it splits, and avoiding a clash of meaning with
+`Base.Iterators.partition`, whose argument is a width and whose parts never overlap), and
+`support(bo, dim)` on `BinnedObject`, forwarded through the binned log-weights to the algorithm. `merge_windows` was then **deleted entirely**.
+
+#### 6.6 WHAM subsumes window stitching  *(resolved 2026-12-04)*
+
+`wham(histograms, sources)` already evaluated `logweight(sources[j], x)` for arbitrary sources,
+so it was never Boltzmann-only. Generalizing it to assemble its counts matrix on the **union** of
+the bin centres — rejecting any histogram that is not a contiguous run of the shared grid — makes
+it accept windows directly: outside its own window a member's log-weight is `-Inf` and its
+histogram has no bin, so it leaves both sums on its own. **No padding by the caller** (Johannes'
+call, and it is also the cheaper shape — a window histogram stays window-sized).
+
+That replaced ~50 lines of join-point-and-shift stitching with one call, and is statistically
+better: it uses every overlapping bin self-consistently instead of picking one join point by
+`argmin(abs.(diff(offset)))`. Verified against a known log-DOS on 2, 3 and 4 overlapping
+windows: max error 1.3e-15.
+
+The population-level form is a **method on `wham`**, not a separate name: `wham(pop)` gathers
+each member's histogram and log-weight and solves. An earlier `patch_logweights` was dropped —
+once WHAM replaced the stitcher, "patch" described an algorithm that no longer existed.
+
+**Bug found on the way** (pre-existing, in `log_sum`): `log_sum(-Inf, -Inf)` evaluated
+`exp(-Inf - -Inf) = exp(NaN) = NaN`, which made the vector reduction **order-dependent** —
+`[0.0,-Inf,-Inf]` gave `0.0`, `[-Inf,-Inf,0.0]` gave `NaN`. Any bounded-support log-weight
+contributes `-Inf` outside its support, so this hit `wham`/`reweight` with `BoxLogWeight` or
+`NegInfBoundary`. Fixed with a regression test in `test_utils.jl`.
+
+**Wang-Landau does not get measurements** (Johannes, 2026-12-04). A draft of `sunny_rewl` recorded
+labelled observables during the WL loop; that is wrong physics. WL is non-equilibrium while it
+runs — `ln f` is still being refined, so the chain has no stationary distribution and a time
+average over it estimates nothing. The density of states comes from the converged weight table,
+which `wham(pop)` reads. The block was removed, and the example is now purely the DOS.
+
+If per-energy observables ⟨O⟩(E) are ever wanted from WL, they are **binned accumulators keyed by
+energy**, filled in a production run at fixed weights — not a time series, and they would have to
+travel with the window the way the WL histogram already does by living inside the log-weight.
+The labelled-measurement API is demonstrated in `pt_Ising2D` instead, where each rung is genuine
+equilibrium sampling at fixed β.
+
+Deferred to its own advanced example: **REWL seeded from parallel tempering**. The clean form is
+PT with weight exchange, the timeseries sorted by ladder index afterwards, and the final
+configurations stored by index. Doing it with `move = :states` makes member `m` line up with
+window `m` for free, but exchanging states is expensive in general, so PT should not be made to
+move them (Johannes, 2026-12-04). `sunny_rewl` keeps the Metropolis quench/heat, which is also
+what the Sunny reference does and so keeps the comparison honest.
+
+Also found: **Sunny and MCXSpins both export `energy`**, so the bare name is ambiguous in any
+file that uses both. `sunny_ising.jl:113`, `sunny_heisenberg.jl:97` and `sunny_pt.jl:115` call it
+bare and therefore cannot run; `sunny_rewl` now spells out `MCXSpins.energy`. Invisible so far
+because the gate skips `external/sunny/`.
 
 ## 5. What the gate does not cover
 

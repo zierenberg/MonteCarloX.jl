@@ -250,6 +250,15 @@ Return the underlying array of bin values.
 @inline get_values(bo::BinnedObject) = bo.values
 
 """
+    support(bo::BinnedObject, dim::Int=1) -> (lo, hi)
+
+First and last bin centre along `dim` -- the range a binned log-weight can score. For a discrete
+binning these are exactly the grid points, so `lo <= x <= hi` is a membership test; it is also
+the window [`flatness`](@ref) measures over.
+"""
+@inline support(bo::BinnedObject, dim::Int=1) = extrema(get_centers(bo, dim))
+
+"""
     get_edges(bo::BinnedObject, dim::Int=1)
 Return bin edges along dimension `dim`.
 For discrete bins this returns the edges between discrete values.

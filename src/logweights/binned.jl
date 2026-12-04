@@ -25,4 +25,5 @@ BinnedLogWeight(bins; kwargs...) = BinnedLogWeight(DEFAULT_OBSERVABLE, bins; kwa
 @inline get_values(lw::BinnedLogWeight) = get_values(lw.table)
 @inline get_centers(lw::BinnedLogWeight, dim::Int=1) = get_centers(lw.table, dim)
 @inline get_edges(lw::BinnedLogWeight, dim::Int=1) = get_edges(lw.table, dim)
+@inline support(lw::BinnedLogWeight, dim::Int=1) = support(lw.table, dim)
 @inline set!(lw::BinnedLogWeight, args...; kwargs...) = set!(lw.table, args...; kwargs...)

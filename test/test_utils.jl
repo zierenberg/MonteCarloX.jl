@@ -90,3 +90,14 @@ end
         @test test_binary_search()
     end
 end
+
+# log(0 + 0) must be -Inf, and the reduction must not depend on where the -Inf terms sit: a
+# log-weight with bounded support contributes -Inf for every coordinate outside it, and a
+# leading run of them used to poison the whole sum with NaN.
+@testset "log_sum with -Inf terms" begin
+    @test MonteCarloX.log_sum(-Inf, -Inf) == -Inf
+    @test MonteCarloX.log_sum([-Inf, -Inf]) == -Inf
+    @test MonteCarloX.log_sum([-Inf, -Inf, 0.0]) == 0.0
+    @test MonteCarloX.log_sum([0.0, -Inf, -Inf]) == 0.0
+    @test MonteCarloX.log_sum([-Inf, log(2.0), -Inf, log(3.0)]) ≈ log(5.0)
+end

@@ -51,11 +51,7 @@ nothing #hide
 
 T = 200.0
 measurement_times = collect(0.0:0.5:T)
-make_measurements() = Measurements([
-    :A  => (s -> s.A)  => Int[],
-    :B  => (s -> s.B)  => Int[],
-    :AB => (s -> s.AB) => Int[],
-], measurement_times)
+make_measurements() = Measurements((A = (s -> s.A) => Int[], B = (s -> s.B) => Int[], AB = (s -> s.AB) => Int[]), measurement_times)
 
 # ## Version 1: handwritten rate function
 #

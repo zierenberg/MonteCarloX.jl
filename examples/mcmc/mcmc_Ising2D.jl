@@ -102,15 +102,12 @@ println("IsingTableMetropolis + Xoshiro:")
 
 function run_chain!(sys, alg)
     N = length(sys.spins)
-    measurements = Measurements([
-        :energy        => energy        => Float64[],
-        :magnetization => magnetization => Float64[],
-    ], interval=measure_interval)
+    measurements = Measurements((energy = energy, magnetization = magnetization); interval = measure_interval)
     for _ in 1:(N * therm_sweeps); spin_flip!(sys, alg); end
     reset!(alg)
-    for i in 1:(N * prod_sweeps)
+    for step in 1:(N * prod_sweeps)
         spin_flip!(sys, alg)
-        measure!(measurements, sys, i)
+        measure!(measurements, sys, step)                # the interval counts these
     end
     energies = measurements[:energy].data
     mags     = measurements[:magnetization].data

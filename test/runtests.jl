@@ -35,7 +35,7 @@ end
     include("test_multicanonical.jl")
     include("test_reweighting.jl")
     include("test_rejection_sampling.jl")
-    include("test_parallel_ensembles.jl")
+    include("test_populations.jl")
     include("test_rng.jl")
     include("test_utils.jl")
     include("test_wang_landau.jl")

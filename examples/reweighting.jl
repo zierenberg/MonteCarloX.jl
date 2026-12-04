@@ -73,13 +73,12 @@ writetsv("reweighting_exact_avgE.tsv", ("beta", "avgE_exact"),
 # A canonical chain at β0 records energies; reweighting reaches nearby β, but the
 # effective sample size collapses away from β0.
 
-# One sweep = one attempted flip per site; function barriers keep the hot loops specialized.
 sweep!(sys, alg, n_sweeps) =
     (for _ in 1:n_sweeps, _ in 1:length(sys.spins); spin_flip!(sys, alg); end)
 function measured_sweeps!(sys, alg, meas, n_sweeps)
-    for s in 1:n_sweeps
+    for _ in 1:n_sweeps
         sweep!(sys, alg, 1)
-        measure!(meas, sys, s)
+        measure!(meas, sys)
     end
 end
 
@@ -87,7 +86,7 @@ end
 sys_c = IsingSystem([L, L]); init!(sys_c, :random, rng = Xoshiro(seed))
 alg_c = MetropolisAlgorithm(Xoshiro(seed), BoltzmannEnsemble(β = β0))
 sweep!(sys_c, alg_c, sweeps_therm)
-meas_c = Measurements([:E => energy => Float64[]], interval = 1)
+meas_c = Measurements((E = energy,))
 measured_sweeps!(sys_c, alg_c, meas_c, sweeps_prod)
 energies_c = meas_c[:E].data
 
@@ -120,7 +119,7 @@ for _ in 1:muca_iter
     update_logweight!(alg_m;  mode = :simple)
 end
 reset!(alg_m)
-meas_m = Measurements([:E => energy => Float64[]], interval = 1)
+meas_m = Measurements((E = energy,))
 measured_sweeps!(sys_m, alg_m, meas_m, sweeps_prod)
 energies_m = meas_m[:E].data
 

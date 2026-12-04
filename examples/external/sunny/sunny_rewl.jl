@@ -24,6 +24,7 @@ max_hchecks_per_iter = 100 # max flatness checks per iteration
 hcheck_interval = 1000     # sweeps between flatness checks
 exch_interval = 100        # sweeps between exchange attempts
 flatness_p = 0.8
+max_drive_sweeps = 10_000  # cap on stage 1
 nothing #hide
 
 # ## 1. Sunny native
@@ -61,138 +62,91 @@ end
 
 # ## 2. Full MCX
 #
-# Each replica owns one energy window; `get_windows` lays them out with the requested overlap,
-# `window_ensemble` snaps a window to the integer energy grid, `seed_window!` drives a fresh
-# system into its window, and `rewl!`/`merge_logdos` run the loop and stitch the per-window
-# curves. The native `IsingSystem` exposes the `spin_flip!`/`energy` interface that all of this
-# is built on.
+# Each replica owns one energy window. `split_support` slices the model's own integer energy
+# spectrum into overlapping windows, which a `WangLandauEnsemble` takes as its bins directly;
+# the run is three visible stages (drive into the window, sample, join); and
+# `wham(pop)` solves for the single log-density consistent with every member's histogram.
+# The native `IsingSystem` exposes the `spin_flip!`/`energy` interface all of this is built on.
 #
-#Note: this should serve as a basis for MCX core addons that enable a more simple realization of REWL with the MCX API (combining RE and WL)
+# This is REWL assembled from generic MCX pieces -- `Population`, `exchange!`, `wham` -- rather
+# than from a bespoke REWL type: combining replica exchange with Wang-Landau needs no new
+# machinery beyond the windows themselves.
 
-function get_windows(bounds::Tuple{Float64,Float64}, n_wins::Int, overlap::Float64)
-    Δ = abs(bounds[2] - bounds[1]); n = 1 / (1 - overlap)
-    width = Δ * n / (n_wins + n - 1)
-    wins = Tuple{Float64,Float64}[]
-    pos = bounds[1]
-    for _ in 1:n_wins
-        push!(wins, (pos, pos + width))
-        pos += width / n
+# Note `MCXSpins.energy` is spelled out everywhere below: Sunny exports an `energy` too, so the
+# bare name is ambiguous in this file. It returns an Int, and stays one -- the windows are slices
+# of the integer spectrum and `wham` matches their overlaps exactly on it.
+
+function run_rewl_mcx(backend = init(:threads))
+    spectrum = (-2 * L^2):4:(2 * L^2)                  # every energy the model can take
+    wins = split_support(spectrum, n_wins, win_overlap)
+
+    # One member per window. The factory builds member `w` from its GLOBAL index, so this line
+    # is the same under Threads and MPI and with any number of members per worker.
+    pop = Population(backend, n_wins) do w
+        alg = MetropolisHastingsAlgorithm(Xoshiro(SEED + w),
+                                          WangLandauEnsemble(wins[w]; boundary = NegInfBoundary()))
+        (alg, init!(IsingSystem([L, L]), :random; rng = alg.rng))
     end
-    wins
-end
 
-function window_ensemble(win)
-    lo = round(Int, win[1] * L^2 / 4) * 4        # snap window bounds to the integer energy spectrum
-    hi = round(Int, win[2] * L^2 / 4) * 4
-    WangLandauEnsemble(lo:4:hi; boundary=NegInfBoundary())  # discrete integer energies
-end
-
-# Metropolis quench/heat a system into [E_min, E_max] before Wang-Landau starts sampling it.
-# (Note: this is okay for the example but will likely fail for more complex systems with rugged energy landscapes)
-function seed_window!(sys, alg, energies, r)
-    E_min, E_max = extrema(get_centers(logweight(alg)))
-    E0 = Float64(MCXSpins.energy(sys))
-    if !(E_min <= E0 <= E_max)
-        drive = MetropolisAlgorithm(alg.rng, BoltzmannEnsemble(β = E0 < E_min ? 0.0 : 100.0))
-        for _ in 1:200
-            for _ in 1:L^2; spin_flip!(sys, drive); end
-            E_min <= Float64(MCXSpins.energy(sys)) <= E_max && break
+    # ### Stage 1 — drive each replica into its window
+    #
+    # Wang-Landau cannot start until a configuration lies inside its window's support. A plain
+    # quench/heat does it: β = 0 lets the energy rise, a large β drives it down. It is a visible
+    # loop rather than a hidden helper, and it is the same thing the Sunny reference does, which
+    # keeps the comparison honest.
+    #
+    # Seeding from a proper parallel-tempering run instead -- weight exchange, the timeseries
+    # sorted by ladder index afterwards, final configurations stored by index -- belongs in its
+    # own advanced example: exchanging states is expensive, so PT should not be made to move them.
+    with_parallel(pop) do m, sys, alg
+        lo, hi = support(alg)
+        heat = MetropolisAlgorithm(alg.rng, BoltzmannEnsemble(β = 0.0))
+        cool = MetropolisAlgorithm(alg.rng, BoltzmannEnsemble(β = 100.0))
+        for _ in 1:max_drive_sweeps
+            lo <= MCXSpins.energy(sys) <= hi && break
+            sweep!(sys, MCXSpins.energy(sys) < lo ? heat : cool, 1)
         end
+        lo <= MCXSpins.energy(sys) <= hi || error("member $m never reached its window [$lo, $hi]")
     end
-    energies[r] = Float64(MCXSpins.energy(sys))
-end
 
-# Merge the visited per-window curves (descending energy) into one density of states.
-#
-# Replica exchange swaps *ensembles* between `algs[i]`/`algs[j]` on acceptance — that's how a
-# window migrates to a better-mixing replica slot. So after `rewl!`, `algs[r]` no longer
-# necessarily holds window `r`; the windows must be re-sorted by their own energy bounds before
-# stitching, or adjacent-window merging silently operates on the wrong pairs and truncates the
-# reconstructed curve.
-function merge_logdos(algs)
-    sorted = sort(algs; by = alg -> minimum(get_centers(logweight(alg))))
-    E_wins, ln_g_wins = Vector{Float64}[], Vector{Float64}[]
-    for alg in sorted
-        seen = MonteCarloX.visited(alg)
-        push!(E_wins, reverse(get_centers(logweight(alg))[seen] ./ L^2))
-        push!(ln_g_wins, reverse(-get_values(logweight(alg))[seen]))
-    end
-    E, ln_g = merge_windows(E_wins, ln_g_wins)
-    round.(Int, E .* L^2), ln_g          # back to the integer total-energy spectrum
-end
-
-function merge_windows(E_wins::Vector{Vector{Float64}}, ln_g_wins::Vector{Vector{Float64}})
-    E = Float64[]; ln_g = Float64[]
-    nearest_index(val, arr) = argmin(abs.(arr .- val))
-    n_wins = length(E_wins)
-    Em = E_wins[2][end]
-    m_prev = length(E_wins[1])
-    shift = 0.0
-    for w in 1:n_wins-1
-        i1_lo = 1
-        i1_hi = nearest_index(E_wins[w][1], E_wins[w+1])
-        i2_lo = nearest_index(Em, E_wins[w])
-        i2_hi = nearest_index(Em, E_wins[w+1])
-        ## Match by energy value, not raw index: unvisited bins leave gaps, so the two windows
-        ## can have a different number of sampled points over the same overlap range.
-        lo_index_of = Dict(E_wins[w][i] => i for i in i1_lo:i2_lo)
-        common = [(lo_index_of[E_wins[w+1][j]], j) for j in i1_hi:i2_hi if haskey(lo_index_of, E_wins[w+1][j])]
-        isempty(common) && error("windows $w and $(w+1) share no visited energy in their overlap")
-        ln_g_lo = [ln_g_wins[w][i] for (i, _) in common]
-        ln_g_hi = [ln_g_wins[w+1][j] for (_, j) in common]
-        m = length(common) > 1 ? argmin(abs.(diff(ln_g_hi .- ln_g_lo))) : 1
-        mp_lo, mp_hi = common[m]
-        Em = E_wins[w][mp_lo]
-        pushfirst!(ln_g, (ln_g_wins[w][1+mp_lo:m_prev] .+ shift)...)
-        pushfirst!(E, E_wins[w][1+mp_lo:m_prev]...)
-        m_prev = mp_hi
-        shift += ln_g_lo[m] - ln_g_hi[m]
-        if w < n_wins-1
-            Em = max(Em, E_wins[w+2][end])
-        else
-            pushfirst!(ln_g, (ln_g_wins[w+1][1:mp_hi] .+ shift)...)
-            pushfirst!(E, E_wins[w+1][1:mp_hi]...)
-        end
-    end
-    E, ln_g .- minimum(ln_g)
-end
-
-function run_rewl_mcx()
-    windows = get_windows((-2.0, 2.0), n_wins, win_overlap)
-    algs = [MetropolisHastingsAlgorithm(Xoshiro(SEED + r), window_ensemble(windows[r])) for r in 1:n_wins]
-    rewl = ReplicaExchange(ThreadsBackend(n_wins), algs)
-    systems = [IsingSystem([L, L]) for _ in 1:n_wins]
-    
-    energies = zeros(Float64, n_wins)
-    Threads.@threads for r in 1:n_wins
-        init!(systems[r], :random; rng=algs[r].rng)
-        seed_window!(systems[r], algs[r], energies, r)
-    end
-        n = length(systems)
-    for i in 1:n_iters
+    # ### Stage 2 — Wang-Landau with exchanges
+    #
+    # Nothing is measured here, deliberately. Wang-Landau is non-equilibrium while it runs: the
+    # weights are still being refined, so the chain has no stationary distribution and a time
+    # average over it estimates nothing. What the method produces is the density of states, and
+    # that lives in the converged weight table, read out in stage 3.
+    sweeps = 0                                         # one running count for the whole run
+    for iter in 1:n_iters
         for _ in 1:max_hchecks_per_iter
-            for step in 1:hcheck_interval
-                Threads.@threads for r in 1:n
-                    for _ in 1:L^2; spin_flip!(systems[r], algs[r]); end
-                    energies[r] = Float64(MCXSpins.energy(systems[r]))
+            for _ in 1:hcheck_interval
+                sweeps += 1
+                with_parallel(pop) do m, sys, alg
+                    sweep!(sys, alg, 1)
                 end
-                step % exch_interval == 0 && MonteCarloX.update!(rewl, energies)
+                sweeps % exch_interval == 0 && exchange!(pop, MCXSpins.energy)
             end
-            flat = fill(false, n)
-            Threads.@threads for r in 1:n
-                h = MonteCarloX.histogram(algs[r])
-                flat[r] = maximum(get_values(h)) > 0 &&
-                          flatness(h, extrema(get_centers(h))...; criterion=:mean_over_min) <= 1/flatness_p
-            end
-            all(flat) && break
+            # `combine` reduces over every worker: local flatness is not flatness.
+            with_parallel(pop; combine = &) do m, sys, alg
+                h = MonteCarloX.histogram(alg)
+                maximum(get_values(h)) > 0 &&
+                    flatness(h, support(alg)...; criterion = :mean_over_min) <= 1 / flatness_p
+            end && break
         end
-        Threads.@threads for r in 1:n
-            update_logweight!(algs[r])
-            i < n_iters && reset!(algs[r])
+        with_parallel(pop) do m, sys, alg
+            update_logweight!(alg)                     # halve ln f
+            iter < n_iters && reset!(alg)              # fresh histogram for the next iteration
         end
     end
 
-    merge_logdos(algs)
+    # ### Stage 3 — join the windows
+    #
+    # Every member contributes the histogram of what it visited and the log-weight it sampled
+    # under, and `wham` solves for the one log-density consistent with all of them.
+    # `exchange!` moved the tables between members, but that does not matter here: a table is
+    # paired with its own histogram, and a window's identity is carried by its own bins.
+    #
+    x, log_g = wham(pop)
+    return round.(Int, x), log_g
 end
 
 # ## 3. Comparison

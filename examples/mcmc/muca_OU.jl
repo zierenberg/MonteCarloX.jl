@@ -128,13 +128,13 @@ dist_direct = normalize(fit(Histogram, direct_samples, bins_T); mode = :pdf).wei
 function run_metropolis(β)
     sys  = OUTrajectory(Xoshiro(123); x0 = x0, μ = μ, D = D, θ = θ, dt = dt, T = T)
     alg  = MetropolisAlgorithm(Xoshiro(42), BoltzmannEnsemble(β = β))
-    meas_ts   = Measurements([:x_T => x_T => Float64[]], interval = 100)
-    meas_hist = Measurements([:x_T => x_T => fit(Histogram, [], bins_T)], interval = 1)
+    meas_ts   = Measurements((x_T = x_T,); interval = 100)
+    meas_hist = Measurements((x_T = x_T => fit(Histogram, [], bins_T),))
     for _ in 1:n_therm; update!(sys, alg); end
-    for i in 1:n_metro
+    for i in 1:n_metro                               # `step` is Base.step here (bin width)
         update!(sys, alg)
-        measure!(meas_hist, sys, i)
-        measure!(meas_ts, sys, i)
+        measure!(meas_hist, sys)                         # every step
+        measure!(meas_ts, sys, i)                    # every 100th: the interval needs a clock
     end
     return meas_ts[:x_T].data, density(meas_hist[:x_T].data.weights), sys
 end
@@ -145,16 +145,16 @@ is_dists  = [m[2] for m in metro]                    # biased terminal densities
 ## function barriers for the hot loops: one "sweep" = one trajectory update
 sweep!(sys, alg, n; kwargs...) = (for _ in 1:n; update!(sys, alg; kwargs...); end)
 function measured_sweeps!(sys, alg, meas, n)
-    for i in 1:n
+    for _ in 1:n
         update!(sys, alg)
-        measure!(meas, sys, i)
+        measure!(meas, sys)
     end
 end
 
 ## multicanonical with flat weights
 sys_muca0 = OUTrajectory(Xoshiro(123); x0 = x0, μ = μ, D = D, θ = θ, dt = dt, T = T)
 alg_muca0 = MetropolisHastingsAlgorithm(Xoshiro(100), MulticanonicalEnsemble(BinnedObject(bins_T, 0.0)))
-meas_muca0 = Measurements([:x_T => x_T => fit(Histogram, [], bins_T)], interval = 1)
+meas_muca0 = Measurements((x_T = x_T => fit(Histogram, [], bins_T),))
 sweep!(sys_muca0, alg_muca0, n_therm)
 measured_sweeps!(sys_muca0, alg_muca0, meas_muca0, n_muca)
 dist_flat = density(meas_muca0[:x_T].data.weights)

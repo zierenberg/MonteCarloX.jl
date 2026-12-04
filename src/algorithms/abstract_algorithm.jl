@@ -163,7 +163,7 @@ function _recorder(alg::AbstractMarkovChainMonteCarlo, obs::Symbol)
     return lw
 end
 
-for f in (:histogram, :visited, :modification_factor, :table)
+for f in (:histogram, :visited, :modification_factor, :table, :support)
     @eval $f(alg::AbstractMarkovChainMonteCarlo) = $f(_recorder(alg))
     @eval $f(alg::AbstractMarkovChainMonteCarlo, obs::Symbol) = $f(_recorder(alg, obs))
 end

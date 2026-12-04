@@ -75,10 +75,7 @@ function test_mcmc_1d_gaussian()
     alg = MetropolisHastingsAlgorithm(rng, logweight)
 
     bins = -10.0:0.1:10.0
-    measurements = Measurements([
-        :timeseries => (x->x) => Float64[],
-        :histogram => (x->x) => fit(Histogram, Float64[], bins)
-    ], interval=10)
+    measurements = Measurements((timeseries = (x->x), histogram = (x->x) => fit(Histogram, Float64[], bins)), interval=10)
 
     step = sigma
     function update(x::Float64, alg::MetropolisHastingsAlgorithm)::Float64
@@ -141,10 +138,7 @@ function test_mcmc_2d_gaussian()
 
     alg = MetropolisHastingsAlgorithm(rng, logweight)
 
-    measurements = Measurements([
-        :x => (s -> s[1]) => Float64[],
-        :y => (s -> s[2]) => Float64[]
-    ], interval=1)
+    measurements = Measurements((x = (s -> s[1]), y = (s -> s[2])), interval=1)
 
     function update(x::Vector{Float64}, alg::MetropolisHastingsAlgorithm)::Vector{Float64}
         x_new = x + randn(alg.rng, length(x))
@@ -195,9 +189,7 @@ function test_metropolis_temperature()
 
         alg = MetropolisAlgorithm(rng, BoltzmannEnsemble(β=β))
 
-        measurements = Measurements([
-            :timeseries => (x -> x) => Float64[]
-        ], interval=1)
+        measurements = Measurements((timeseries = (x -> x),), interval=1)
 
         function update(x::Float64, alg::MetropolisHastingsAlgorithm)::Float64
             x_new = x + randn(alg.rng) * 0.5
@@ -237,7 +229,7 @@ function test_mcmc_proposal_invariance()
     # narrow proposal
     rng_a = MersenneTwister(400)
     alg_a = MetropolisHastingsAlgorithm(rng_a, logweight)
-    measurements_a = Measurements([:timeseries => (x -> x) => Float64[]], interval=1)
+    measurements_a = Measurements((timeseries = (x -> x),), interval=1)
 
     function update_a(x::Float64, alg::MetropolisHastingsAlgorithm)::Float64
         x_new = x + randn(alg.rng) * 0.5
@@ -253,7 +245,7 @@ function test_mcmc_proposal_invariance()
     # wide proposal
     rng_b = MersenneTwister(400)
     alg_b = MetropolisHastingsAlgorithm(rng_b, logweight)
-    measurements_b = Measurements([:timeseries => (x -> x) => Float64[]], interval=1)
+    measurements_b = Measurements((timeseries = (x -> x),), interval=1)
 
     function update_b(x::Float64, alg::MetropolisHastingsAlgorithm)::Float64
         x_new = x + randn(alg.rng) * 2.0
