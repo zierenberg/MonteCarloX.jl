@@ -1,7 +1,7 @@
 # ── General spin_flip! ───────────────────────────────────────────────────────
 #
 # One local update for any AbstractSpinSystem through the standard hooks (propose_state →
-# delta_sys → delta_energy → accept! → modify!). The model hands the algorithm physical
+# delta_interactions → accept! → modify!). The model hands the algorithm physical
 # quantities, never a logweight: a linear ensemble (Boltzmann) takes the O(1) local ΔE
 # (accept!(alg, ΔE)); a nonlinear ensemble (multicanonical, Wang-Landau) takes the absolute
 # energies around the move (accept!(alg, E_old => E_new) — also drives visit recording). The
@@ -17,27 +17,51 @@
 # half-width: spin_flip!(sys, alg; Δθ) or spin_flip!(sys, alg, i; Δθ). The width is forwarded to
 # that spin type's propose_state; a discrete propose_state simply takes no extra argument.
 
-"""
-    accept_local!(alg, sys, ΔE) -> Bool
+# What a single-site flip changes, by name. The system owns the caches; the move owns the
+# delta rules, because only the move knows what it perturbs. The log-weight says which names it
+# needs (`terms`, `obsname`, `islinear`), so nothing unasked-for is computed -- all resolved at
+# compile time from the log-weight's type.
+#
+# `:arg` is MonteCarloX's unnamed default and means "the natural coordinate of this system",
+# which for spins is the energy. That assumption lives here, in the model package where it is
+# true, never in MonteCarloX.
 
-Adapter from a local energy change to an [`accept!`](@ref) decision. A linear log-weight takes
-`ΔE` directly; a nonlinear one needs the absolute energies. The branch is a compile-time
-constant. Override it for a driver that decides from the delta alone and carries no log-weight.
-"""
-@inline function accept_local!(alg::AbstractAcceptAlgorithm, sys, ΔE)
-    if islinear(logweight(alg))
-        return accept!(alg, ΔE)
-    else
-        E_old = energy(sys)
-        return accept!(alg, E_old => E_old + ΔE)
-    end
+@inline flip_value(sys, site, s_new, δs, ::Val{:E}) = energy(sys)
+@inline flip_delta(sys, site, s_new, δs, ::Val{:E}) = energy(sys.interactions, δs)
+
+@inline flip_value(sys, site, s_new, δs, ::Val{:arg}) = flip_value(sys, site, s_new, δs, Val(:E))
+@inline flip_delta(sys, site, s_new, δs, ::Val{:arg}) = flip_delta(sys, site, s_new, δs, Val(:E))
+
+# Anything an interaction term caches is an observable, reachable by its name: the delta is
+# already in δs, the absolute value is the term's cache.
+@inline function flip_delta(sys, site, s_new, δs, ::Val{name}) where {name}
+    haskey(δs, name) || throw(ArgumentError(
+        "a site flip has no rule for observable :$(name); it serves (:arg, :E, :M) and the " *
+        "interaction terms $(keys(δs)). A move that CONSERVES an observable says so with a " *
+        "zero delta, not by omitting it."))
+    return δs[name]
+end
+@inline flip_value(sys, site, s_new, δs, ::Val{name}) where {name} =
+    sys.interactions[name].cache.val
+
+# One term's entry: the delta where that term is linear, the endpoints where it is not.
+@inline function flip_entry(t, sys, site, s_new, δs)
+    v = Val(obsname(t))
+    Δ = flip_delta(sys, site, s_new, δs, v)
+    islinear(t) && return Δ
+    x = flip_value(sys, site, s_new, δs, v)
+    return x => x + Δ
 end
 
-# Apply a proposed new state at `site` through the shared hooks (delta_sys → accept → modify!).
+# Build exactly the deltas this log-weight declares, named by observable.
+@inline flip_deltas(lw, sys, site, s_new, δs) =
+    NamedTuple{observables(lw)}(map(t -> flip_entry(t, sys, site, s_new, δs), terms(lw)))
+
+# Apply a proposed new state at `site` through the shared hooks (delta_interactions → accept → modify!).
 @inline function _flip!(sys, alg::AbstractAcceptAlgorithm, site, s_new)
-    δs = delta_sys(sys, site, s_new)
-    ΔE = delta_energy(sys, site, s_new, δs)
-    accept_local!(alg, sys, ΔE) && modify!(sys, site, s_new, δs)
+    δs = delta_interactions(sys, site, s_new)
+    accepted = accept!(alg, flip_deltas(logweight(alg), sys, site, s_new, δs))
+    accepted && modify!(sys, site, s_new, δs)
     return nothing
 end
 

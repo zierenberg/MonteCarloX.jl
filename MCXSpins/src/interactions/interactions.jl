@@ -12,12 +12,12 @@
 # CHANGE PROTOCOL: a proposed spin change implies, for every interaction term, a DELTA — the
 # term's own change record (for cached terms the change of the coupling-free sum, for
 # cache-free asymmetric terms the dynamical ΔE itself). Deltas are computed exactly ONCE per
-# proposal and flow through the generic spin_flip! hooks (delta_sys → delta_energy →
+# proposal and flow through the generic spin_flip! hooks (delta_interactions →
 # accept! → modify!), so no partner sum is ever evaluated twice. Every interaction
 # implements
 #
 #     delta(t, spins, i, s_new)  — the term's delta for setting spin i to s_new
-#     delta_energy(t, δ)         — ΔE implied by δ (couplings are applied HERE)
+#     energy(t, δ)               — ΔE implied by δ (couplings are applied HERE)
 #     commit!(t, δ)              — apply δ on acceptance (default: cache.val += δ;
 #                                  no-op override for cache-free terms)
 #     energy(t)                  — O(1) from the cache
@@ -29,8 +29,8 @@
 #
 # SYMMETRY TRAIT: every interaction declares symmetry() ∈ {SymmetricCoupling,
 # AsymmetricCoupling}. Symmetric terms derive from a proper Hamiltonian; their caches are
-# exact energy bookkeeping and they contribute to hamiltonian_energy(sys). Asymmetric terms
-# break detailed balance and have NO Hamiltonian — they are CACHE-FREE, and energy(t) throws.
+# exact energy bookkeeping. Asymmetric terms break detailed balance and have NO Hamiltonian —
+# they are CACHE-FREE, and energy(t) throws.
 # Energy-like quantities for such systems (e.g. ½ΣᵢEᵢ) are OBSERVABLES: compute them from the
 # spins in measurement code, they do not belong in the system.
 
@@ -78,13 +78,51 @@ end
 #     chain stays Int (an empty base case would inject `+ 0.0` and promote — losing the
 #     tabulated-acceptance property) .
 
+# Default observable name per interaction type: the coupling-free sum the term caches IS an
+# observable, it just needs saying. A model carrying two terms of the same type must name them
+# at construction -- `SpinSystem(spintype, (E_nn = …, E_nnn = …), N)`.
+function obsname end
+
+# CONSTRUCTION-TIME SHAPE AGREEMENT: a term's data lives either in spin space (a uniform
+# field) or per site (a site-dependent field, a coupling matrix), and only the assembled system
+# knows the spin type and the site count. Checking there turns what would otherwise surface as
+# a BoundsError or a MethodError at the first update into a message at construction. Default:
+# nothing to agree on.
+check_shape(::AbstractInteraction, spintype, N) = nothing
+check_shape(ints::NamedTuple, spintype, N) =
+    (foreach(t -> check_shape(t, spintype, N), values(ints)); nothing)
+
+# Does `h` live in the same space as a spin, i.e. is ⟨σ, h⟩ defined?
+_in_spin_space(spintype, h) = applicable(_dot, one_state(spintype), h)
+
+named_interactions(ints::NamedTuple) = ints
+function named_interactions(ints::Tuple)
+    names = map(obsname, ints)
+    allunique(names) || throw(ArgumentError(
+        "two interactions share the default observable name; name them at construction, " *
+        "e.g. SpinSystem(spintype, (E_nn = pair1, E_nnn = pair2), N). Got $(names)."))
+    return NamedTuple{names}(ints)
+end
+
+# The named forms delegate to the positional ones, so the unrolled recursion and its
+# Int-preserving `Tuple{Any}` base cases below stay exactly as they are.
+@inline delta(ints::NamedTuple, spins, i, s_new) =
+    NamedTuple{keys(ints)}(delta(values(ints), spins, i, s_new))
+@inline energy(ints::NamedTuple, δs::NamedTuple) = energy(values(ints), values(δs))
+@inline commit!(ints::NamedTuple, δs::NamedTuple) = commit!(values(ints), values(δs))
+@inline energy(ints::NamedTuple) = energy(values(ints))
+@inline partners(ints::NamedTuple, i) = partners(values(ints), i)
+@inline recompute!(ints::NamedTuple, spins) = recompute!(values(ints), spins)
+@inline symmetry(ints::NamedTuple) = symmetry(values(ints))
+@inline is_hamiltonian(ints::NamedTuple) = is_hamiltonian(values(ints))
+
 @inline delta(ints::Tuple, spins, i, s_new) =
     (delta(first(ints), spins, i, s_new), delta(Base.tail(ints), spins, i, s_new)...)
 @inline delta(::Tuple{}, spins, i, s_new) = ()
 
-@inline delta_energy(ints::Tuple{Any}, δs::Tuple{Any}) = delta_energy(ints[1], δs[1])
-@inline delta_energy(ints::Tuple, δs::Tuple) =
-    delta_energy(first(ints), first(δs)) + delta_energy(Base.tail(ints), Base.tail(δs))
+@inline energy(ints::Tuple{Any}, δs::Tuple{Any}) = energy(ints[1], δs[1])
+@inline energy(ints::Tuple, δs::Tuple) =
+    energy(first(ints), first(δs)) + energy(Base.tail(ints), Base.tail(δs))
 
 @inline commit!(ints::Tuple, δs::Tuple) =
     (commit!(first(ints), first(δs)); commit!(Base.tail(ints), Base.tail(δs)))
@@ -92,17 +130,6 @@ end
 
 @inline energy(ints::Tuple{Any}) = energy(ints[1])
 @inline energy(ints::Tuple) = energy(first(ints)) + energy(Base.tail(ints))
-
-# Hamiltonian bookkeeping: only symmetric interactions constitute a proper energy. This is
-# the quantity multicanonical / reweighting methods may use (e.g. muca in the crystal-field
-# term of the nonreciprocal Blume–Capel, where that term IS a proper function of state).
-# (Float base case is fine here: the result mixes couplings and is Float anyway.)
-@inline hamiltonian_energy(ints::Tuple) =
-    hamiltonian_energy(first(ints)) + hamiltonian_energy(Base.tail(ints))
-@inline hamiltonian_energy(::Tuple{}) = 0.0
-@inline hamiltonian_energy(t::AbstractInteraction) = hamiltonian_energy(symmetry(t), t)
-@inline hamiltonian_energy(::SymmetricCoupling, t) = energy(t)
-@inline hamiltonian_energy(::AsymmetricCoupling, t) = 0.0
 
 # ── Partner queries (setup/observable utilities — not hot-path) ───────────────
 

@@ -9,7 +9,11 @@ end
 
 MonteCarloX.nsites(sys::ToyParamagnet) = length(sys.spins)
 MonteCarloX.local_states(sys::ToyParamagnet, i) = (Int8(-sys.spins[i]),)
-MonteCarloX.delta_energy(sys::ToyParamagnet, i, s_new) = sys.h * (Int(s_new) - Int(sys.spins[i]))
+# the toy serves the unnamed default coordinate :arg (and :E, the same thing here)
+MonteCarloX.delta_observable(sys::ToyParamagnet, ::Val{:arg}, i, s_new) =
+    sys.h * (Int(s_new) - Int(sys.spins[i]))
+MonteCarloX.delta_observable(sys::ToyParamagnet, ::Val{:E}, i, s_new) =
+    MonteCarloX.delta_observable(sys, Val(:arg), i, s_new)
 MonteCarloX.modify!(sys::ToyParamagnet, i::Int, s_new::Int8) = (sys.spins[i] = s_new; nothing)
 MonteCarloX.partners(::ToyParamagnet, i) = ()
 

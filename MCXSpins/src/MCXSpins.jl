@@ -21,8 +21,7 @@ lattice), a `SimpleGraph`, or a sparse J_ij matrix:
 
 # Interface (required for spin_flip!)
     propose_state(rng, sys, i, params...) -> new spin state
-    delta_sys(sys, i, s_new)            -> delta payload (optional; defaults to nothing)
-    delta_energy(sys, i, s_new, δs)     -> energy change
+    delta_interactions(sys, i, s_new)   -> one delta per term (optional)
     modify!(sys, i, s_new, δs)          -> apply change
 
 # Updates
@@ -31,7 +30,7 @@ lattice), a `SimpleGraph`, or a sparse J_ij matrix:
 so `SiteEvents(sys, NFoldRates(β=β))` under `Gillespie` gives the n-fold way out of the box.
 
 # Observables
-`energy`, `magnetization`, `hamiltonian_energy`, `structure_factor`, `correlation_length`
+`energy`, `magnetization`, `structure_factor`, `correlation_length`
 """
 module MCXSpins
 
@@ -39,7 +38,7 @@ using Random
 using Graphs
 using SparseArrays: SparseMatrixCSC, sparse
 using LinearAlgebra: issymmetric, dot
-using StaticArrays: SVector
+using StaticArrays: SVector, StaticVector
 using MonteCarloX: AbstractSystem,
                    AbstractAcceptAlgorithm,
                    AbstractSelectAlgorithm,
@@ -47,20 +46,19 @@ using MonteCarloX: AbstractSystem,
                    BinnedObject,
                    accept!,
                    resample!,
-                   ensemble,
                    logweight,
                    islinear,
                    logistic
 
 import MonteCarloX
-import MonteCarloX: modify!, init!, delta_energy, partners, local_states, nsites
+import MonteCarloX: modify!, init!, partners, local_states, nsites
+import MonteCarloX: terms, obsname, observables
 using MonteCarloX: assert_linear
 
 # -- Abstractions ---------------------------------------------------------------
 
 include("abstractions.jl")
-export  accept_local!,
-        AbstractSpinSystem,
+export  AbstractSpinSystem,
         pick_site,
         propose_state
 
@@ -93,19 +91,17 @@ export  AbstractInteraction,
         SymmetricCoupling,
         AsymmetricCoupling,
         symmetry,
-        partners,
-        hamiltonian_energy
+        partners
 
 # -- The composed system and the model one-liners ---------------------------------
 
 include("systems/spin_system.jl")
 export  SpinSystem,
         is_hamiltonian,
-        set_spins!,
         geometry,
         energy,
         magnetization,
-        delta_energy
+        delta_interactions
 
 include("systems/ising.jl")
 include("systems/blume_capel.jl")

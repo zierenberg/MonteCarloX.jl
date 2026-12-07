@@ -4,7 +4,7 @@
 # combination of them (src/ensembles/presets.jl). Every log-weight is callable, so
 # the object and its partial application are the same thing: lw(x) == logweight(lw, x).
 #
-# The observable name exists only to route a multi-observable payload. With a single
+# The observable name exists only to route the fields of a multi-observable move. With a single
 # coordinate there is nothing to route, so the name defaults to :arg and is required only
 # where a CompositeLogWeight spans more than one coordinate.
 
@@ -31,7 +31,7 @@ obsname(::AbstractLogWeight) = DEFAULT_OBSERVABLE
 """
     observables(lw) -> Tuple{Symbol}
 
-The observables a payload must supply, in declaration order.
+The observables a move must supply deltas for, in declaration order.
 """
 observables(lw::AbstractLogWeight) = (obsname(lw),)
 

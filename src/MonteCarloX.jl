@@ -16,7 +16,7 @@ export  AbstractSystem,
         nsites,
         local_states,
         partners,
-        delta_energy
+        delta_observable
 
 include("infrastructure/binned_object.jl")
 export  BinnedObject,

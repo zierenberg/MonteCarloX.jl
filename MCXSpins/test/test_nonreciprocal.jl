@@ -49,10 +49,10 @@ end
     nr = VisionConeIsingSystem([6, 6]; κ=0.0, J=1)
     init!(nr, :random, rng=rng)
     eq = IsingSystem([6, 6]; J=1)
-    set_spins!(eq, nr.spins)
+    init!(eq, nr.spins)
 
-    dev = maximum(abs(delta_energy(nr, i, Int8(-nr.spins[i])) -
-                      delta_energy(eq, i, Int8(-eq.spins[i]))) for i in 1:36)
+    dE(s, i) = MonteCarloX.delta_observable(s, Val(:E), i, Int8(-s.spins[i]))
+    dev = maximum(abs(dE(nr, i) - dE(eq, i)) for i in 1:36)
     @test dev == 0
 
     alg_nr = GlauberAlgorithm(MersenneTwister(5), BoltzmannEnsemble(β=0.5))
@@ -68,7 +68,7 @@ end
     nb = VisionConeBlumeCapelSystem([6, 6]; κ=0.0, D=0.75, J=1)
     init!(nb, :random, rng=rng)
     bc = BlumeCapelSystem([6, 6]; J=1, D=0.75)
-    set_spins!(bc, nb.spins)
+    init!(bc, nb.spins)
     alg_nb = GlauberAlgorithm(MersenneTwister(6), BoltzmannEnsemble(β=0.5))
     alg_bc = GlauberAlgorithm(MersenneTwister(6), BoltzmannEnsemble(β=0.5))
     for _ in 1:50 * 36
@@ -76,7 +76,8 @@ end
         spin_flip!(bc, alg_bc)
     end
     @test nb.spins == bc.spins
-    @test hamiltonian_energy(nb) ≈ energy(bc)   # pair + crystal-field parts match (h = 0)
+    # pair + crystal-field parts match (h = 0) — named explicitly, since the cone term has no energy
+    @test energy(nb.interactions.E_pair) + energy(nb.interactions.M2) ≈ energy(bc)
 end
 
 @testset "Vision-cone asymmetry" begin
@@ -122,7 +123,7 @@ end
         # caches stay consistent with a full recompute
         @test magnetization(sys) == sum(Int, sys.spins)
         @test sys.interactions[3].cache.val == sum(s -> Int(s)^2, sys.spins)
-        @test isfinite(hamiltonian_energy(sys))
+        @test isfinite(energy(sys.interactions.E_pair) + energy(sys.interactions.M2))
         @test_throws ErrorException energy(sys)                 # no Hamiltonian, by design
         @test correlation_length(sys) >= 0.0
     end

@@ -83,8 +83,6 @@ println("Acceptance rate: ", acceptance_rate(alg))
   non-Hamiltonian systems); `full=true` recomputes
 - `magnetization(sys; full=false)`: Σσ (Int for discrete, ComplexF64 for XY, `SVector{3,Float64}` for
   Heisenberg)
-- `hamiltonian_energy(sys)`: energy of the symmetric terms only (valid multicanonical
-  coordinate for nonreciprocal systems)
 - `structure_factor(sys, d)`, `correlation_length(sys)`: lattice observables via the
   passive `geometry(sys)` metadata
 - `delta_energy(sys, i, s_new)`: energy change of a proposed update

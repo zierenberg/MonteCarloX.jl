@@ -4,7 +4,7 @@
 Sum of log-weights, `ln w = Σ fₖ(Oₖ)`, built with `+`. Observables may repeat, so `terms` is
 the accessor rather than indexing by name.
 
-Evaluating one that spans several observables needs the named payload, which is not built yet.
+Evaluating one that spans several observables needs the named deltas, which are not built yet.
 """
 struct CompositeLogWeight{names,T<:Tuple} <: AbstractLogWeight
     terms::T
@@ -37,7 +37,7 @@ Base.:+(a::AbstractLogWeight, b::AbstractLogWeight) = CompositeLogWeight((terms(
 # `observables` is a type parameter, so `allequal` folds to a constant and the throw is dead
 # code — unlike `length(unique(...))`, which allocated a Vector on every call.
 @inline _one_observable(lw) = allequal(observables(lw)) ? nothing : throw(ArgumentError(
-    "this log-weight spans $(observables(lw)); evaluating it needs the named payload"))
+    "this log-weight spans $(observables(lw)); evaluating it needs the named deltas"))
 
 @inline function logweight(lw::CompositeLogWeight, x)
     _one_observable(lw)

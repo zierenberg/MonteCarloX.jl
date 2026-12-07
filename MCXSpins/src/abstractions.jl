@@ -5,26 +5,35 @@ Base type for spin systems. The update functions drive any subtype through the h
 
     propose_state(rng, sys, i, params...) -> new spin state (continuous spins take a trailing
                                            step width, e.g. the XY rotation half-width Δθ)
-    delta_sys(sys, i, s_new)            -> delta payload (defaults to `nothing`)
-    delta_energy(sys, i, s_new, δs)     -> energy change (default ignores the payload)
-    modify!(sys, i, s_new, δs)          -> apply change (default ignores the payload)
+    delta_interactions(sys, i, s_new)   -> δs: what the move would change, one delta per
+                                           interaction term (defaults to `nothing`)
 
-The payload lets a system compute per-term deltas ONCE and reuse them in both the accept
-decision and the commit. The four-argument `delta_energy`/`modify!` are called only by the
-system-level updates; the three-argument `modify!(sys, i, s_new)` stays the raw-state entry
-point (heat bath, n-fold way, tests).
+    modify!(sys, i, s_new, δs)          -> write the new state and add those deltas to the
+                                           term caches
+    modify!(sys, i, s_new)              -> the same commit for a caller holding no δs: it
+                                           computes one and forwards to the form above
+
+`δs` is the move's bookkeeping, computed once and used twice: the update reads from it the
+numbers that score the move (what `accept!` is given), and on acceptance hands the same `δs`
+to `modify!`, which commits it. No interaction term is evaluated twice per step.
+
+There is one modify path, with two entry points. The four-argument form is for callers that
+already hold `δs` — the accept/reject updates, which needed it to score the move anyway. The
+three-argument form is what MonteCarloX itself calls (heat bath, n-fold way, tests): core
+decides a move from the site interface alone and cannot speak of interaction terms, so it
+names only the new state and lets the system work out the deltas.
 """
 abstract type AbstractSpinSystem <: AbstractSystem end
 
 """
-    delta_sys(sys, i, s_new)
+    delta_interactions(sys, i, s_new)
 
-Prepare a system-specific delta payload for setting site `i` to `s_new`. Default: `nothing`
+Per-term deltas (`δs`) for setting site `i` to `s_new`, system specific. Default: `nothing`
 (the fallback hooks below then route to the raw-state methods).
 """
-@inline delta_sys(sys::AbstractSpinSystem, i, s_new) = nothing
+@inline delta_interactions(sys::AbstractSpinSystem, i, s_new) = nothing
 
-@inline delta_energy(sys::AbstractSpinSystem, i, s_new, ::Nothing) = delta_energy(sys, i, s_new)
+
 @inline MonteCarloX.modify!(sys::AbstractSpinSystem, i, s_new, ::Nothing) = modify!(sys, i, s_new)
 
 """

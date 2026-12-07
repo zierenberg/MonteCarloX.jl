@@ -9,21 +9,25 @@ import Graphs
 
 test_lattice_J(dims, rng; directed=false) = lattice_random_J(Tuple(dims), rng; directed=directed)
 
+"Energy of the symmetric terms only — what is defined for a system whose total energy is not."
+symmetric_energy(sys) = sum(MCXSpins.energy(t) for t in sys.interactions
+                            if MCXSpins.symmetry(t) isa MCXSpins.SymmetricCoupling)
+
 "Cache exactness: O(1) caches against a fresh O(N) recompute."
 function cache_drift(sys)
-    E_cached = MCXSpins.is_hamiltonian(sys) ? energy(sys) : hamiltonian_energy(sys)
+    cached(s) = MCXSpins.is_hamiltonian(s) ? energy(s) : symmetric_energy(s)
+    E_cached = cached(sys)
     MCXSpins.recompute_all!(sys)
-    E_fresh = MCXSpins.is_hamiltonian(sys) ? energy(sys) : hamiltonian_energy(sys)
-    return abs(E_cached - E_fresh)
+    return abs(E_cached - cached(sys))
 end
 
-"delta_energy against recomputed energy differences over random accepted moves."
+"the energy walk against recomputed energy differences over random accepted moves."
 function finite_diff_dev(sys, rng, nmoves, prop_args...)
     dev = 0.0
     for _ in 1:nmoves
         i = rand(rng, 1:length(sys.spins))
         s_new = propose_state(rng, sys, i, prop_args...)
-        d = delta_energy(sys, i, s_new)
+        d = MonteCarloX.delta_observable(sys, Val(:E), i, s_new)
         E0 = energy(sys; full=true)
         MonteCarloX.modify!(sys, i, s_new)
         E1 = energy(sys; full=true)
@@ -108,6 +112,33 @@ end
     init!(hsys, :random, rng=rng)
     @test finite_diff_dev(hsys, MersenneTwister(4), 100) < 1e-9
 
+    # A uniform field in spin space: an SVector is ONE element of spin space, so it is the
+    # uniform kind (and takes over the :M term), unlike a per-site Vector of field values.
+    hfield = SpinSystem(HeisenbergSpin(),
+                        (PairInteraction(1.0, MCXSpins._init_partners([4, 4]), MCXSpins.Cache(0.0)),
+                         ExternalField(SVector(0.0, 0.0, 0.5))), 16)
+    @test keys(hfield.interactions) == (:E_pair, :M)
+    @test MCXSpins.obsname(hfield.interactions.M) == :M
+    @test energy(hfield) ≈ -2.0 * 16 - 0.5 * 16          # aligned along +z: pair + field
+    init!(hfield, :random, rng=rng)
+    @test finite_diff_dev(hfield, MersenneTwister(14), 100) < 1e-9
+    @test cache_drift(hfield) < 1e-12
+
+    # the same numbers spelled per site must stay the site-dependent kind
+    hpersite = ExternalField(fill(SVector(0.0, 0.0, 0.5), 16))
+    @test MCXSpins.obsname(hpersite) == :E_field
+    @test SpinSystem(HeisenbergSpin(),
+                     (PairInteraction(1.0, MCXSpins._init_partners([4, 4]), MCXSpins.Cache(0.0)),
+                      hpersite), 16) isa SpinSystem
+
+    # shape disagreements are caught at construction, not at the first update
+    pair16() = PairInteraction(1.0, MCXSpins._init_partners([4, 4]), MCXSpins.Cache(0.0))
+    @test_throws ArgumentError SpinSystem(HeisenbergSpin(),      # 9 field entries, 16 sites
+                                          (pair16(), ExternalField(fill(SVector(0.0, 0.0, 0.5), 9))), 16)
+    @test_throws ArgumentError SpinSystem(Spin(1//2),            # spin-space mismatch
+                                          (PairInteraction(1, MCXSpins._init_partners([4, 4])),
+                                           ExternalField(SVector(0.0, 0.0, 0.5))), 16)
+
     ξ = rand(MersenneTwister(12), Int8[-1, 1], 60, 3)
     hop = HopfieldSystem(ξ)
     init!(hop, :random, rng=rng)
@@ -127,8 +158,12 @@ end
     init!(nrbc, :random, rng=rng)
     @test !is_hamiltonian(nrbc)
     @test_throws ErrorException energy(nrbc)
-    # hamiltonian part = pair + crystal-field terms (valid muca coordinates); cone excluded
-    @test hamiltonian_energy(nrbc) ≈ energy(nrbc.interactions[1]) + energy(nrbc.interactions[3])
+    # the pair and crystal-field terms are the symmetric ones (valid muca coordinates); the
+    # cone term is asymmetric and cache-free, so it is excluded from any energy
+    @test MCXSpins.symmetry(nrbc.interactions.E_pair) isa MCXSpins.SymmetricCoupling
+    @test MCXSpins.symmetry(nrbc.interactions.M2) isa MCXSpins.SymmetricCoupling
+    @test !(MCXSpins.symmetry(nrbc.interactions.E_cone) isa MCXSpins.SymmetricCoupling)
+    @test symmetric_energy(nrbc) ≈ energy(nrbc.interactions.E_pair) + energy(nrbc.interactions.M2)
     run_flips!(nrbc, GlauberAlgorithm(MersenneTwister(7), BoltzmannEnsemble(β=0.6)), 5000)
     @test cache_drift(nrbc) == 0
 
@@ -277,7 +312,7 @@ end
             j = nb[rand(rngk, 1:length(nb))]
             si, sj = sysk.spins[i], sysk.spins[j]
             δs = MCXSpins.delta(sysk.interactions, sysk.spins, (i, j), (sj, si))
-            d = delta_energy(sysk.interactions, δs)
+            d = MCXSpins.energy(sysk.interactions, δs)
             E0 = energy(sysk; full=true)
             MCXSpins.commit!(sysk.interactions, δs)
             sysk.spins[i] = sj
@@ -293,7 +328,7 @@ end
     βk = 0.7
     ek_exact = exact_ising_avg_e(3, βk; M=1)
     ksys = IsingSystem([3, 3])
-    set_spins!(ksys, Int8[1, 1, 1, 1, 1, -1, -1, -1, -1])          # Σσ = +1 start
+    init!(ksys, Int8[1, 1, 1, 1, 1, -1, -1, -1, -1])          # Σσ = +1 start
     algk = MetropolisAlgorithm(MersenneTwister(44), BoltzmannEnsemble(β=βk))
     for _ in 1:20_000
         spin_exchange!(ksys, algk)
@@ -310,7 +345,7 @@ end
     # Gate: the cone term defines no two-site delta — Kawasaki on a vision-cone system
     # refuses. (Checkerboard start: every neighbor pair is unequal, so the swap is attempted.)
     nr = VisionConeIsingSystem([4, 4]; κ=0.3)
-    set_spins!(nr, Int8[(-1)^(x + y) for y in 1:4 for x in 1:4])
+    init!(nr, Int8[(-1)^(x + y) for y in 1:4 for x in 1:4])
     @test_throws ErrorException spin_exchange!(nr, algk)
 end
 

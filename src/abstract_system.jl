@@ -7,8 +7,10 @@ abstract type AbstractSystem end
 
 """
     init!(sys::AbstractSystem, type::Symbol; kwargs...)
+    init!(sys::AbstractSystem, state)
 
-Initialize the state of a system. Concrete methods are provided by
+Initialize the state of a system, either from a named scheme (`:random`, `:up`, …) or from an
+explicit configuration where the system supports one. Concrete methods are provided by
 companion packages (MCXSpins, MCXSoftMatter, MCXLatticeMatter).
 """
 function init! end
@@ -17,7 +19,7 @@ function init! end
 # The contract a model implements to drive local-transition dynamics: SiteEvents /
 # NFoldRates (n-fold way, contact processes) and HeatBath. Concrete methods are
 # provided by companion packages; NFoldRates and HeatBath additionally need
-# `delta_energy`, and applying a move goes through `modify!(sys, i, s_new)`.
+# `delta_observable`, and applying a move goes through `modify!(sys, i, s_new)`.
 
 """
     nsites(sys)
@@ -41,9 +43,14 @@ Sites whose rates are invalidated when site `i` changes (its interaction neighbo
 function partners end
 
 """
-    delta_energy(sys, i, s_new)
+    delta_observable(sys, ::Val{name}, i, s_new)
 
-Energy change from setting site `i` to `s_new`. Needed by rate rules that read a Boltzmann
-weight (`NFoldRates`, `HeatBath`).
+Change of the observable `name` if site `i` takes `s_new`. The algorithm asks for whatever its
+log-weight is defined over, so the sampled coordinate is never assumed to be energy: a
+multimagnetic target asks for `:M`, a Boltzmann one for `:E`.
+
+Needed by the rules that read a weight from a local change -- [`NFoldRates`](@ref) and
+[`HeatBathAlgorithm`](@ref), both of which require a linear log-weight and so need only the
+difference, never the absolute value.
 """
-function delta_energy end
+function delta_observable end

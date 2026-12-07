@@ -47,12 +47,12 @@ function test_accept_is_allocation_free()
         ("multicanonical",     MetropolisHastingsAlgorithm(Xoshiro(1), MulticanonicalEnsemble(0:1.0:100)), 50.0 => 51.0),
         ("Wang-Landau",        MetropolisHastingsAlgorithm(Xoshiro(1), WangLandauEnsemble(0:1.0:100)), 50.0 => 51.0),
         ("SAMC",               MetropolisHastingsAlgorithm(Xoshiro(1), SAMCEnsemble(0:1.0:100)), 50.0 => 51.0),
-        ("payload, 2 obs",     MetropolisHastingsAlgorithm(Xoshiro(1),
+        ("deltas, 2 obs",      MetropolisHastingsAlgorithm(Xoshiro(1),
                                    BoltzmannEnsemble(:E_pair; β = 0.5) + MulticanonicalEnsemble(:M2, 0:1.0:100)),
                                (E_pair = -1.0, M2 = 50.0 => 51.0)),
     )
-    for (name, alg, payload) in cases
-        n = allocs(accept!, alg, payload)
+    for (name, alg, deltas) in cases
+        n = allocs(accept!, alg, deltas)
         pass &= check(n == 0, "accept! allocates nothing — $name (got $n bytes)\n")
     end
     return pass

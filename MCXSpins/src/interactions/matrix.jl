@@ -37,7 +37,7 @@ end
 
 @inline delta(t::PairInteractionMatrix, spins, i, s_new) =
     _dot(s_new - (@inbounds spins[i]), partner_sum(t.J, spins, i))
-@inline delta_energy(::PairInteractionMatrix, δ) = -δ
+@inline energy(::PairInteractionMatrix, δ) = -δ
 @inline commit!(::PairInteractionMatrix{TJ,AsymmetricCoupling}, δ) where TJ = nothing
 
 energy(t::PairInteractionMatrix{TJ,SymmetricCoupling}) where TJ = -t.cache.val
@@ -73,3 +73,13 @@ end
 
 delta(::PairInteractionMatrix{TJ,AsymmetricCoupling}, spins, ::NTuple{2,Int}, ::NTuple{2}) where TJ =
     error("two-site exchange: asymmetric J_ij has no Hamiltonian")
+
+# the observable this term caches
+obsname(::PairInteractionMatrix) = :E_pair
+
+# Shape agreement (checked once, at system construction).
+function check_shape(t::PairInteractionMatrix, spintype, N)
+    size(t.J, 1) == N || throw(ArgumentError(
+        "coupling matrix is $(size(t.J, 1))×$(size(t.J, 2)) but the system has $N sites"))
+    return nothing
+end

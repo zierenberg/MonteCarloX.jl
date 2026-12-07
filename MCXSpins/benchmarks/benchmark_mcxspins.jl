@@ -8,7 +8,7 @@
 #   C         — the identical physics as a standalone compiled C program
 #               (references/ising_cpu_modes.c): typewriter sweep, tabulated or continuous
 #               acceptance, mt/xoshiro RNG. The true ceiling; skipped if no `cc` is found.
-#   MCX table — composed SpinSystem + TableMetropolis (tabulated acceptance, random site,
+#   MCX table — composed SpinSystem + IsingTableMetropolis (tabulated acceptance, random site,
 #               full delta/cache bookkeeping)
 #   MCX cont  — composed SpinSystem + MetropolisAlgorithm (continuous exp() acceptance)
 #
@@ -109,33 +109,30 @@ end
 # NOT part of MCXSpins: the acceptance table silently assumes the Ising ΔE spectrum, which is
 # too easy to misuse outside a benchmark.
 
-mutable struct TableMetropolis{R<:AbstractRNG} <: MonteCarloX.AbstractMarkovChainMonteCarlo
-    rng::R
-    p4::Float64
-    p8::Float64
-    steps::Int
-    accepted::Int
+mutable struct IsingTableMetropolis{E,R<:AbstractRNG} <: AbstractAcceptAlgorithm
+    rng       :: R
+    logweight :: E     # the target, which is what makes spin_flip! deliver the local ΔE
+    p4        :: Float64
+    p8        :: Float64
+    steps     :: Int
+    accepted  :: Int
 end
-TableMetropolis(rng::AbstractRNG; β::Real) = TableMetropolis(rng, exp(-4β), exp(-8β), 0, 0)
 
-# The scalar passed to accept! IS the integer ΔE (not a logR) — a specialized fast path.
-@inline function MonteCarloX.accept!(alg::TableMetropolis, dE::Int)
+IsingTableMetropolis(rng::AbstractRNG; β::Real) =
+    IsingTableMetropolis(rng, BoltzmannEnsemble(β=β), exp(-4β), exp(-8β), 0, 0)
+
+# One field per observable the target declares — a Boltzmann weight on the energy declares
+# only `:E`, so the table reads the integer ΔE off that field and never calls exp().
+@inline function MonteCarloX.accept!(alg::IsingTableMetropolis, Δ::NamedTuple)
+    dE = Δ.E
     alg.steps += 1
     dE <= 0 && (alg.accepted += 1; return true)
-    p = dE == 4 ? alg.p4 : alg.p8
-    accepted = rand(alg.rng) < p
-    alg.accepted += accepted
-    return accepted
+    p   = dE == 4 ? alg.p4 : alg.p8
+    acc = rand(alg.rng) < p
+    alg.accepted += acc
+    return acc
 end
 
-@inline function MCXSpins.spin_flip!(sys::MCXSpins.AbstractSpinSystem, alg::TableMetropolis)
-    i = pick_site(alg.rng, length(sys.spins))
-    s_new = propose_state(alg.rng, sys, i)
-    δs = MCXSpins.delta_sys(sys, i, s_new)
-    ΔE = delta_energy(sys, i, s_new, δs)
-    MonteCarloX.accept!(alg, ΔE) && modify!(sys, i, s_new, δs)
-    return nothing
-end
 
 # ── Hand-rolled speed ceiling: inlined typewriter sweep, tabulated acceptance ──
 
@@ -281,12 +278,12 @@ function main()
     sys_tbl_x = IsingSystem([64, 64])
     init!(sys_tbl_x, :random; rng=Xoshiro(seed))
     push!(results, benchmark_case("MCX ising 64x64", "table", "xoshiro", seed, BETA_ISING, sys_tbl_x,
-                                  TableMetropolis(Xoshiro(seed); β=BETA_ISING)))
+                                  IsingTableMetropolis(Xoshiro(seed); β=BETA_ISING)))
 
     sys_tbl_m = IsingSystem([64, 64])
     init!(sys_tbl_m, :random; rng=MersenneTwister(seed))
     push!(results, benchmark_case("MCX ising 64x64", "table", "mt", seed, BETA_ISING, sys_tbl_m,
-                                  TableMetropolis(MersenneTwister(seed); β=BETA_ISING)))
+                                  IsingTableMetropolis(MersenneTwister(seed); β=BETA_ISING)))
 
     sys_cont_x = IsingSystem([64, 64])
     init!(sys_cont_x, :random; rng=Xoshiro(seed))

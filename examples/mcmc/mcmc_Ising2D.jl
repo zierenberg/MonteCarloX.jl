@@ -14,16 +14,6 @@ using Random, StatsBase, Plots, BenchmarkTools
 using MonteCarloX, MCXSpins
 using Graphs, SparseArrays
 
-therm_sweeps     = 1_000;
-prod_sweeps      = 10_000;
-measure_interval = 10;
-
-# ## Parameters
-
-L    = 8;
-β    = 0.44;
-seed = 42;
-
 # ## System implementations
 #
 # **MonteCarloX.jl** provides several ways to represent the 2D Ising model,
@@ -33,19 +23,25 @@ seed = 42;
 # - `IsingSystem(graph)`: arbitrary graph, Vector neighbors
 # - `IsingSystem(J)`: sparse coupling matrix, arbitrary topology
 #
-# We benchmark a single `spin_flip!` step for each.
+# The problem: an ``L \times L`` lattice at inverse temperature ``\beta`` just below the
+# critical ``\beta_c = \ln(1+\sqrt2)/2 \approx 0.4407``. One seed feeds every run below, so
+# all algorithms start from the same configuration and the same random stream.
 
-alg_bench = MetropolisAlgorithm(Xoshiro(seed), BoltzmannEnsemble(β=β))
+L    = 8;
+β    = 0.44;
+seed = 42;
 
 sys_lattice = IsingSystem([L, L])
 init!(sys_lattice, :random, rng=Xoshiro(seed))
 
-sys_graph  = IsingSystem(Graphs.SimpleGraphs.grid([L, L]; periodic=true))
+grid_graph = Graphs.SimpleGraphs.grid([L, L]; periodic=true)
+sys_graph  = IsingSystem(grid_graph)
 init!(sys_graph,  :random, rng=Xoshiro(seed))
 
-grid_graph = Graphs.SimpleGraphs.grid([L, L]; periodic=true)
 sys_matrix = IsingSystem(SparseMatrixCSC{Float64,Int}(adjacency_matrix(grid_graph)))
 init!(sys_matrix, :random, rng=Xoshiro(seed))
+
+alg_bench = MetropolisAlgorithm(Xoshiro(seed), BoltzmannEnsemble(β=β))
 
 println("Lattice Ising (NTuple neighbors):")
 @btime spin_flip!($sys_lattice, $alg_bench)
@@ -61,33 +57,36 @@ println("Matrix-coupling Ising:")
 # ## Custom acceptance rule
 #
 # For the 2D Ising model ``\Delta E \in \{-8,-4,0,4,8\}``, so the two non-trivial
-# acceptance probabilities can be precomputed and `exp` never called in the loop. Extending
-# **MonteCarloX.jl** with such a driver takes two methods: `accept!`, and `accept_local!` to
-# say the delta alone suffices. `spin_flip!` dispatches on `AbstractAcceptAlgorithm`, so the
-# hook chain (`propose_state` → `delta_sys` → `delta_energy` → `accept!` → `modify!`) is
-# inherited.
+# acceptance probabilities can be precomputed and `exp` never called in the loop. Such a
+# driver joins **MonteCarloX.jl** as an `AbstractAcceptAlgorithm` that replaces only the
+# accept decision: it carries the usual counters and the target log-weight, and inherits the
+# rest of the hook chain (`propose_state` → `delta_interactions` → `accept!` → `modify!`).
 
-mutable struct IsingTableMetropolis{R<:AbstractRNG} <: AbstractAcceptAlgorithm
-    rng      :: R
-    p4       :: Float64
-    p8       :: Float64
-    steps    :: Int
-    accepted :: Int
+mutable struct IsingTableMetropolis{E,R<:AbstractRNG} <: AbstractAcceptAlgorithm
+    rng       :: R
+    logweight :: E
+    p4        :: Float64
+    p8        :: Float64
+    steps     :: Int
+    accepted  :: Int
 end
 
 IsingTableMetropolis(rng::AbstractRNG; β::Real) =
-    IsingTableMetropolis(rng, exp(-4β), exp(-8β), 0, 0)
+    IsingTableMetropolis(rng, BoltzmannEnsemble(β=β), exp(-4β), exp(-8β), 0, 0)
 
-@inline function MonteCarloX.accept!(alg::IsingTableMetropolis, dE::Int)
+# The target declares which observables it is built on, and `accept!` is handed one named
+# field per declared observable. A Boltzmann weight on the energy declares only `:E`, so the
+# single field is the local `ΔE` — integer here, which is what the table needs.
+
+@inline function MonteCarloX.accept!(alg::IsingTableMetropolis, Δ::NamedTuple)
+    ΔE = Δ.E
     alg.steps += 1
-    dE <= 0 && (alg.accepted += 1; return true)
-    p   = dE == 4 ? alg.p4 : alg.p8
+    ΔE <= 0 && (alg.accepted += 1; return true)
+    p   = ΔE == 4 ? alg.p4 : alg.p8
     acc = rand(alg.rng) < p
     alg.accepted += acc
     return acc
 end
-
-@inline MCXSpins.accept_local!(alg::IsingTableMetropolis, sys, ΔE) = MonteCarloX.accept!(alg, ΔE)
 
 sys_table = IsingSystem([L, L])
 init!(sys_table, :random, rng=Xoshiro(seed))
@@ -98,9 +97,12 @@ println("Standard Metropolis + Xoshiro:")
 println("IsingTableMetropolis + Xoshiro:")
 @btime spin_flip!($sys_table, $alg_table)
 
-# ## Simulation helper
+# ## Simulation template
+#
+# With the hooks in place the simulation is a template in which the algorithm is the only
+# thing that changes. The run lengths are arguments, so the hot loops see locals.
 
-function run_chain!(sys, alg)
+function run_mcmc!(sys, alg; therm_sweeps = 1_000, prod_sweeps = 10_000, measure_interval = 10)
     N = length(sys.spins)
     measurements = Measurements((energy = energy, magnetization = magnetization); interval = measure_interval)
     for _ in 1:(N * therm_sweeps); spin_flip!(sys, alg); end
@@ -162,7 +164,7 @@ nothing #hide
 
 sys_meta = IsingSystem([L, L])
 init!(sys_meta, :random, rng=Xoshiro(seed))
-res_meta = run_chain!(sys_meta, MetropolisAlgorithm(Xoshiro(seed), BoltzmannEnsemble(β=β)))
+res_meta = run_mcmc!(sys_meta, MetropolisAlgorithm(Xoshiro(seed), BoltzmannEnsemble(β=β)))
 
 plot_algorithms([res_meta], ["Metropolis"])
 
@@ -175,7 +177,7 @@ plot_algorithms([res_meta], ["Metropolis"])
 
 sys_hb = IsingSystem([L, L])
 init!(sys_hb, :random, rng=Xoshiro(seed))
-res_hb = run_chain!(sys_hb, HeatBathAlgorithm(Xoshiro(seed), BoltzmannEnsemble(β=β)))
+res_hb = run_mcmc!(sys_hb, HeatBathAlgorithm(Xoshiro(seed), BoltzmannEnsemble(β=β)))
 
 plot_algorithms([res_hb], ["HeatBath"])
 
@@ -188,7 +190,7 @@ plot_algorithms([res_hb], ["HeatBath"])
 
 sys_gla = IsingSystem([L, L])
 init!(sys_gla, :random, rng=Xoshiro(seed))
-res_gla = run_chain!(sys_gla, GlauberAlgorithm(Xoshiro(seed), BoltzmannEnsemble(β=β)))
+res_gla = run_mcmc!(sys_gla, GlauberAlgorithm(Xoshiro(seed), BoltzmannEnsemble(β=β)))
 
 plot_algorithms([res_gla], ["Glauber"])
 
@@ -204,7 +206,7 @@ plot_algorithms(
 )
 
 println("Average energy per spin:")
-println("  Exact      : ", round(mean(get_centers(exact_logdos) .* P_exact); digits=3))
+println("  Exact      : ", round(sum(E_exact .* P_exact) / L^2; digits=3))
 println("  Metropolis : ", round(res_meta.avg_E; digits=3))
 println("  HeatBath   : ", round(res_hb.avg_E;   digits=3))
 println("  Glauber    : ", round(res_gla.avg_E;   digits=3))

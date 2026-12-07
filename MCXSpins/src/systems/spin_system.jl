@@ -7,7 +7,7 @@
 # where `spintype` fixes the local degree of freedom (value set, storage, proposal — see
 # spin_types.jl) and each interaction owns its couplings, index structure, and cache (see
 # interactions/). The system plugs into the generic spin_flip! via the standard hooks
-# (propose_state → delta_sys → delta_energy → accept! → modify!).
+# (propose_state → delta_interactions → accept! → modify!).
 
 """
     SpinSystem(spintype, interactions::Tuple; geometry=nothing)
@@ -16,63 +16,79 @@ Spin system composed of a spin type and a tuple of interaction terms, e.g.
 
     SpinSystem(Spin(1), (PairInteraction(J, partners), CrystalField(Δ)))
 
-Starts in the all-up reference state; use [`init!`](@ref) or [`set_spins!`](@ref). The
-struct is immutable: the mutable pieces (interaction caches, running spin sum) live in
-`Cache` cells. `spin_sum` is Σσ — it belongs to the spin vector, not to any interaction:
-Int (exact) for discrete spins, ComplexF64 for XY, `SVector{3,Float64}` for Heisenberg.
+Starts in the all-up reference state; use [`init!`](@ref). The
+SpinSystem is immutable: the mutable pieces (interaction caches, running spin sum) live in
+`Cache` cells. 
+
+Per default, the system tracks the total spin sum Σσ (magnetization) in a cache for O(1) access. To disable this, pass `track_magnetization=false` (the system then has no `:M` term and recomputes the magnetization in O(N) on demand).
 """
-struct SpinSystem{V, S<:SpinType, I<:Tuple, M, G} <: AbstractSpinSystem
+struct SpinSystem{V, S<:SpinType, I<:NamedTuple, G} <: AbstractSpinSystem
     spins::Vector{V}
     spintype::S
     interactions::I
-    spin_sum::Cache{M}
     geometry::G      # PASSIVE metadata (dims tuple, graph, or nothing) for observables and
                      # parallel scheduling — the dynamics never reads it; topology used by the
                      # dynamics lives inside the interactions
 end
 
-function SpinSystem(spintype::SpinType, interactions::Tuple, N::Integer; geometry=nothing)
+function SpinSystem(spintype::SpinType, interactions, N::Integer; geometry=nothing,
+                    track_magnetization::Bool=true)
     spins = fill(one_state(spintype), N)
-    return recompute_all!(SpinSystem(spins, spintype, interactions,
-                                     Cache(_spin_sum(spins)), geometry))
+    ints = named_interactions(interactions)
+    # h = 0 in spin space; the cache is typed like Σσ, not like a single spin (Int8 would
+    # overflow past 127 sites)
+    track_magnetization && !haskey(ints, :M) &&
+        (ints = (; ints..., M = ExternalField(zero(one_state(spintype)),
+                                              Cache(zero(_spin_sum(spins))))))
+    check_shape(ints, spintype, N)
+    return recompute_all!(SpinSystem(spins, spintype, ints, geometry))
 end
 
 # ── Hooks for the generic spin_flip! ──────────────────────────────────────────
 #
-# The delta payload δs holds one delta per interaction term, computed ONCE in delta_sys and
-# consumed by delta_energy (accept decision) and the four-argument modify! (commit to the
-# caches). The four-argument form is called only by the system-level updates; the
+# δs holds one delta per interaction term, computed ONCE in delta_interactions and then used
+# twice: to score the move and, on acceptance, to commit the term caches (four-argument
+# modify!). Only the system-level updates hold a δs, so only they call that form; the
 # three-argument modify!(sys, i, s_new) below remains the raw-state entry point (heat bath,
-# n-fold way, tests) and computes the payload itself.
+# n-fold way, tests) and computes δs itself.
 
 # Fetch the current state at site i and hand it to the spin type's proposal. Any extra proposal
 # parameter (e.g. the XY rotation half-width Δθ) passes straight through.
 @inline propose_state(rng::AbstractRNG, sys::SpinSystem, i, params...) =
     propose_state(rng, sys.spintype, (@inbounds sys.spins[i]), params...)
 
-@inline delta_sys(sys::SpinSystem, i, s_new) = delta(sys.interactions, sys.spins, i, s_new)
+@inline delta_interactions(sys::SpinSystem, i, s_new) = delta(sys.interactions, sys.spins, i, s_new)
 
-@inline delta_energy(sys::SpinSystem, i, s_new, δs::Tuple) = delta_energy(sys.interactions, δs)
-@inline delta_energy(sys::SpinSystem, i, s_new) = delta_energy(sys, i, s_new, delta_sys(sys, i, s_new))
+# What a log-weight asks the system for, by name. Exactly two cases: the energy is the walk
+# over every term, anything else is one term's own observable.
+@inline MonteCarloX.delta_observable(sys::SpinSystem, ::Val{:E}, i, s_new) =
+    energy(sys.interactions, delta_interactions(sys, i, s_new))
+@inline MonteCarloX.delta_observable(sys::SpinSystem, ::Val{:arg}, i, s_new) =
+    MonteCarloX.delta_observable(sys, Val(:E), i, s_new)   # MonteCarloX's unnamed default
 
-@inline function MonteCarloX.modify!(sys::SpinSystem, i::Int, s_new, δs::Tuple)
+@inline function MonteCarloX.delta_observable(sys::SpinSystem, ::Val{name}, i, s_new) where {name}
+    haskey(sys.interactions, name) || throw(ArgumentError(
+        "a spin system has no local rule for observable :$(name); it serves :E (the walk over " *
+        "all terms) and its terms $(keys(sys.interactions))"))
+    return delta(sys.interactions[name], sys.spins, i, s_new)
+end
+
+@inline function MonteCarloX.modify!(sys::SpinSystem, i::Int, s_new, δs::NamedTuple)
     commit!(sys.interactions, δs)
-    @inbounds s_old = sys.spins[i]
     @inbounds sys.spins[i] = s_new
-    sys.spin_sum.val += _spin_sum_delta(s_new, s_old)
     return nothing
 end
-# Raw-state entry point (heat bath, n-fold way, tests, external drivers): build the payload.
-MonteCarloX.modify!(sys::SpinSystem, i::Int, s_new) = modify!(sys, i, s_new, delta_sys(sys, i, s_new))
+# Raw-state entry point (heat bath, n-fold way, tests, external drivers): compute δs here.
+MonteCarloX.modify!(sys::SpinSystem, i::Int, s_new) = modify!(sys, i, s_new, delta_interactions(sys, i, s_new))
 
 # ── Observables and bookkeeping ───────────────────────────────────────────────
 
 """
     energy(sys::SpinSystem; full=false)
 
-Total energy: strictly O(1) from the interaction caches; throws if any term is cache-free
-(no Hamiltonian — see `hamiltonian_energy`). `full=true` rebuilds all caches first (O(N)
-reference path).
+Total energy: strictly O(1) from the interaction caches; throws if any term is cache-free,
+i.e. if the system has no Hamiltonian (see [`is_hamiltonian`](@ref)). `full=true` rebuilds all
+caches first (O(N) reference path).
 """
 @inline energy(sys::SpinSystem; full=false) =
     (full && recompute_all!(sys); energy(sys.interactions))
@@ -80,20 +96,12 @@ reference path).
 """
     magnetization(sys::SpinSystem; full=false)
 
-Total spin sum Σσ from the running cache (Int for discrete, ComplexF64 for XY,
-`SVector{3,Float64}` for Heisenberg). `full=true` recomputes from the spins.
+Total spin sum Σσ. O(1) from the `:M` term's cache; a system built with
+`track_magnetization=false` has no such term and recomputes in O(N). `full=true` always
+recomputes.
 """
 @inline magnetization(sys::SpinSystem; full=false) =
-    full ? _spin_sum(sys.spins) : sys.spin_sum.val
-
-"""
-    hamiltonian_energy(sys::SpinSystem)
-
-Energy of the symmetric interactions only — the proper Hamiltonian part of the system. This
-is the quantity multicanonical / reweighting methods may legitimately use; for a fully
-symmetric system it equals `energy(sys)`.
-"""
-hamiltonian_energy(sys::SpinSystem) = hamiltonian_energy(sys.interactions)
+    (full || !haskey(sys.interactions, :M)) ? _spin_sum(sys.spins) : sys.interactions.M.cache.val
 
 """
     is_hamiltonian(sys::SpinSystem)
@@ -102,31 +110,25 @@ Whether every interaction derives from a proper Hamiltonian (no asymmetric coupl
 """
 is_hamiltonian(sys::SpinSystem) = all(t -> symmetry(t) isa SymmetricCoupling, sys.interactions)
 
-# O(N) reference path: rebuild the running spin sum and every interaction cache from the
-# spins. Called at construction, by set_spins!/init!, and after cluster moves.
+# O(N) reference path: rebuild every interaction cache from the spins. Called at construction, by init!, and after cluster moves.
 function recompute_all!(sys::SpinSystem)
-    sys.spin_sum.val = _spin_sum(sys.spins)
     foreach(t -> recompute!(t, sys.spins), sys.interactions)
     return sys
 end
 
 """
-    set_spins!(sys::SpinSystem, spins)
+    init!(sys::SpinSystem, type::Symbol; rng=nothing)
+    init!(sys::SpinSystem, spins::AbstractVector)
 
-Overwrite the configuration and rebuild all caches.
+Initialize the configuration, either from a named scheme — `:up` (all `one_state`), `:down`
+(all `-one_state`), `:zero` (all σ = 0; discrete spin types containing 0 only), or `:random`
+(uniform draws, requires `rng`) — or from an explicit configuration. Rebuilds all caches.
 """
-function set_spins!(sys::SpinSystem, spins)
+function init!(sys::SpinSystem, spins::AbstractVector)
     sys.spins .= spins
     return recompute_all!(sys)
 end
 
-"""
-    init!(sys::SpinSystem, type; rng=nothing)
-
-Initialize the configuration: `:up` (all `one_state`), `:down` (all `-one_state`), `:zero`
-(all σ = 0; discrete spin types containing 0 only), or `:random` (uniform draws, requires
-`rng`). Rebuilds all caches.
-"""
 function init!(sys::SpinSystem, type::Symbol; rng=nothing)
     if type == :up
         fill!(sys.spins, one_state(sys.spintype))
@@ -151,7 +153,7 @@ end
 
 partners(sys::SpinSystem, i) = partners(sys.interactions, i)
 
-# ── local-states interface (core SiteEvents/NFoldRates: nsites/local_states/delta_energy/modify!/partners) ──
+# ── local-states interface (core SiteEvents/NFoldRates: nsites/local_states/delta_observable/modify!/partners) ──
 
 MonteCarloX.nsites(sys::SpinSystem) = length(sys.spins)
 

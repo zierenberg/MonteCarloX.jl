@@ -30,7 +30,7 @@ move and [`accept!`](@ref) (or [`accept_logratio!`](@ref)) answers yes or no. Me
 
 This is the type the system-level updates dispatch on — MCXSpins' `spin_flip!` /
 `spin_exchange!`, MCXSoftMatter's `translate!` — so a custom accept/reject driver inherits the
-entire hook chain (`propose_state` → `delta_sys` → `delta_energy` → `accept!` → `modify!`)
+entire hook chain (`propose_state` → `delta_interactions` → `accept!` → `modify!`)
 instead of reimplementing it. The contract is `steps`, `accepted`, `logweight` and an
 `accept!` method.
 """

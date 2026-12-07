@@ -22,6 +22,7 @@ rerun     = "--rerun" in ARGS || "--reset" in ARGS                 # hide
 
 L                     = 8
 T                     = 0.9
+seed                  = 42
 num_iter              = 20
 thermalization_sweeps = 200        # one sweep = one attempted flip per site
 recording_sweeps      = 16_000
@@ -30,23 +31,15 @@ nothing # hide
 # ## A log-weight per observable
 #
 # The two interaction terms are sampled differently: the pairwise energy under a Boltzmann
-# weight, the crystal field ``\sum_i s_i^2`` under a multicanonical one. That is a sum of two
-# log-weights over two named observables, and `accept!` takes one field per name.
+# weight, the crystal field ``\sum_i s_i^2`` under a multicanonical one. The target is their
+# sum, written over the two observables the interactions already expose by name, `:E_pair`
+# and `:M2`.
 #
-# Each field says what that observable needs: `:E_pair` is linear, so its **delta** determines
-# the change; `:M2` is not, so it takes the **endpoints**. Both come straight from the
-# interaction caches — the coupling-free sums the terms already maintain — and their changes are
-# the entries of the delta payload.
-
-function spin_flip!(sys::SpinSystem{<:Any, <:Spin{1//1}}, alg::MetropolisHastingsAlgorithm)
-    i     = pick_site(alg.rng, length(sys.spins))
-    s_new = propose_state(alg.rng, sys, i)
-    δs    = MCXSpins.delta_sys(sys, i, s_new)
-    M2    = sys.interactions[2].cache.val
-    accept!(alg, (E_pair = δs[1], M2 = M2 => M2 + δs[2])) && modify!(sys, i, s_new, δs)
-    return nothing
-end
-nothing #hide
+# What each interaction term has to supply follows from its own weight: the Boltzmann term is 
+# linear, so the **delta** ``\Delta E_{\rm pair}`` determines its change; the multicanonical term
+# is not, so it needs the new and old values of ``\sum_i s_i^2``. `spin_flip!` reads both off the
+# interaction caches and hands them to `accept!` — the generic update covers the composite
+# ensemble, with nothing model-specific to write.
 
 # ## Multicanonical iteration
 #
@@ -57,27 +50,28 @@ nothing #hide
 # through the observable range — keeping every iteration to watch convergence.
 
 # One sweep is one attempted flip per site; the function barriers keep the hot loops
-# specialized. The recording variant tracks Σ s² round trips through the crystal-field
-# cache after every flip.
+# specialized. The recording variant — same name, one more argument — tracks Σ s² round trips
+# through the `:M2` term's cache after every flip.
 
 sweep!(sys, alg, n_sweeps) =
     (for _ in 1:n_sweeps, _ in 1:length(sys.spins); spin_flip!(sys, alg); end)
-function record_sweeps!(sys, alg, rt, n_sweeps)
+
+function sweep!(sys, alg, roundtrips, n_sweeps)
     for _ in 1:n_sweeps, _ in 1:length(sys.spins)
         spin_flip!(sys, alg)
-        update!(rt, sys.interactions[2].cache.val)      ## Σ s² from the crystal-field cache
+        update!(roundtrips, sys.interactions.M2.cache.val)
     end
 end
 
 if rerun || !isfile(lw_file)                                       # hide
-sys = BlumeCapelSystem([L, L])
-lw  = BoltzmannEnsemble(:E_pair; T = T) + MulticanonicalEnsemble(:M2, 0:1:length(sys.spins))
-rng = Xoshiro(42)
-alg = MetropolisHastingsAlgorithm(rng, lw)
-
+sys     = BlumeCapelSystem([L, L])
 N_sites = length(sys.spins)
-s2_min, s2_max = 0, N_sites
-rt = Roundtrips(s2_min + 0.01 * N_sites, s2_max - 0.01 * N_sites)
+s2_min, s2_max = 0, N_sites                  ## Σ s² ranges over 0 … N
+
+lw  = BoltzmannEnsemble(:E_pair; T = T) + MulticanonicalEnsemble(:M2, s2_min:1:s2_max)
+alg = MetropolisHastingsAlgorithm(Xoshiro(seed), lw)
+
+roundtrips = Roundtrips(s2_min + 0.01 * N_sites, s2_max - 0.01 * N_sites)
 
 s2 = collect(get_centers(MonteCarloX.histogram(alg, :M2)))
 H  = zeros(length(s2), num_iter)      # recorded histogram of each iteration
@@ -89,15 +83,15 @@ roundtrip_log = zeros(num_iter)
 for iter in 1:num_iter
     sweep!(sys, alg, thermalization_sweeps)
     reset!(alg)
-    reset!(rt)
-    record_sweeps!(sys, alg, rt, recording_sweeps)
+    reset!(roundtrips)
+    sweep!(sys, alg, roundtrips, recording_sweeps)
     update_logweight!(alg, :M2; mode = :recursive)
     smooth!(logweight(alg, :M2), (s2_min, s2_max); window = 3)
     H[:, iter]       = get_values(MonteCarloX.histogram(alg, :M2))
     W[:, iter]       = get_values(logweight(alg, :M2))
     acceptrate[iter]    = acceptance_rate(alg)
     flatness_log[iter]  = flatness(MonteCarloX.histogram(alg, :M2), s2_min, s2_max)
-    roundtrip_log[iter] = rt.count
+    roundtrip_log[iter] = roundtrips.count
 end
 
 header = permutedims(["s2"; ["iter$(it)" for it in 1:num_iter]])   # hide

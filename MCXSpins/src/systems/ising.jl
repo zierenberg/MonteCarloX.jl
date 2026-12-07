@@ -9,17 +9,17 @@ lattice, `[L, L]`-style), a `SimpleGraph`, or a sparse coupling matrix J_ij (spi
 directed couplings — then the term is −½ Σ_{ij} J_ij σσ and the uniform `J` is absorbed
 into the matrix).
 """
-function IsingSystem(topo::Union{AbstractVector{<:Integer}, SimpleGraph}; J=1, h=0)
+function IsingSystem(topo::Union{AbstractVector{<:Integer}, SimpleGraph}; J=1, h=0, track_magnetization=true)
     prt = _init_partners(topo)
     pair = PairInteraction(J, prt)
     ints = iszero(h) ? (pair,) : (pair, ExternalField(h))
-    return SpinSystem(Spin(1//2), ints, length(prt); geometry=_geometry(topo))
+    return SpinSystem(Spin(1//2), ints, length(prt); geometry=_geometry(topo), track_magnetization=track_magnetization)
 end
 
-function IsingSystem(J::SparseMatrixCSC; h=0, geometry=nothing)
+function IsingSystem(J::SparseMatrixCSC; h=0, geometry=nothing, track_magnetization=true)
     pair = PairInteractionMatrix(J)
     ints = iszero(h) ? (pair,) : (pair, ExternalField(h))
-    return SpinSystem(Spin(1//2), ints, size(J, 1); geometry=geometry)
+    return SpinSystem(Spin(1//2), ints, size(J, 1); geometry=geometry, track_magnetization=track_magnetization)
 end
 
 """
@@ -28,13 +28,13 @@ end
 Vision-cone (nonreciprocal) Ising system (Garcés–Levis): reciprocal coupling `J` to all
 lattice neighbors plus the extra cone coupling `κ` forward — composed as
 `(PairInteraction(J), VisionConeInteraction(κ))`. The pair term remains a proper
-Hamiltonian term (see `hamiltonian_energy`); the full `energy` throws — energy-like
-diagnostics of the nonreciprocal dynamics are observables.
+Hamiltonian term; the full `energy` throws — energy-like diagnostics of the nonreciprocal
+dynamics are observables, measured from the symmetric terms you name explicitly.
 """
-function VisionConeIsingSystem(dims::AbstractVector{<:Integer}; κ, J=1)
+function VisionConeIsingSystem(dims::AbstractVector{<:Integer}; κ, J=1, track_magnetization=true)
     d = Tuple(Int.(dims))
     ints = (PairInteraction(J, _build_lattice_neighbors(d)), VisionConeInteraction(κ, d))
-    return SpinSystem(Spin(1//2), ints, prod(d); geometry=d)
+    return SpinSystem(Spin(1//2), ints, prod(d); geometry=d, track_magnetization=track_magnetization)
 end
 
 """
@@ -55,7 +55,7 @@ end
 Edwards–Anderson spin glass on a periodic hypercubic lattice with quenched random bonds:
 `dist=:bimodal` draws J_ij = ±1, `dist=:gaussian` draws J_ij ~ N(0,1).
 """
-function EdwardsAndersonSystem(dims::AbstractVector{<:Integer}; rng, dist::Symbol=:bimodal)
+function EdwardsAndersonSystem(dims::AbstractVector{<:Integer}; rng, dist::Symbol=:bimodal, track_magnetization=true)
     draw = dist === :bimodal ? (r -> rand(r, (-1.0, 1.0))) :
            dist === :gaussian ? randn :
            throw(ArgumentError("dist must be :bimodal or :gaussian (got $dist)"))

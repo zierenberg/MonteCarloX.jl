@@ -34,6 +34,7 @@ assert_clusterable(::PairInteractionMatrix{TJ,SymmetricCoupling}) where TJ = not
 assert_clusterable(::CrystalField) = nothing
 assert_clusterable(t::ExternalField) = iszero(t.h) ? nothing :
     error("cluster updates: external field breaks the flip symmetry (ghost site not implemented)")
+assert_clusterable(ints::NamedTuple) = assert_clusterable(values(ints))
 assert_clusterable(ints::Tuple) =
     (assert_clusterable(first(ints)); assert_clusterable(Base.tail(ints)))
 assert_clusterable(::Tuple{}) = nothing
@@ -139,6 +140,8 @@ end
     end
     return nothing
 end
+@inline grow!(ints::NamedTuple, scheme, rng, lw, spins, i, c_i, R, in_cluster, stack) =
+    grow!(values(ints), scheme, rng, lw, spins, i, c_i, R, in_cluster, stack)
 @inline grow!(ints::Tuple, scheme, rng, lw, spins, i, c_i, R, in_cluster, stack) =
     (grow!(first(ints), scheme, rng, lw, spins, i, c_i, R, in_cluster, stack);
      grow!(Base.tail(ints), scheme, rng, lw, spins, i, c_i, R, in_cluster, stack))
@@ -219,6 +222,8 @@ function percolate!(t::PairInteractionMatrix{TJ,SymmetricCoupling}, scheme, rng,
     end
     return nothing
 end
+percolate!(ints::NamedTuple, scheme, rng, lw, spins, R, parent) =
+    percolate!(values(ints), scheme, rng, lw, spins, R, parent)
 percolate!(ints::Tuple, scheme, rng, lw, spins, R, parent) =
     (percolate!(first(ints), scheme, rng, lw, spins, R, parent);
      percolate!(Base.tail(ints), scheme, rng, lw, spins, R, parent))

@@ -20,7 +20,7 @@
 #     algorithm: Gillespie's clock over balance-induced local-transition rates.
 #
 # A model plugs in through the SITE INTERFACE (src/abstract_system.jl): nsites,
-# local_states, partners, modify!(sys, i, s), and — only for NFoldRates — delta_energy.
+# local_states, partners, modify!(sys, i, s), and — only for NFoldRates — delta_observable.
 
 """
     NFoldRates(logweight; balance=MetropolisBalance())
@@ -48,8 +48,8 @@ end
 NFoldRates(; β::Real, balance::BalanceFunction=MetropolisBalance()) =
     NFoldRates(BoltzmannEnsemble(β=β); balance=balance)
 
-@inline (rates::NFoldRates)(sys, i, s_new) =
-    transition_rate(rates.balance, logweight(rates.logweight, delta_energy(sys, i, s_new)))
+@inline (rates::NFoldRates)(sys, i, s_new) = transition_rate(rates.balance,
+    logweight(rates.logweight, delta_observable(sys, Val(obsname(rates.logweight)), i, s_new)))
 
 """
     SiteEvents(sys, rates)

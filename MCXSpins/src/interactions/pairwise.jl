@@ -21,7 +21,7 @@ PairInteraction(J::Real, partners::Vector) = PairInteraction(J, partners, Cache(
 
 @inline delta(t::PairInteraction, spins, i, s_new) =
     _dot(s_new - (@inbounds spins[i]), partner_sum(t.partners, spins, i))
-@inline delta_energy(t::PairInteraction, δ) = -t.J * δ
+@inline energy(t::PairInteraction, δ) = -t.J * δ
 @inline energy(t::PairInteraction) = -t.J * t.cache.val
 # The cache IS filled at construction time — but at the SYSTEM level: an interaction is
 # built before any spin vector exists, so SpinSystem(...) calls recompute_all! (which calls
@@ -52,3 +52,6 @@ partners(t::PairInteraction, i) = t.partners[i]
     end
     return δ + nbonds * _dot(dsi, dsj)
 end
+
+# the observable this term caches
+obsname(::PairInteraction) = :E_pair
