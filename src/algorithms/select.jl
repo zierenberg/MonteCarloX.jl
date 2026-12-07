@@ -1,13 +1,29 @@
 """
-    HeatBathAlgorithm{E,RNG} <: AbstractMarkovChainMonteCarlo
+    AbstractSelectAlgorithm <: AbstractMarkovChainMonteCarlo
+
+Driver family whose primitive is **candidate selection**: rather than judging one proposal, the
+sampler is handed the weights of every candidate and returns the one that is taken. There is
+nothing to refuse, hence no `accepted` counter — which is why this is a sibling of
+[`AbstractAcceptAlgorithm`](@ref) rather than a subtype of it.
+
+[`HeatBathAlgorithm`](@ref) selects from the exact local conditional; Suwa-Todo belongs here and
+needs no new type; [`AbstractKineticMonteCarlo`](@ref) is the same selection plus a waiting time.
+
+The contract is `steps` and a [`select!`](@ref) method. A target is optional: Gillespie's rates
+are the model, so it carries no `logweight`.
+"""
+abstract type AbstractSelectAlgorithm <: AbstractMarkovChainMonteCarlo end
+
+"""
+    HeatBathAlgorithm{E,RNG} <: AbstractSelectAlgorithm
 
     HeatBathAlgorithm(rng, ensemble)
 
-Heat-bath (single-site Gibbs) sampler: draw the new local state directly from the exact
-conditional via [`resample!`](@ref). There is no accept/reject step and hence no `accepted`
-counter — which is why this is a sibling of the accept/reject engine
-[`AbstractAcceptAlgorithm`](@ref) under [`AbstractMarkovChainMonteCarlo`](@ref), not an
-instance of it. For a two-state update the conditional coincides with [`GlauberBalance`](@ref).
+The shipped member of the [`AbstractSelectAlgorithm`](@ref) family: a heat-bath (single-site
+Gibbs) sampler that draws the new local state directly from the exact conditional via
+[`select!`](@ref). There is no accept/reject step and hence no `accepted` counter — which is
+why the select family is a sibling of [`AbstractAcceptAlgorithm`](@ref) rather than a subtype
+of it. For a two-state update the conditional coincides with [`GlauberBalance`](@ref).
 """
 mutable struct HeatBathAlgorithm{E,RNG<:AbstractRNG} <: AbstractSelectAlgorithm
     rng::RNG
@@ -16,12 +32,12 @@ mutable struct HeatBathAlgorithm{E,RNG<:AbstractRNG} <: AbstractSelectAlgorithm
 end
 
 function HeatBathAlgorithm(rng::AbstractRNG, lw)
-    assert_linear(lw, "heat bath")   # resample!'s shift trick needs linearity
+    assert_linear(lw, "heat bath")   # select!'s shift trick needs linearity
     return HeatBathAlgorithm(rng, _as_logweight(lw), 0)
 end
 
 """
-    resample!(alg::HeatBathAlgorithm, sys, i) -> s_new or nothing
+    select!(alg::HeatBathAlgorithm, sys, i) -> s_new or nothing
 
 Draw from the exact local conditional of site `i`, `p(s) ∝ exp(logweight(ensemble, E(s)))`
 — the Gibbs / heat-bath primitive, generic over the site interface (`local_states`,
@@ -29,7 +45,7 @@ Draw from the exact local conditional of site `i`, `p(s) ∝ exp(logweight(ensem
 for a null move — the conditional re-drew the current state) and the caller's update
 template applies it, e.g.
 
-    s_new = resample!(alg, sys, i)
+    s_new = select!(alg, sys, i)
     s_new === nothing || modify!(sys, i, s_new)
 
 One uniform draw per call, tower-sampled on the UNNORMALIZED weights: the current state
@@ -48,7 +64,7 @@ construction); the coordinate is whatever that log-weight names, not necessarily
 Planned extension: a variant taking an explicit list of conditional weights, for targets whose
 weights do not derive from a local difference at all (e.g. grand-canonical insertion/deletion).
 """
-function resample!(alg::HeatBathAlgorithm, sys, i::Int)
+function select!(alg::HeatBathAlgorithm, sys, i::Int)
     lw    = logweight(alg)
     coord = Val(obsname(lw))                 # the coordinate this target is over
     sts   = local_states(sys, i)             # the alternatives to the current state

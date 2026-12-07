@@ -16,7 +16,8 @@ export  AbstractSystem,
         nsites,
         local_states,
         partners,
-        delta_observable
+        delta_observable,
+        modify!
 
 include("infrastructure/binned_object.jl")
 export  BinnedObject,
@@ -86,12 +87,9 @@ export  BoltzmannEnsemble,
 
 include("algorithms/abstract_algorithm.jl")
 export  AbstractAlgorithm,
-        AbstractMarkovChainMonteCarlo,
-        AbstractAcceptAlgorithm,
-        AbstractSelectAlgorithm,
-        AbstractKineticMonteCarlo,
         steps,
-        accepted
+        accepted,
+        acceptance_rate
 
 # ── Infrastructure ──────────────────────────────────────────────────────────
 
@@ -195,20 +193,23 @@ export  BalanceFunction,
         acceptance_probability,
         transition_rate
 
-include("algorithms/metropolis_hastings.jl")
+include("algorithms/markov_chain_monte_carlo.jl")
 export  AbstractMarkovChainMonteCarlo,
+        reset!
+
+include("algorithms/accept.jl")
+export  AbstractAcceptAlgorithm,
         MetropolisHastingsAlgorithm,
         MetropolisAlgorithm,
         GlauberAlgorithm,
         balance,
         accept!,
-        accept_logratio!,
-        acceptance_rate,
-        reset!
+        accept_logratio!
 
-include("algorithms/heat_bath.jl")
-export  HeatBathAlgorithm,
-        resample!
+include("algorithms/select.jl")
+export  AbstractSelectAlgorithm,
+        HeatBathAlgorithm,
+        select!
 
 include("populations/collectives.jl")
 export  reduce_to_root!,
@@ -244,7 +245,6 @@ export  AbstractKineticMonteCarlo,
         total_rate,
         event_source,
         observe!,
-        modify!,
         advance!,
         Gillespie
 
@@ -264,10 +264,11 @@ include("event_handler/reaction_events.jl")
 export  ReactionEvents,
         nreactions
 
-# ── Static sampling ─────────────────────────────────────────────────────────
+# ── Direct sampling ─────────────────────────────────────────────────────────
 # Independent-draw methods (future home of population Monte Carlo: AIS, SMC, …).
 
-include("algorithms/rejection_sampling.jl")
-export  RejectionSampling
+include("algorithms/direct_sampling.jl")
+export  AbstractDirectSampling,
+        RejectionSampling
 
 end # module MonteCarloX

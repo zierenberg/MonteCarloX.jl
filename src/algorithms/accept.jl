@@ -1,12 +1,29 @@
 """
-    MetropolisHastingsAlgorithm{E,B,RNG} <: AbstractMarkovChainMonteCarlo
+    AbstractAcceptAlgorithm <: AbstractMarkovChainMonteCarlo
 
-Propose-and-accept Markov-chain Monte Carlo engine. Carries a `logweight` (the target, via its
+Driver family whose primitive is a **pairwise accept/reject** decision: the caller proposes a
+move and [`accept!`](@ref) (or [`accept_logratio!`](@ref)) answers yes or no. A refusal re-records
+the current sample rather than discarding it, which is what makes the samples a chain.
+
+This is the type the system-level updates dispatch on — MCXSpins' `spin_flip!` /
+`spin_exchange!`, MCXSoftMatter's `translate!` — so a custom accept/reject driver inherits the
+entire hook chain (`propose_state` → `delta_interactions` → `accept!` → `modify!`) instead of
+reimplementing it. The contract is `steps`, `accepted`, `logweight` and an `accept!` method.
+"""
+abstract type AbstractAcceptAlgorithm <: AbstractMarkovChainMonteCarlo end
+
+@inline accepted(alg::AbstractAcceptAlgorithm) = getfield(alg, :accepted)
+@inline _reset!(alg::AbstractAcceptAlgorithm) = _zero_counters!(alg)
+
+"""
+    MetropolisHastingsAlgorithm{E,B,RNG} <: AbstractAcceptAlgorithm
+
+The shipped member of the [`AbstractAcceptAlgorithm`](@ref) family: a propose-and-accept
+Markov-chain Monte Carlo engine. Carries a `logweight` (the target, via its
 `logweight`), a [`BalanceFunction`](@ref) (the dynamics), plus `steps`/`accepted` counters. The
 proposal is not stored here: it is the caller's move, which supplies coordinates to
 [`accept!`](@ref) (or a whole log acceptance-ratio to [`accept_logratio!`](@ref)).
 
-The named constructors [`MetropolisAlgorithm`](@ref), [`GlauberAlgorithm`](@ref),
 The named constructors [`MetropolisAlgorithm`](@ref) and [`GlauberAlgorithm`](@ref) pick the
 balance; the target is always explicit.
 
@@ -185,7 +202,7 @@ accept!(::MetropolisHastingsAlgorithm, ::Any, ::Any; correction::Real=0) = throw
     "accept!(alg, new, old) is gone. Write accept!(alg, old => new) — note the order is " *
     "reversed: the pair reads in flow order, where the chain is => where it would go."))
 
-# ── Named dynamics: the classic points in ensemble × balance space ────────────
+#### Named dynamics: the classic points in ensemble × balance space ####
 
 """
     MetropolisAlgorithm(rng, ensemble)

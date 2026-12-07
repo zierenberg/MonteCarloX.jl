@@ -80,12 +80,12 @@ end
 
 # ── Heat bath ─────────────────────────────────────────────────────────────────
 #
-# The conditional itself is the core Gibbs primitive `resample!` (generic over the site
+# The conditional itself is the core Gibbs primitive `select!` (generic over the site
 # interface — no logweight in this package). Same site-primitive/random-wrapper split as
 # above: the primitive decides, this update applies (raw-state modify!).
 
 @inline function spin_flip!(sys::SpinSystem{<:Any, <:Spin}, alg::AbstractSelectAlgorithm, site::Integer)
-    s_new = resample!(alg, sys, site)
+    s_new = select!(alg, sys, site)
     s_new === nothing || modify!(sys, site, s_new)
     return nothing
 end

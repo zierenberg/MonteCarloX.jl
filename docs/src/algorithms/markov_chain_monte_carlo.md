@@ -214,7 +214,7 @@ logweight(alg::AbstractMarkovChainMonteCarlo)
 accept!
 accept_logratio!
 acceptance_rate
-reset!(alg::MetropolisHastingsAlgorithm)
+reset!(alg::AbstractMarkovChainMonteCarlo)
 steps
 ```
 

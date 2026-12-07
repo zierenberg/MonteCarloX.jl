@@ -1,4 +1,16 @@
 """
+    AbstractKineticMonteCarlo <: AbstractSelectAlgorithm
+
+Continuous-time selection: a waiting time `Δt ~ Exp(ΣR)` from [`next_time`](@ref) plus the event
+that fires, drawn by [`next_event`](@ref) from a rate source. Carries `steps` and `time`.
+
+The n-fold way is the same [`BalanceFunction`](@ref) as Metropolis read as a rate
+([`transition_rate`](@ref)) instead of a probability, so continuous time nests inside the select
+family rather than standing beside it.
+"""
+abstract type AbstractKineticMonteCarlo <: AbstractSelectAlgorithm end
+
+"""
     reset!(alg::AbstractKineticMonteCarlo)
 
 Reset kinetic Monte Carlo statistics (`steps`, `time`) to zero.
@@ -8,7 +20,7 @@ function reset!(alg::AbstractKineticMonteCarlo)
     alg.time = 0.0
 end
 
-# ── Waiting times ─────────────────────────────────────────────────────────────
+#### Waiting times ####
 
 """
     next_time(rng, rate::Number) -> Float64
@@ -37,7 +49,7 @@ function next_time(rng::AbstractRNG, rate::Function, rate_upper::Real)::Float64
     end
 end
 
-# ── Event selection ───────────────────────────────────────────────────────────
+#### Event selection ####
 
 """
     total_rate(source) -> Float64
@@ -121,7 +133,7 @@ end
 
 next_event(event_handler::ListEventRateSimple) = next_event(Random.GLOBAL_RNG, event_handler)
 
-# ── One step: waiting time + event ────────────────────────────────────────────
+#### One step: waiting time + event ####
 
 """
     next(alg::AbstractKineticMonteCarlo, source) -> (dt, event)
@@ -171,7 +183,7 @@ the step. An exhausted source yields `(Inf, nothing)`.
     return t_new, event
 end
 
-# ── System protocol ───────────────────────────────────────────────────────────
+#### System protocol ####
 
 """
     event_source(sys) -> Union{AbstractVector, AbstractEventHandler, Function}
@@ -182,13 +194,6 @@ Return the event source for system `sys`. Must be implemented by the user; raw s
 function event_source end
 
 event_source(sys::Union{AbstractVector, AbstractEventHandler, Function}) = sys
-
-"""
-    modify!(sys, event, t)
-
-Apply `event` to system `sys` at time `t`. Default is a no-op.
-"""
-modify!(sys, event, t) = nothing
 
 """
     observe!(sys, event, t)
@@ -244,7 +249,7 @@ function advance!(
     return alg.time
 end
 
-# ── Gillespie: the named continuous-time sampler ──────────────────────────────
+#### Gillespie: the named continuous-time sampler ####
 
 """
     Gillespie(rng=Random.GLOBAL_RNG) <: AbstractKineticMonteCarlo

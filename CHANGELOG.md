@@ -64,10 +64,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   observable name, so they compose: `BoltzmannEnsemble(:E_pair; β) + MulticanonicalEnsemble(:M2, bins)`.
 - `record_visits` is gone (the `records` trait); `merge_statistics!` pools recorded statistics;
   `smooth!`, `extend!` and `visited_range` moved to the log-weight layer.
-- Two driver families under `AbstractMarkovChainMonteCarlo`, named after their primitives:
-  `AbstractAcceptAlgorithm` (`accept!`) and `AbstractSelectAlgorithm` (`select!`/`resample!`).
+- Algorithms are classified by how they sample. `AbstractDirectSampling` (independent draws,
+  `RejectionSampling`) sits beside `AbstractMarkovChainMonteCarlo`, which splits into two
+  families named after their primitives: `AbstractAcceptAlgorithm` (`accept!`) and
+  `AbstractSelectAlgorithm` (`select!`). `AbstractKineticMonteCarlo` nests inside the select
+  family — continuous time is the same balance function read as a rate, not a separate class.
   `spin_flip!`, `spin_exchange!` and `translate!` dispatch on the family, so a custom driver
   inherits the hook chain instead of reimplementing it.
+- Heat bath's primitive is renamed `resample!` → `select!`, which frees `resample!` for
+  population resampling (ancestors + state copy) in population annealing and SMC.
 - `accepted(alg)` beside `steps(alg)`; `acceptance_rate` and `reset!` defined once per family.
   `reset!` is universal across drivers, so callers no longer guard with `hasmethod`.
 - MCXSpins: `accept_local!(alg, sys, ΔE)` is the documented hook a custom accept/reject driver

@@ -5,9 +5,11 @@ using Test
 function test_algorithm_steps_interface()
     pass = true
 
+    # `steps` reads the field every driver must carry; a driver without one is a FieldError
+    # naming the missing field.
     @eval begin
         struct _DummyAlg <: AbstractAlgorithm end
-        @test_throws ArgumentError steps(_DummyAlg())
+        @test_throws FieldError steps(_DummyAlg())
     end
 
     alg_metro = MetropolisAlgorithm(Xoshiro(1), BoltzmannEnsemble(β=1.0))

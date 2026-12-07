@@ -45,7 +45,7 @@ using MonteCarloX: AbstractSystem,
                    BoltzmannEnsemble,
                    BinnedObject,
                    accept!,
-                   resample!,
+                   select!,
                    logweight,
                    islinear,
                    logistic

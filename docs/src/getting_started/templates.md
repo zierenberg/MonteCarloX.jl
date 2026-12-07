@@ -130,7 +130,7 @@ function main()
     alg = HeatBathAlgorithm(Xoshiro(1), BoltzmannEnsemble(β = 0.4))
 
     for _ in 1:100, i in eachindex(sys.spins)
-        spin_flip!(sys, alg, i)                 # resample! under the hood
+        spin_flip!(sys, alg, i)                 # select! under the hood
     end
     return energy(sys)
 end

@@ -82,6 +82,7 @@ makedocs(;
             "Algorithm Templates"        => "getting_started/templates.md",
         ],
         "Algorithm Classes" => [
+            "Overview"          => "algorithms/index.md",
             "Basic Sampling"    => "algorithms/basic_sampling.md",
             "Markov Chain Monte Carlo" => [
                 "Overview"        => "algorithms/markov_chain_monte_carlo.md",

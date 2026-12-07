@@ -1,5 +1,27 @@
 """
-    RejectionSampling <: AbstractAlgorithm
+    AbstractDirectSampling <: AbstractAlgorithm
+
+Independent-draw samplers: every sample is drawn afresh, so there is no chain. The shipped member
+is [`RejectionSampling`](@ref), whose primitive is [`accept!`](@ref) on a candidate from a
+dominating envelope — a failure is *discarded* rather than re-counted, which is what keeps the
+surviving samples independent.
+
+The contract is `steps`, `accepted` and an `accept!` method.
+"""
+abstract type AbstractDirectSampling <: AbstractAlgorithm end
+
+@inline accepted(alg::AbstractDirectSampling) = getfield(alg, :accepted)
+@inline _reset!(alg::AbstractDirectSampling) = _zero_counters!(alg)
+
+"""
+    reset!(alg::AbstractDirectSampling)
+
+Zero the proposal and acceptance counters.
+"""
+@inline reset!(alg::AbstractDirectSampling) = _reset!(alg)
+
+"""
+    RejectionSampling <: AbstractDirectSampling
 
 Rejection sampler: the independent-sample analogue of the Metropolis accept/reject
 step. Candidates are kept with probability `p(x) / g(x)`, where `g` is an `envelope`
@@ -29,7 +51,7 @@ with the `Distributions` extension loaded — `Distribution`s (wrapped via `logp
 - `target`: ensemble providing the unnormalized `logp`
 - `steps::Int`, `accepted::Int`: proposal and acceptance counters
 """
-mutable struct RejectionSampling{E,T,RNG<:AbstractRNG} <: AbstractAlgorithm
+mutable struct RejectionSampling{E,T,RNG<:AbstractRNG} <: AbstractDirectSampling
     rng::RNG
     envelope::E
     target::T
@@ -47,7 +69,6 @@ function RejectionSampling(rng::AbstractRNG, envelope, target)
     return RejectionSampling(rng, _as_logweight(envelope), _as_logweight(target), 0, 0)
 end
 
-@inline steps(alg::RejectionSampling) = getfield(alg, :steps)
 
 """
     accept!(alg::RejectionSampling, x) -> Bool
@@ -68,22 +89,3 @@ the accepted samples toward the wrong distribution.
     return accepted
 end
 
-"""
-    acceptance_rate(alg::RejectionSampling)
-
-Fraction of proposals accepted, `accepted / steps` (`0.0` before any proposal).
-Estimates `Z_target / Z_envelope` — the rejection-sampling counterpart to the
-`log Z` from importance-sampling [`reweight`](@ref).
-"""
-acceptance_rate(alg::RejectionSampling) = alg.steps > 0 ? alg.accepted / alg.steps : 0.0
-
-"""
-    reset!(alg::RejectionSampling)
-
-Reset the proposal and acceptance counters to zero.
-"""
-function reset!(alg::RejectionSampling)
-    alg.steps = 0
-    alg.accepted = 0
-    return alg
-end

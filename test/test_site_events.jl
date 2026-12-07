@@ -95,13 +95,13 @@ MonteCarloX.modify!(sys::MMInfinityQueue, r::Int, t) =
     @test total_rate(src) ≈ λ + μ * sys.N
 end
 
-@testset "resample! (heat bath over the site interface)" begin
+@testset "select! (heat bath over the site interface)" begin
     β, h, N = 0.7, 0.8, 64
     sys = ToyParamagnet(ones(Int8, N), h)
     alg = HeatBathAlgorithm(MersenneTwister(11), BoltzmannEnsemble(β=β))
     heat_bath_update!(alg, sys) = begin                              # the MCMC template:
         i = rand(alg.rng, 1:nsites(sys))                             # pick, decide, apply
-        s_new = resample!(alg, sys, i)
+        s_new = select!(alg, sys, i)
         s_new === nothing || modify!(sys, i, s_new)
     end
     for _ in 1:20_000                                                # thermalize
@@ -115,9 +115,9 @@ end
     @test abs(m_sum / nsamp / N - (-tanh(β * h))) < 0.02
     @test alg.steps == 220_000
 
-    # decide-only contract: resample! returns the drawn state (or nothing) and does NOT modify
+    # decide-only contract: select! returns the drawn state (or nothing) and does NOT modify
     s_before = copy(sys.spins)
-    rets = [resample!(alg, sys, rand(alg.rng, 1:N)) for _ in 1:200]
+    rets = [select!(alg, sys, rand(alg.rng, 1:N)) for _ in 1:200]
     @test sys.spins == s_before
     @test all(r -> r === nothing || r isa Int8, rets)
     @test any(isnothing, rets) && any(!isnothing, rets)

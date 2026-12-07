@@ -54,3 +54,13 @@ Needed by the rules that read a weight from a local change -- [`NFoldRates`](@re
 difference, never the absolute value.
 """
 function delta_observable end
+
+"""
+    modify!(sys, i, s_new)
+    modify!(sys, event, t)
+
+Apply a decided change to `sys`: a new local state at site `i` (what the select family's updates
+commit after [`select!`](@ref)), or an `event` at time `t` in continuous time. Defaults to a
+no-op, so an event-driven system may keep its state in the event source instead.
+"""
+modify!(sys, event, t) = nothing
