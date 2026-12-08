@@ -1,16 +1,17 @@
 """
     AbstractAlgorithm
 
-Base type for all Monte Carlo algorithms. An algorithm carries a random number generator, the
-log-weight it targets, and its counters; the state and the move belong to the caller.
+Base type for Monte Carlo algorithms. Drivers carry their RNG and counters; target-based drivers
+also carry log-weights. State and moves belong to the caller.
 
     AbstractAlgorithm
-    ├─ AbstractDirectSampling          independent draws      direct_sampling.jl
-    │    └─ RejectionSampling
+    ├─ AbstractSampling                independent draws      sample.jl
+    │    └─ DirectSampling             importance or rejection
     └─ AbstractMarkovChainMonteCarlo   a chain                markov_chain_monte_carlo.jl
          ├─ AbstractAcceptAlgorithm    accept!                accept.jl
          │    └─ MetropolisHastingsAlgorithm
          └─ AbstractSelectAlgorithm    select!                select.jl
+              ├─ GibbsAlgorithm
               ├─ HeatBathAlgorithm
               └─ AbstractKineticMonteCarlo                    kinetic_monte_carlo.jl
                    └─ Gillespie
@@ -40,18 +41,17 @@ end
 """
     accepted(alg) -> Int
 
-Number of accepted moves. Counterpart of [`steps`](@ref), defined by the families whose decision
-can fail — the accept family and [`AbstractDirectSampling`](@ref). A selection cannot be refused,
-so the select family has no such counter.
+Number of accepted moves or candidates. Defined for accept/reject chain drivers and
+[`RejectionSampling`](@ref), not for candidate selection or importance sampling.
 """
 function accepted end
 
 """
     acceptance_rate(alg)
 
-Fraction of accepted moves, `accepted / steps` (`0.0` before any step). Under
-[`RejectionSampling`](@ref) this estimates `Z_target / Z_envelope`; under the accept family it is
-a mixing diagnostic.
+Fraction of accepted moves or candidates, `accepted / steps` (`0.0` before any step). Under
+[`RejectionSampling`](@ref) this estimates `Z_target / M` for a normalized proposal; under the
+accept family it is a mixing diagnostic.
 """
 acceptance_rate(alg::AbstractAlgorithm) = steps(alg) > 0 ? accepted(alg) / steps(alg) : 0.0
 

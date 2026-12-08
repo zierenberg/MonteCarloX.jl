@@ -153,22 +153,32 @@ end
 
 partners(sys::SpinSystem, i) = partners(sys.interactions, i)
 
-# ── local-states interface (core SiteEvents/NFoldRates: nsites/local_states/delta_observable/modify!/partners) ──
+# ── local-state and transition interfaces ─────────────────────────────────────
 
 MonteCarloX.nsites(sys::SpinSystem) = length(sys.spins)
+@inline MonteCarloX.local_state(sys::SpinSystem, i) = @inbounds sys.spins[i]
 
 """
     local_states(sys::SpinSystem{<:Any, <:Spin}, i)
+
+All candidate values at site `i`, including its current value.
+"""
+@inline MonteCarloX.local_states(sys::SpinSystem{<:Any, <:Spin}, i) = states(sys.spintype)
+MonteCarloX.local_states(sys::SpinSystem, i) =
+    error("local states require a discrete spin type (Spin{S})")
+
+"""
+    local_alternatives(sys::SpinSystem{<:Any, <:Spin}, i)
 
 All target states of site `i` except its current one, as a compile-time tuple (the
 skip-current mapping: slot `a` holds `states[a]`, a collision with the current state maps
 to the last state — each alternative appears exactly once).
 """
-@inline MonteCarloX.local_states(sys::SpinSystem{<:Any, <:Spin}, i) =
+@inline MonteCarloX.local_alternatives(sys::SpinSystem{<:Any, <:Spin}, i) =
     _local_states(states(sys.spintype), @inbounds sys.spins[i])
 @inline _local_states(sts::NTuple{N, Int8}, s::Int8) where N =
     ntuple(a -> (@inbounds sts[a] == s ? sts[N] : sts[a]), Val(N - 1))
-MonteCarloX.local_states(sys::SpinSystem, i) =
+MonteCarloX.local_alternatives(sys::SpinSystem, i) =
     error("local-transition events require a discrete spin type (Spin{S})")
 
 """

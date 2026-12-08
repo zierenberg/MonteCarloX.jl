@@ -181,6 +181,27 @@ res_hb = run_mcmc!(sys_hb, HeatBathAlgorithm(Xoshiro(seed), BoltzmannEnsemble(β
 
 plot_algorithms([res_hb], ["HeatBath"])
 
+# ## Gibbs with weighted local states
+#
+# The same heat-bath update can be expressed as a Gibbs conditional. The existing system
+# interface supplies the current spin and its alternative, with log-weights ``-\beta\Delta E``.
+# `spin_flip!` applies the
+# selected state through the system's normal update hooks, including its observable caches.
+# Unchanged selections leave the system and its caches untouched.
+
+sys_gibbs = IsingSystem([L, L])
+init!(sys_gibbs, :random, rng=Xoshiro(seed))
+conditional = HeatBathConditional(BoltzmannEnsemble(β=β))
+alg_gibbs = GibbsAlgorithm(Xoshiro(seed), conditional)
+
+println("2D Ising heat bath, full spin update:")
+@btime spin_flip!($sys_hb, $(HeatBathAlgorithm(Xoshiro(seed), BoltzmannEnsemble(β=β))))
+println("2D Ising Gibbs, full spin update:")
+@btime spin_flip!($sys_gibbs, $alg_gibbs)
+
+res_gibbs = run_mcmc!(sys_gibbs, alg_gibbs)
+plot_algorithms([res_gibbs], ["Gibbs"])
+
 # ## Glauber
 #
 # The Glauber dynamics use the same acceptance probability as Heat Bath and
@@ -196,19 +217,20 @@ plot_algorithms([res_gla], ["Glauber"])
 
 # ## Comparison
 #
-# All three algorithms sample the same Boltzmann distribution. Overlaying
+# All four algorithms sample the same Boltzmann distribution. Overlaying
 # them confirms that the choice of algorithm does not affect the physics,
 # only the efficiency.
 
 plot_algorithms(
-    [res_meta, res_hb, res_gla],
-    ["Metropolis", "HeatBath", "Glauber"]
+    [res_meta, res_hb, res_gibbs, res_gla],
+    ["Metropolis", "HeatBath", "Gibbs", "Glauber"]
 )
 
 println("Average energy per spin:")
 println("  Exact      : ", round(sum(E_exact .* P_exact) / L^2; digits=3))
 println("  Metropolis : ", round(res_meta.avg_E; digits=3))
 println("  HeatBath   : ", round(res_hb.avg_E;   digits=3))
+println("  Gibbs      : ", round(res_gibbs.avg_E; digits=3))
 println("  Glauber    : ", round(res_gla.avg_E;   digits=3))
 
 # ## References

@@ -40,11 +40,13 @@ turns a sampler into a flat-histogram method — [`MulticanonicalEnsemble`](@ref
 
 ### 2. Algorithm — *how* to move
 
-An algorithm is an RNG plus a log-weight. Two families, by what they do with a proposal:
+Algorithms separate independent proposal sampling from Markov-chain decisions:
 
-- **Accept** ([`AbstractAcceptAlgorithm`](@ref)) — propose, then accept or reject:
+- **Sample** ([`AbstractSampling`](@ref)) — independently draw and reweight or reject:
+  [`ImportanceSampling`](@ref), [`RejectionSampling`](@ref).
+- **Accept** ([`AbstractAcceptAlgorithm`](@ref)) — propose, then accept or reject a chain move:
   [`MetropolisAlgorithm`](@ref), [`GlauberAlgorithm`](@ref),
-  [`MetropolisHastingsAlgorithm`](@ref), [`RejectionSampling`](@ref).
+  [`MetropolisHastingsAlgorithm`](@ref).
 - **Select** ([`AbstractSelectAlgorithm`](@ref)) — choose among outcomes, never rejecting:
   [`HeatBathAlgorithm`](@ref), [`Gillespie`](@ref).
 

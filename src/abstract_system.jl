@@ -29,11 +29,25 @@ Number of sites of `sys`.
 function nsites end
 
 """
+    local_state(sys, i)
+
+Current value at site `i`.
+"""
+function local_state end
+
+"""
     local_states(sys, i)
 
-Tuple of alternative states available at site `i` (the events `(i, s)` iterate over these).
+All candidate values at site `i`, including its current value.
 """
 function local_states end
+
+"""
+    local_alternatives(sys, i)
+
+Candidate values at site `i` excluding its current value, for local transition events.
+"""
+function local_alternatives end
 
 """
     partners(sys, i)
@@ -49,9 +63,8 @@ Change of the observable `name` if site `i` takes `s_new`. The algorithm asks fo
 log-weight is defined over, so the sampled coordinate is never assumed to be energy: a
 multimagnetic target asks for `:M`, a Boltzmann one for `:E`.
 
-Needed by the rules that read a weight from a local change -- [`NFoldRates`](@ref) and
-[`HeatBathAlgorithm`](@ref), both of which require a linear log-weight and so need only the
-difference, never the absolute value.
+The change is zero when `s_new` is the current value. Rules that use local changes, including
+[`NFoldRates`](@ref) and [`HeatBathConditional`](@ref), require a linear log-weight.
 """
 function delta_observable end
 

@@ -51,7 +51,7 @@ using MonteCarloX: AbstractSystem,
                    logistic
 
 import MonteCarloX
-import MonteCarloX: modify!, init!, partners, local_states, nsites
+import MonteCarloX: modify!, init!, partners, local_states, local_alternatives, nsites
 import MonteCarloX: terms, obsname, observables
 using MonteCarloX: assert_linear
 

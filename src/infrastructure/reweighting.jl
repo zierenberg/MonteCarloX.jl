@@ -42,8 +42,9 @@ With no `target`, the source bias is simply stripped, so `reweight(args, source)
 strips the `source` weighting (`wᵢ ∝ exp(-logweight(source, argᵢ))`) — recovering the
 unbiased density, e.g. the density of states from a multicanonical run.
 
-`source` and `target` may be `AbstractLogWeight`s or bare callables (wrapped as a
-a log-posterior). The unified log-weight view means the same call serves statistical
+`source` and `target` may be distributions (with Distributions.jl loaded),
+`AbstractLogWeight`s, or bare callables. Callables must return log-weights, not densities.
+The unified log-weight view serves statistical
 mechanics (`BoltzmannEnsemble`, `MulticanonicalEnsemble`) and Bayesian inference
 (a log-posterior).
 

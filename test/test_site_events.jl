@@ -8,7 +8,7 @@ mutable struct ToyParamagnet <: AbstractSystem
 end
 
 MonteCarloX.nsites(sys::ToyParamagnet) = length(sys.spins)
-MonteCarloX.local_states(sys::ToyParamagnet, i) = (Int8(-sys.spins[i]),)
+MonteCarloX.local_alternatives(sys::ToyParamagnet, i) = (Int8(-sys.spins[i]),)
 # the toy serves the unnamed default coordinate :arg (and :E, the same thing here)
 MonteCarloX.delta_observable(sys::ToyParamagnet, ::Val{:arg}, i, s_new) =
     sys.h * (Int(s_new) - Int(sys.spins[i]))

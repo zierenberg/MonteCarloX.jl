@@ -79,7 +79,15 @@ makedocs(;
             "Systems"                    => "getting_started/systems.md",
             "Build Your Own System"      => "getting_started/build_your_own_system.md",
             "Weights and Ensembles"      => "getting_started/weights.md",
-            "Algorithm Templates"        => "getting_started/templates.md",
+            "Algorithm Templates" => [
+                "Overview"           => "getting_started/templates/index.md",
+                "Independent draws"  => "getting_started/templates/independent.md",
+                "Accept/reject"      => "getting_started/templates/accept.md",
+                "Candidate selection" => "getting_started/templates/select.md",
+                "Continuous time"    => "getting_started/templates/continuous_time.md",
+                "Adaptive weights"   => "getting_started/templates/adaptive.md",
+                "Populations"        => "getting_started/templates/populations.md",
+            ],
         ],
         "Algorithm Classes" => [
             "Overview"          => "algorithms/index.md",
@@ -103,6 +111,7 @@ makedocs(;
             "Helpers"        => "infrastructure/helper.md",
         ],
         "Examples" => [
+            "Monte Carlo integration" => "generated/integration.md",
             "Markov Chain Monte Carlo" => [
                 "Standard MCMC algorithms (Ising 2D)" => "generated/mcmc_Ising2D.md",
                 "Glauber (nonreciprocal Ising 2D)"    => "generated/glauber_nonreciprocal_Ising2D.md",

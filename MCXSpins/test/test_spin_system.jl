@@ -392,6 +392,37 @@ end
         spin_flip!(hsys, hb)
         eh += energy(hsys)
     end
+
+    @testset "Gibbs local-state updates" begin
+        for sys in (IsingSystem([4, 4]), BlumeCapelSystem([4, 4]; J=1, D=0.5))
+            init!(sys, :random; rng=MersenneTwister(31))
+            conditional = HeatBathConditional(BoltzmannEnsemble(β=0.5))
+            for value in local_states(sys, 1)
+                modify!(sys, 1, value)
+                candidates = local_states(sys, 1)
+                alternatives = local_alternatives(sys, 1)
+                @test local_state(sys, 1) == value
+                @test value in candidates
+                @test Set(alternatives) == setdiff(Set(candidates), Set((value,)))
+                @test delta_observable(sys, Val(:E), 1, value) == 0
+                result = conditional(sys, 1)
+                @test result.states == (value, alternatives...)
+                @test result.logweights == map(s -> -0.5 * delta_observable(sys, Val(:E), 1, s), result.states)
+            end
+            alg = GibbsAlgorithm(MersenneTwister(32), conditional)
+            run_flips!(sys, alg, 10_000)
+            @test steps(alg) == 10_000
+            @test energy(sys) ≈ energy(sys; full=true)
+            @test magnetization(sys) == sum(sys.spins)
+            always_same = GibbsAlgorithm(MersenneTwister(33),
+                (s, i) -> (states=(s.spins[i],), logweights=(0.0,)))
+            before = copy(sys.spins)
+            run_flips!(sys, always_same, 100)
+            @test sys.spins == before
+            @test energy(sys) ≈ energy(sys; full=true)
+            @test magnetization(sys) == sum(sys.spins)
+        end
+    end
     @test abs(eh / nh / 16 - eh_exact) < 0.02
 
     # 3-state: heat-bath BC agrees with Metropolis BC.

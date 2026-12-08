@@ -74,7 +74,7 @@ interface, the same growing-family pattern as the ensembles:
 - [`SiteEvents`](@ref)`(sys, rates)` — sites change their local states (spin systems,
   contact processes, ecological lattice models). Events are `(i, s_new)`; an event
   invalidates only the rates of the site and its `partners`. Model interface: `nsites`,
-  `local_states`, `partners`, `modify!`.
+  `local_alternatives`, `partners`, `modify!`.
 - [`ReactionEvents`](@ref)`(sys, rates)` — reaction channels of a well-mixed network.
   Events are channel indices; all propensities are re-evaluated after each event. Model
   interface: `nreactions`, `modify!`.

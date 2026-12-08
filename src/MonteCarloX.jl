@@ -14,7 +14,9 @@ include("abstract_system.jl")
 export  AbstractSystem,
         init!,
         nsites,
+        local_state,
         local_states,
+        local_alternatives,
         partners,
         delta_observable,
         modify!
@@ -208,6 +210,8 @@ export  AbstractAcceptAlgorithm,
 
 include("algorithms/select.jl")
 export  AbstractSelectAlgorithm,
+        GibbsAlgorithm,
+        HeatBathConditional,
         HeatBathAlgorithm,
         select!
 
@@ -264,11 +268,13 @@ include("event_handler/reaction_events.jl")
 export  ReactionEvents,
         nreactions
 
-# ── Direct sampling ─────────────────────────────────────────────────────────
-# Independent-draw methods (future home of population Monte Carlo: AIS, SMC, …).
+# ── Independent sampling ───────────────────────────────────────────────────
 
-include("algorithms/direct_sampling.jl")
-export  AbstractDirectSampling,
+include("algorithms/sample.jl")
+export  AbstractSampling,
+        DirectSampling,
+        ImportanceSampling,
+        sample!,
         RejectionSampling
 
 end # module MonteCarloX

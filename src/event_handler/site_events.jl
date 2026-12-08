@@ -5,7 +5,7 @@
 # First member of the generator family, covering every "sites change their local states"
 # dynamics — the n-fold way on spin systems, contact processes, ecological lattice models:
 #
-#     events         (site i, target state s) for s in local_states(sys, i)
+#     events         (site i, target state s) for s in local_alternatives(sys, i)
 #     rates          rates(sys, i, s) — the pluggable RATE RULE (see below)
 #     locality       applying an event invalidates only site i and partners(sys, i)
 #
@@ -20,7 +20,7 @@
 #     algorithm: Gillespie's clock over balance-induced local-transition rates.
 #
 # A model plugs in through the SITE INTERFACE (src/abstract_system.jl): nsites,
-# local_states, partners, modify!(sys, i, s), and — only for NFoldRates — delta_observable.
+# local_alternatives, partners, modify!(sys, i, s), and — only for NFoldRates — delta_observable.
 
 """
     NFoldRates(logweight; balance=MetropolisBalance())
@@ -74,7 +74,7 @@ struct SiteEvents{S,R,V} <: AbstractEventHandlerRate{Tuple{Int,V}}
 end
 
 function SiteEvents(sys, rates)
-    sts = local_states(sys, 1)
+    sts = local_alternatives(sys, 1)
     n_alt = length(sts)
     le = SiteEvents{typeof(sys),typeof(rates),eltype(sts)}(
         sys, rates, EventRateTree(nsites(sys) * n_alt), n_alt)
@@ -87,7 +87,7 @@ end
 
 function _refresh_site!(le::SiteEvents, i::Int)
     base = (i - 1) * le.n_alt
-    sts = local_states(le.sys, i)
+    sts = local_alternatives(le.sys, i)
     for a in 1:le.n_alt
         le.tree[base + a] = le.rates(le.sys, i, sts[a])
     end
@@ -100,7 +100,7 @@ total_rate(le::SiteEvents) = total_rate(le.tree)
 function next_event(rng::AbstractRNG, le::SiteEvents)
     event = next_event(rng, le.tree)
     i, a = fldmod1(event, le.n_alt)
-    return (i, local_states(le.sys, i)[a])
+    return (i, local_alternatives(le.sys, i)[a])
 end
 
 # Apply a drawn event to the system and refresh the rates it invalidated.

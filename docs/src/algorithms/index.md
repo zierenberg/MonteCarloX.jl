@@ -1,191 +1,257 @@
 # Algorithm Classes
 
-An algorithm is a random number generator, the log-weight it receives, and its counters. You own
-the state and the move; the algorithm decides.
+A MonteCarloX algorithm defines the sampling decision. A target-based MCMC driver combines an RNG and
+log-weight with its transition rule and counters. The system state and move belong to the user.
 
 ```julia
 alg = MetropolisAlgorithm(Xoshiro(42), BoltzmannEnsemble(β = 0.44))
-#     accept sampler      rng          the weight it receives
+#     accept sampler      rng          target log-weight (Metropolis balance)
 ```
 
-Algorithms are classified by **how they sample**: `direct`, `reject`, `accept`, `select`. What
-they target is a separate object — the same sampler runs with a fixed, learned, windowed or
-parameter-indexed weight ([Weights and Ensembles](../getting_started/weights.md)). The rest follows 
-from the specific algorithmic subtypes, for instance select branching into continous-time Gillespie
-or discrete-time Nfold. In addition, we can build a [`Population`](@ref) for parallel specializations.
+The sampling interface divides into independent draws and Markov chains. Within a chain, the
+key split is **accept** versus **select**. The target is a separate choice: the same sampler can
+use a fixed, learned, windowed, or parameter-indexed weight.
 
 ## Sampling
 
-| Class | Candidate drawn from | On failure | Samples |
+| Class | Drawn from | On failure | Samples |
 |---|---|---|---|
-| **direct** | the target itself | — | independent |
-| **reject** | an envelope ``g \ge \pi`` | discarded | independent |
-| **accept** | the current sample | current sample recorded again | a chain |
-| **select** | all candidates, weighed at once | — | a chain |
+| **sample** | proposal | reweighted or discarded | independent |
+| **accept** | current state | current state recorded again | a chain |
+| **select** | weighted candidates or events | no rejection; heat bath may select the current state | a chain |
 
-`reject` and `accept` compute the same ratio: `reject` discards a failure and needs a dominating
-envelope; a failed `accept`, instead, needs to record the current sample again.
-`select` cannot fail, but may return the current state — heat bath is *rejectionless*, not
-rejection-free. Dropping that one candidate is what buys continuous time: the n-fold way
-enumerates every transition of the system rather than one site's states, and charges the stays
-to a waiting time instead of spending a step on each. The discrete/continuous pair is therefore
-`accept` ↔ n-fold way, not heat bath ↔ Gillespie.
+Importance sampling keeps and weights each independent proposal. Rejection sampling discards
+failed proposals; an accept/reject chain instead stays at its current state.
 
-```
+```text
 AbstractAlgorithm
-├─ AbstractDirectSampling                reject
-│    └─ RejectionSampling
-└─ AbstractMarkovChainMonteCarlo         a chain
-     ├─ AbstractAcceptAlgorithm          accept
-     │    └─ MetropolisHastingsAlgorithm
-     └─ AbstractSelectAlgorithm          select
-          ├─ HeatBathAlgorithm               one site's states, staying included
-          └─ AbstractKineticMonteCarlo       all transitions, staying becomes Δt
-               └─ Gillespie
+├─ AbstractSampling                       independent draws
+│  └─ DirectSampling                      importance or rejection
+└─ AbstractMarkovChainMonteCarlo          a chain
+   ├─ AbstractAcceptAlgorithm             accept
+   │  └─ MetropolisHastingsAlgorithm
+   └─ AbstractSelectAlgorithm             select
+      ├─ GibbsAlgorithm
+      ├─ HeatBathAlgorithm
+      └─ AbstractKineticMonteCarlo        select + waiting time
+         └─ Gillespie
 ```
 
-`direct` has no type: `rand` plus [`reweight`](@ref) is the whole API
-([Direct and importance sampling](basic_sampling.md)).
+### Sample
 
-| Family | Primitive | Counters |
-|---|---|---|
-| [`AbstractDirectSampling`](@ref) | [`accept!`](@ref)`(alg, x)` | `steps`, `accepted` |
-| [`AbstractAcceptAlgorithm`](@ref) | [`accept!`](@ref)`(alg, Δ)` | `steps`, `accepted` |
-| [`AbstractSelectAlgorithm`](@ref) | [`select!`](@ref)`(alg, sys, i)` | `steps` |
-
-The algorithm owns ``\pi``, so a move passes coordinates, never a weight:
+Direct draws from a tractable target do not need MonteCarloX. They can still be reweighted
+to another target:
 
 ```julia
-# reject — a candidate drawn from the envelope
-accept!(alg, x)
-
-# accept — what the move changes, in whatever form the target can use
-accept!(alg, ΔE)                       # a difference — needs a linear log-weight
-accept!(alg, E_old => E_new)           # endpoints — any log-weight
-accept!(alg, (E = ΔE, M = m => m_new)) # one field per observable the target declares
-accept!(alg, ΔE; correction = logq)    # asymmetric proposal: + log[q(x′→x)/q(x→x′)]
-
-# select — the state taken, or `nothing` if the conditional re-drew the current one
-select!(alg, sys, i)
+xs = rand(rng, p, n)                         # direct draws from p
+iw = reweight(xs, p => p_new)
 ```
 
-The pair reads in flow order, where the chain *is* ``\Rightarrow`` where it would *go*. A target
-that is not an MCX log-weight at all — a Hamiltonian, say — bypasses the coordinate forms with
-[`accept_logratio!`](@ref); see [Metropolis and Glauber](metropolis.md).
-[`acceptance_rate`](@ref) is defined for the first two families only: under `reject` it
-estimates ``Z_\pi / Z_g``, under `accept` it is a mixing diagnostic.
+For existing samples, either side of `reweight` may be a log-weight on the recorded
+coordinate; the source must describe how the samples were generated.
 
-## Templates
+If the target cannot be sampled directly, draw from a proposal `q` and weight each draw by
+`w(x) = p(x)/q(x)`. These weights are not acceptance probabilities. The proposal must cover
+the target's support.
 
-One loop per class. Complete runnable versions, including the generalized-ensemble and
-population variants, are in [Algorithm Templates](../getting_started/templates.md).
-
-**direct** — no algorithm; draw, and reweight if the source is not the target.
+`q` must support both drawing and log-density evaluation. The target can be a distribution
+or a log-weight; a bare function is interpreted as a **log-weight**, not a density.
 
 ```julia
-xs = rand(rng, q, 10_000)
-iw = reweight(xs, q, logp)                  # one log weight per sample
-mean(xs, weights(iw))
+alg = ImportanceSampling(rng, q => logp)    # logp(x) returns a log-weight
+ys, iw = sample!(alg, n)                     # n proposal draws and weights
+ess(iw)                                      # weight concentration, not independence
 ```
 
-**reject** — draw from the envelope, keep or discard.
+Rejection sampling uses the same ratio, but keeps each proposal with probability `w(x)/M`.
+The envelope `M` must bound `w(x)` globally; checking drawn points can detect violations
+but cannot prove the bound. Accepted draws are independent target samples.
 
 ```julia
-alg = RejectionSampling(rng, logg, logp)    # envelope ≥ target
-for _ in 1:n
-    x = rand(rng, q)
-    accept!(alg, x) && push!(samples, x)
+alg = RejectionSampling(rng, q => logp; logM)
+xs = sample!(alg, n)                         # at most n accepted draws
+acceptance_rate(alg)
+```
+
+In both cases `sample!` loops over `n` proposal attempts. Importance sampling retains all
+draws; rejection sampling may return none. Both constructors create a `DirectSampling`
+object: the envelope selects rejection mode, while no envelope selects importance mode.
+See the [integration example](../generated/integration.md) for estimating π and integrals.
+
+## Accept and select
+
+The algorithm makes the decision; the user applies it.
+
+### Accept
+
+Propose a change and ask whether to apply it. Choose the payload form that matches what the
+move can calculate:
+
+| Call | Use |
+|---|---|
+| `accept!(alg, ΔE)` | One linear log-weight; a difference is sufficient |
+| `accept!(alg, E_old => E_new)` | One observable; works for linear or nonlinear weights |
+| `accept!(alg, (E = ΔE, M = M_old => M_new))` | Multiple named observables; delta for linear terms, endpoints otherwise |
+| `accept!(alg, ΔE; correction = logq)` | Add a log proposal-ratio for an asymmetric proposal |
+| `accept_logratio!(alg, logR)` | The caller supplies the complete log acceptance-ratio |
+
+```julia
+using Random, MonteCarloX
+
+function sample_chain()
+    rng = Xoshiro(42)
+    alg = MetropolisHastingsAlgorithm(rng, x -> -x^2 / 2)
+    x = 0.0
+    chain = Float64[]
+    for _ in 1:10_000
+        x_new = x + randn(rng)
+        accept!(alg, x => x_new) && (x = x_new)
+        push!(chain, x)                      # record even after rejection
+    end
+    return chain
 end
 ```
 
-**accept** — your update proposes, asks, and applies; the algorithm only decides.
+### Select
+
+Gibbs sampling draws a coordinate from its conditional distribution given the current values
+of the others. A common interface supports analytic and discrete conditionals:
 
 ```julia
-E(x) = (x^2 - 2)^2 / 4
+alg = GibbsAlgorithm(rng, conditional)
+x[i] = select!(alg, x, i)               # draw from conditional(x, i)
+```
 
-function update!(sys, alg; δ = 0.1)
-    x_new = sys.x + δ * randn(alg.rng)
-    accept!(alg, E(sys.x) => E(x_new)) && (sys.x = x_new)
-end
+The conditional can be either a conditional distribution that the system samples from with `rand(rng, distribution)` (e.g., Bayesian posterior),
+or it is a weighted list of discrete states to choose from (e.g., heat-bath).
 
-alg = MetropolisAlgorithm(rng, BoltzmannEnsemble(β = 0.4))
-for _ in 1:n
-    update!(sys, alg)
+For a Bayesian posterior given by a bivariate normal with unit variances and correlation `ρ`:
+
+```julia
+using Random, Distributions, MonteCarloX
+
+function gibbs_chain(ρ = 0.8)
+    rng = Xoshiro(42)
+    conditional(x, i) = Normal(ρ * (i == 1 ? x[2] : x[1]), sqrt(1 - ρ^2))
+    alg = GibbsAlgorithm(rng, conditional)
+    x = [0.0, 0.0]
+    chain = Vector{Float64}[]
+    for _ in 1:10_000
+        i = rand(rng, 1:2)
+        x[i] = select!(alg, x, i)
+        push!(chain, copy(x))
+    end
+    return chain
 end
 ```
 
-**select** — same shape, but the conditional is drawn instead of a proposal judged.
+For heat-bath sampling of a periodic two-dimensional Ising model, the conditional is
+discrete. `HeatBathConditional` constructs it from local energy changes:
 
 ```julia
-function update!(sys, alg, i)
-    s = select!(alg, sys, i)
-    s === nothing || modify!(sys, i, s)     # nothing = the current state was re-drawn
-end
+using Random, MonteCarloX, MCXSpins
 
-alg = HeatBathAlgorithm(rng, BoltzmannEnsemble(β = 0.4))
-for _ in 1:n, i in 1:nsites(sys)
-    update!(sys, alg, i)
+function ising_chain(β = 0.44)
+    rng = Xoshiro(42)
+    sys = IsingSystem([8, 8])
+    conditional = HeatBathConditional(BoltzmannEnsemble(β=β))
+    alg = GibbsAlgorithm(rng, conditional)
+    obs = Measurements((E = energy,))
+    for _ in 1:10_000
+        i = rand(rng, eachindex(sys.spins))
+        s_new = select!(alg, sys, i)
+        modify!(sys, i, s_new)
+        measure!(obs, sys)
+    end
+    return obs
 end
 ```
 
-Companion packages ship these updates: `spin_flip!(sys, alg)` is exactly this `update!` for
-spin systems, dispatching on the family.
+Both loops record after each randomly chosen coordinate, not per sweep. The Bayesian example
+copies each state; the Ising example measures energy, including after unchanged selections.
+`HeatBathConditional` uses the model's `local_state`, `local_alternatives`, and
+`delta_observable` methods; `modify!` updates the system and its observable caches.
 
-**select + waiting time** — [`step!`](@ref) draws both; the event source carries the rates.
+The existing `HeatBathAlgorithm` uses `select!(alg, sys, i)` with model-provided local
+alternatives and a linear log-weight; it returns `nothing` if the current value is selected.
+`GibbsAlgorithm` instead returns the selected value in all cases.
+
+### Time and rates
+
+Kinetic Monte Carlo selects an event from its rates and advances the clock by a waiting time,
+``\Delta t \sim \mathrm{Exp}(\sum_i R_i)``. `step!` returns the new time and selected event:
 
 ```julia
 alg = Gillespie(rng)
-src = event_source(sys)                     # a rate vector, a handler, or a function of time
-
-while alg.time < t_end
-    t, event = step!(alg, src)              # waiting time, then which event fires
-    isnothing(event) && break               # source exhausted
-    modify!(sys, event, t)
+times, states = Float64[], []
+for _ in 1:n_events
+    t, event = step!(alg, event_source(sys))
+    isnothing(event) && break                # no further events
+    modify!(sys, event, t)                   # user applies the event
+    push!(times, t)
+    push!(states, deepcopy(sys))
 end
 ```
 
-[`advance!`](@ref)`(alg, sys, t_end)` wraps exactly this loop, calling your `observe!` between
-`step!` and `modify!` so observables can be weighted by the elapsed time.
+The event source supplies the rates. They may come from the model (Gillespie stochastic
+simulation) or from a balance rule applied to a target (the n-fold way). Both use the same
+event-and-time sampler. Event-time states are not uniformly spaced in time; time averages
+must account for the waiting times.
 
-## Balance
+### Balance
 
-A [`BalanceFunction`](@ref) maps the log acceptance-ratio
-``\log R = \log[\pi(x')q(x'\!\to\! x)] - \log[\pi(x)q(x\!\to\! x')]`` to a decision:
-[`MetropolisBalance`](@ref) ``\min(1, e^{\log R})``, [`GlauberBalance`](@ref)
-``\sigma(\log R)``, with detailed balance ``f(\log R)/f(-\log R) = \exp(\log R)``.
+A [`BalanceFunction`](@ref) maps the log acceptance-ratio ``\log R`` to a decision.
+[`MetropolisBalance`](@ref) uses ``\min(1, e^{\log R})``; [`GlauberBalance`](@ref) uses the
+logistic function. Both satisfy detailed balance,
+``f(\log R)/f(-\log R) = e^{\log R}``. In continuous time, the same balance rule can define a
+transition rate.
 
-Reading the same `f` as a rate ([`transition_rate`](@ref)) instead of a probability
-([`acceptance_probability`](@ref)) gives continuous time: the n-fold way is Metropolis read as a
-rate, and [`AbstractKineticMonteCarlo`](@ref) is `select` plus a waiting time
-``\Delta t \sim \mathrm{Exp}(\sum_i R_i)``.
+## Log-weights
 
-Where those rates come from is not a property of the algorithm. The n-fold way is
-[`Gillespie`](@ref) over [`NFoldRates`](@ref) — balance ∘ log-weight, ledgered by
-[`SiteEvents`](@ref) — and the stochastic simulation algorithm is the same `Gillespie` over
-rates the model gives. See [Kinetic Monte Carlo](kinetic_monte_carlo.md).
+A log-weight defines relative target probabilities; its normalization is unnecessary for
+sampling. Canonical sampling uses ``-\beta E``; Bayesian sampling uses a log-posterior. Fixed
+or learned weights use the same sampler.
+
+See [Log-weights and ensembles](../getting_started/weights.md) for basic constructions and
+[multicanonical sampling](multicanonical.md) for an adaptive weight. Model-given rates need not
+define an equilibrium target: a driven process may be stationary without satisfying detailed
+balance.
+
+## Populations
+
+A population coordinates multiple samplers for collective operations such as replica exchange
+and resampling. It is distinct from parallelism: members can run serially, with threads, or
+across processes.
+
+See [Population Monte Carlo](population_monte_carlo.md) for the concept and
+[population templates](../getting_started/templates/populations.md) for reusable patterns.
 
 ## Choosing
 
 | Goal | Class | Entry point |
 |---|---|---|
-| Sample a tractable target, or reweight draws from one | direct | `rand`, [`reweight`](@ref) |
-| Independent draws from a target you can bound | reject | [`RejectionSampling`](@ref) |
-| Equilibrium at fixed temperature, or a fixed posterior | accept | [`MetropolisAlgorithm`](@ref), [`GlauberAlgorithm`](@ref) |
-| One coordinate from its exact conditional | select | [`HeatBathAlgorithm`](@ref) |
-| Real-time dynamics from model-given rates | select + waiting time | [`Gillespie`](@ref) |
-| Equilibrium sampling without rejections | select + waiting time | `Gillespie` over [`NFoldRates`](@ref) |
-| Flat histograms across a barrier | accept + learned weight | [Multicanonical](multicanonical.md) |
+| Draw independently from a tractable target | direct | `rand` |
+| Reweight independent proposal draws | sample | [`ImportanceSampling`](@ref) |
+| Independent target draws from a bounded proposal | sample | [`RejectionSampling`](@ref) |
+| Evolve a chain with proposed moves | accept | [`MetropolisAlgorithm`](@ref), [`GlauberAlgorithm`](@ref) |
+| Resample a coordinate from its conditional | select | [`HeatBathAlgorithm`](@ref) |
+| Simulate rate-based dynamics in real time | select + waiting time | [`Gillespie`](@ref) |
+| Coordinate multiple samplers | population | [`Population`](@ref) |
 
 ## API reference
 
 ```@docs
 AbstractAlgorithm
-AbstractDirectSampling
+AbstractSampling
+DirectSampling
 AbstractAcceptAlgorithm
 AbstractSelectAlgorithm
+GibbsAlgorithm
+HeatBathConditional
+ImportanceSampling
+sample!
 select!
 accepted
-reset!(alg::AbstractDirectSampling)
 ```
 
 ## See also
@@ -195,5 +261,4 @@ reset!(alg::AbstractDirectSampling)
 [Metropolis and Glauber](metropolis.md) ·
 [Multicanonical](multicanonical.md) ·
 [Kinetic Monte Carlo](kinetic_monte_carlo.md) ·
-[Population Monte Carlo](population_monte_carlo.md) ·
-[Algorithm Templates](../getting_started/templates.md)
+[Population Monte Carlo](population_monte_carlo.md)

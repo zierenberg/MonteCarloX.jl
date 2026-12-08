@@ -61,4 +61,7 @@ end
 @testset "Performance contract" begin
     @test test_terms_are_a_tuple()
     @test test_accept_is_allocation_free()
+    conditional(s, i) = (states=(-1, 1), logweights=(-0.44 * s[i], 0.44 * s[i]))
+    gibbs = GibbsAlgorithm(Xoshiro(1), conditional)
+    @test allocs(select!, gibbs, [1, -1], 1) == 0
 end

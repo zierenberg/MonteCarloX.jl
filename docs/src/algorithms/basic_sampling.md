@@ -11,7 +11,8 @@ How we obtain samples from this source and how we process them roughly categoriz
 | importance | ``q \neq p``      | keep with weight ``w = p/q``                |
 | rejection  | ``q \neq p``      | keep with prob. ``p/(Mq)``, else reject.    |
 
-For basic sampling techniques, MonteCarloX adds merely a convenience layer for numerically robust reweighting using Distributions.jl for the source (`rand`, `logpdf`) and StatsBase for weighted statistics. 
+For independent proposal sampling, MonteCarloX provides `ImportanceSampling` and
+`RejectionSampling`. Both use `sample!(alg, n)` for `n` proposal attempts.
 Understanding how MonteCarloX works for simple sampling still provides a good basis to understand MonteCarloX for (advanced) Markov-Chain Monte Carlo and kinetic Monte Carlo methods.
 
 ```@example basic
@@ -40,15 +41,15 @@ We can then safely use `StatsBase.weights(iw)` to turn them into `AnalyticWeight
 
 ```@example basic
 q       = Normal(0.0, 1.5)
-xs      = rand(rng, q, 100_000)
 logp(x) = -x^4 / 4                       # the target, up to its unknown normalization
-iw      = reweight(xs, q, logp)          # source = q, target = logp
+alg     = ImportanceSampling(rng, q => logp)
+xs, iw  = sample!(alg, 100_000)          # n proposals and n log weights
 (mean = mean(xs, weights(iw)), var = var(xs, weights(iw)))
 ```
 
 MonteCarloX offers additional methods to derive information from these importance weights. 
-- [`ess`](@ref) estimates the number of independent target samples.
-If `ess(iw) \ll length(xs)`, it warns that ``q`` and ``p`` have insufficient overlap.
+- [`ess`](@ref) measures importance-weight concentration, not independence.
+If `ess(iw) \ll length(xs)`, it warns of poor effective overlap in the observed draws.
 - [`log_normalization`](@ref) estimates ``\log(Z_p/Z_q)``. When the source distribution ``q`` is normalized, this reduces to ``\log Z_p`` itself, the quantity importance sampling is often used to estimate, such as Bayesian evidence or statistical-mechanical partition functions.
 
 <br><br>
@@ -67,16 +68,15 @@ The simplest application of this is to sample the area under a curve `f(x)`.
 Importantly, it foreshadows the famous [`MetropolisAlgorithm`](@ref), however, with independent samples.
 
 ```@example basic
-logM = maximum(logp(x) - logpdf(q, x) for x in range(-6, 6; length = 20_001)) + 1e-6
-alg  = RejectionSampling(rng, x -> logpdf(q, x) + logM, logp)   # envelope g = M·q
-
-samples = Float64[]
-while length(samples) < 50_000
-    x = rand(rng, q)
-    accept!(alg, x) && push!(samples, x)
-end
+σ = std(q)
+logM = log(sqrt(2π) * σ) + 1 / (4σ^4)    # global maximum of logp - logpdf(q)
+alg = RejectionSampling(rng, q => logp; logM)
+samples = sample!(alg, 100_000)           # 100,000 attempts; fewer accepted draws
 (mean = mean(samples), std = std(samples))
 ```
+
+The bound must hold globally, including the tails. Each sampled candidate is checked, but
+passing those checks does not prove a global bound. 
 
 How many samples we accept can be read out with [`acceptance_rate`](@ref), which yields ``Z_p/M`` and is the counterpart to  ``\log Z_p`` from importance weights above.
 

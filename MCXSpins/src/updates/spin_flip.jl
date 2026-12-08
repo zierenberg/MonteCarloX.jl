@@ -86,7 +86,7 @@ end
 
 @inline function spin_flip!(sys::SpinSystem{<:Any, <:Spin}, alg::AbstractSelectAlgorithm, site::Integer)
     s_new = select!(alg, sys, site)
-    s_new === nothing || modify!(sys, site, s_new)
+    (s_new === nothing || s_new == sys.spins[site]) || modify!(sys, site, s_new)
     return nothing
 end
 
