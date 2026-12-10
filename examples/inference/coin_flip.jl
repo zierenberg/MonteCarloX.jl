@@ -103,9 +103,9 @@ evidence = sum(pdf.(Beta(2, 2), θgrid) .* exp.(loglik.(θgrid))) * step(θgrid)
 # bounded to ``(0,1)`` (out-of-range proposals are rejected). A scalar cannot be mutated
 # in place, so this `update!` returns the (possibly new) ``\theta`` and whether it moved.
 
-function update!(θ, alg, Δ)
-    θ′       = θ + Δ * randn(alg.rng)
-    accepted = 0.0 < θ′ < 1.0 && accept!(alg, θ => θ′)
+function update!(θ, mcmc, Δ)
+    θ′       = θ + Δ * randn(mcmc.rng)
+    accepted = 0.0 < θ′ < 1.0 && accept!(mcmc, θ => θ′)
     return (accepted ? θ′ : θ), accepted
 end
 nothing #hide
@@ -115,28 +115,28 @@ nothing #hide
 
 function metropolis(logposterior; n = 100_000, warmup = 10_000, Δ0 = 0.2, seed = 1)
     rng  = Xoshiro(seed)
-    alg  = MetropolisHastingsAlgorithm(rng, logposterior)
+    mcmc  = MetropolisHastingsSampler(rng, logposterior)
     step = AdaptiveStep(Δ0; target = 0.44)
     θ    = 0.5
 
     for _ in 1:warmup                                       # warm-up: adapt the step size
-        θ, accepted = update!(θ, alg, step_size(step))
+        θ, accepted = update!(θ, mcmc, step_size(step))
         adapt!(step, accepted)
     end
-    reset!(alg)
+    reset!(mcmc)
 
     Δ = step_size(step)                                     # freeze the step
     samples = Float64[]
     for _ in 1:n                                            # sampling
-        θ, _ = update!(θ, alg, Δ)
+        θ, _ = update!(θ, mcmc, Δ)
         push!(samples, θ)
     end
-    return samples, alg
+    return samples, mcmc
 end
 nothing #hide
 
-draws_mcmc, alg = metropolis(logposterior)
-(; method = "metropolis", mean = mean(draws_mcmc), acceptance = round(acceptance_rate(alg); digits = 2))
+draws_mcmc, mcmc = metropolis(logposterior)
+(; method = "metropolis", mean = mean(draws_mcmc), acceptance = round(acceptance_rate(mcmc); digits = 2))
 
 # ## All three vs. the exact posterior
 #

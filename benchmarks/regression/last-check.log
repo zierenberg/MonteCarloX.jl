@@ -1,44 +1,34 @@
   Activating project at `~/git/areas/MonteCarloX-api/examples`
-Precompiling packages...
-   3379.9 ms  ✓ MonteCarloX
-   1663.3 ms  ✓ MonteCarloX → LogDensityProblemsExt
-   2128.4 ms  ✓ MCXSpins
-   2429.0 ms  ✓ MonteCarloX → DistributionsExt
-   2531.4 ms  ✓ MCXSoftMatter
-  5 dependencies successfully precompiled in 18 seconds. 370 already precompiled.
-  1 dependency had output during precompilation:
-┌ MCXSoftMatter
-│  WARNING: Imported binding MonteCarloX.ensemble was undeclared at import time during import to MCXSoftMatter.
-└  
-examples : 21
-mode     : --rerun, caches in /var/folders/1n/3p6th0xd5058w0ldlcm64jcm0000gn/T/jl_xGwMqt
+examples : 22
+mode     : --rerun, caches in /var/folders/1n/3p6th0xd5058w0ldlcm64jcm0000gn/T/jl_Z8R04H
 
-  __load_core__                                           0.906 s
-  __load_full__                                           5.416 s
-  inference/coin_flip.jl                                   4.67 s
-  inference/eight_schools.jl                               6.43 s
-  inference/gaussian.jl                                   5.492 s
-  inference/house_price_prediction.jl                     5.066 s
-  inference/sir.jl                                         11.7 s
-  infrastructure/checkpoint_Ising2D.jl                    2.313 s
-  kinetic/contact_process.jl                              4.861 s
-  kinetic/gillespie_birth_death.jl                         2.88 s
-  kinetic/gillespie_dimerization.jl                       2.793 s
-  kinetic/hawkes_process.jl                               4.056 s
-  kinetic/kmc_poisson.jl                                  6.852 s
-  mcmc/glauber_nonreciprocal_Ising2D.jl                 132.736 s
-  mcmc/mcmc_Ising2D.jl                                   12.294 s
-  mcmc/muca_BlumeCapel.jl                                 5.879 s
-  mcmc/muca_Ising2D.jl                                    6.727 s
-  mcmc/muca_LJgas.jl                                     43.596 s
-  mcmc/muca_OU.jl                                        33.128 s
-  mcmc/muca_sum_gaussian.jl                              20.442 s
-  mcmc/pt_Ising2D.jl                                      6.863 s
-  mcmc/wl_Ising2D.jl                                      5.706 s
-  reweighting.jl                                           7.46 s
+  __load_core__                                           1.451 s
+  __load_full__                                           5.795 s
+  inference/coin_flip.jl                                  5.027 s
+  inference/eight_schools.jl                              6.184 s
+  inference/gaussian.jl                                   5.253 s
+  inference/house_price_prediction.jl                      4.97 s
+  inference/sir.jl                                       12.252 s
+  infrastructure/checkpoint_Ising2D.jl                    2.342 s
+  integration.jl                                          3.678 s
+  kinetic/contact_process.jl                              4.951 s
+  kinetic/gillespie_birth_death.jl                        3.008 s
+  kinetic/gillespie_dimerization.jl                       2.926 s
+  kinetic/hawkes_process.jl                               4.046 s
+  kinetic/kmc_poisson.jl                                  6.922 s
+  mcmc/glauber_nonreciprocal_Ising2D.jl                 133.348 s
+  mcmc/mcmc_Ising2D.jl                                   13.546 s
+  mcmc/muca_BlumeCapel.jl                                 6.029 s
+  mcmc/muca_Ising2D.jl                                    6.851 s
+  mcmc/muca_LJgas.jl                                     43.544 s
+  mcmc/muca_OU.jl                                        33.056 s
+  mcmc/muca_sum_gaussian.jl                               20.93 s
+  mcmc/pt_Ising2D.jl                                      6.631 s
+  mcmc/wl_Ising2D.jl                                      5.828 s
+  reweighting.jl                                          7.618 s
 
-total 338.3 s over 21 examples, 0 failed
+total 346.2 s over 22 examples, 0 failed
 wrote benchmarks/timings/NST-Grensholm.tsv
 
 cache comparison vs docs/src/data: 25 identical, 0 differing, 20 not regenerated
-recomputed data kept in /var/folders/1n/3p6th0xd5058w0ldlcm64jcm0000gn/T/jl_xGwMqt
+recomputed data kept in /var/folders/1n/3p6th0xd5058w0ldlcm64jcm0000gn/T/jl_Z8R04H

@@ -46,21 +46,21 @@ nothing #hide
 # all rates vanish (extinction: ``N = 0``).
 
 sys = BirthDeathProcess(10, 0.42, 0.40)
-alg = Gillespie(Xoshiro(42))
+kmc = Gillespie(Xoshiro(42))
 T   = 100.0
 
 measurements = Measurements((population = (s -> s.N),),
     collect(0.0:0.5:T),
 )
-measure!(measurements, sys, alg.time)
+measure!(measurements, sys, kmc.time)
 
-advance!(alg, sys, T;
+advance!(kmc, sys, T;
     observe! = (sys, event, t) -> measure!(measurements, sys, t),
 )
 
 pop = measurements[:population].data
 println("Final population : $(sys.N)")
-println("Total events     : $(alg.steps)")
+println("Total events     : $(kmc.steps)")
 println("Mean population  : $(round(mean(pop); digits=2))")
 
 plot(collect(0.0:0.5:T)[1:length(pop)], pop; lw=2, label="λ=0.42, μ=0.40",
@@ -75,12 +75,12 @@ plot(collect(0.0:0.5:T)[1:length(pop)], pop; lw=2, label="λ=0.42, μ=0.40",
 
 function run_birth_death(N0, λ, μ, T; seed=1)
     sys  = BirthDeathProcess(N0, λ, μ)
-    alg  = Gillespie(Xoshiro(seed))
+    kmc  = Gillespie(Xoshiro(seed))
     meas = Measurements((N = (s -> s.N),),
         collect(0.0:0.5:T),
     )
-    measure!(meas, sys, alg.time)
-    advance!(alg, sys, T;
+    measure!(meas, sys, kmc.time)
+    advance!(kmc, sys, T;
         observe! = (sys, event, t) -> measure!(meas, sys, t),
     )
     measure!(meas, sys, T)

@@ -23,21 +23,21 @@ Random.rand(rng::GibbsFixedRNG) = rng.value
 
 @testset "Gibbs selection" begin
     conditional(x, i) = Normal(0.8 * (i == 1 ? x[2] : x[1]), 0.6)
-    alg = GibbsAlgorithm(Xoshiro(42), conditional)
+    sampler = GibbsSampler(Xoshiro(42), conditional)
     x = zeros(2)
     chain = Matrix{Float64}(undef, 2, 100_000)
     for k in axes(chain, 2)
-        i = rand(alg.rng, 1:2)
-        x[i] = select!(alg, x, i)
+        i = rand(sampler.rng, 1:2)
+        x[i] = select!(sampler, x, i)
         chain[:, k] = x
     end
 
     @test abs(cor(chain[1, :], chain[2, :]) - 0.8) < 0.04
-    @test steps(alg) == 100_000
-    reset!(alg)
-    @test steps(alg) == 0
+    @test steps(sampler) == 100_000
+    reset!(sampler)
+    @test steps(sampler) == 0
 
-    block = GibbsAlgorithm(Xoshiro(1), (state, i) -> MvNormal(zeros(2), [1.0 0.0; 0.0 1.0]))
+    block = GibbsSampler(Xoshiro(1), (state, i) -> MvNormal(zeros(2), [1.0 0.0; 0.0 1.0]))
     @test length(select!(block, nothing, (1, 2))) == 2
     @test steps(block) == 1
 end
@@ -52,10 +52,10 @@ end
     float_conditional = HeatBathConditional(LinearLogWeight(:E, Float32(-0.7)))
     @test all(w -> typeof(w) === Float32, float_conditional(site, 1).logweights)
     singleton = HeatBathConditional(lw)
-    @test select!(GibbsAlgorithm(Xoshiro(1), singleton), GibbsSingleSite(), 1) == 1
+    @test select!(GibbsSampler(Xoshiro(1), singleton), GibbsSingleSite(), 1) == 1
     @test_throws ArgumentError HeatBathConditional(x -> -x^2)
-    gibbs = GibbsAlgorithm(Xoshiro(4), conditional)
-    heatbath = HeatBathAlgorithm(Xoshiro(5), lw)
+    gibbs = GibbsSampler(Xoshiro(4), conditional)
+    heatbath = HeatBathSampler(Xoshiro(5), lw)
     n = 50_000
     g = [select!(gibbs, site, 1) for _ in 1:n]
     h = [something(select!(heatbath, site, 1), site.value) for _ in 1:n]
@@ -74,26 +74,38 @@ end
         return (states=(-1, 1), logweights=(-β * neighbors, β * neighbors))
     end
     rng = Xoshiro(42)
-    alg = GibbsAlgorithm(rng, conditional)
+    sampler = GibbsSampler(rng, conditional)
     spins = ones(Int, n)
     before = copy(spins)
-    select!(alg, spins, 1)
+    select!(sampler, spins, 1)
     @test spins == before
-    reset!(alg)
+    reset!(sampler)
     correlation = 0.0
     for k in 1:220_000
         i = rand(rng, eachindex(spins))
-        selected = select!(alg, spins, i)
+        selected = select!(sampler, spins, i)
         spins[i] = selected
         k > 20_000 && (correlation += spins[1] * spins[2])
     end
     t = tanh(β)
     @test correlation / 200_000 ≈ (t + t^(n-1)) / (1 + t^n) atol=0.04
-    @test steps(alg) == 220_000
-    @test select!(GibbsAlgorithm(rng, (_, _) -> (states=[4, 5], logweights=[-Inf, 1000.0])), nothing, 1) == 5
-    @test select!(GibbsAlgorithm(rng, (_, _) -> (states=(4, 5), logweights=(1000.0, -Inf))), nothing, 1) == 4
-    @test select!(GibbsAlgorithm(rng, (_, _) -> (states=(4, 5), logweights=(-Inf, 1000.0))), nothing, 1) == 5
-    @test select!(GibbsAlgorithm(rng, (_, _) -> (states=(4, 5), logweights=(typemin(Int), typemax(Int)))), nothing, 1) == 5
+    @test steps(sampler) == 220_000
+    @test select!(GibbsSampler(rng, (_, _) -> (states=[4, 5], logweights=[-Inf, 1000.0])), nothing, 1) == 5
+    @test select!(GibbsSampler(rng, (_, _) -> (states=(4, 5), logweights=(1000.0, -Inf))), nothing, 1) == 4
+    @test select!(GibbsSampler(rng, (_, _) -> (states=(4, 5), logweights=(-Inf, 1000.0))), nothing, 1) == 5
+    @test select!(GibbsSampler(rng, (_, _) -> (states=(4, 5), logweights=(typemin(Int), typemax(Int)))), nothing, 1) == 5
+    for (logweights, u, expected) in (
+        ((typemax(Int), typemin(Int)), 0.5, :first),
+        ((typemax(Int) - 1, typemax(Int)), 0.3, :second),
+        ((typemax(UInt), zero(UInt)), 0.5, :first),
+        ((zero(UInt), typemax(UInt)), 0.5, :second),
+        ((typemax(UInt) - 1, typemax(UInt)), 0.3, :second),
+        ((typemin(Int128), typemax(Int128)), 0.5, :second),
+    )
+        sampler = GibbsSampler(GibbsFixedRNG(u),
+            (_, _) -> (states=(:first, :second), logweights=logweights))
+        @test select!(sampler, nothing, 1) == expected
+    end
     for (logweights, u, expected) in (
         ((0.0, log(3.0)), 0.24, :first),
         ((0.0, log(3.0)), 0.26, :second),
@@ -104,39 +116,39 @@ end
         ((-Inf, 0.0), 0.0, :second),
         ((0.0, -Inf), 0.0, :first),
     )
-        alg = GibbsAlgorithm(GibbsFixedRNG(u),
+        sampler = GibbsSampler(GibbsFixedRNG(u),
             (_, _) -> (states=(:first, :second), logweights=logweights))
-        @test select!(alg, nothing, 1) == expected
+        @test select!(sampler, nothing, 1) == expected
     end
-    weighted = GibbsAlgorithm(rng, (_, _) -> (states=(:a, :b, :c), logweights=(-Inf, log(3.0), 0.0)))
+    weighted = GibbsSampler(rng, (_, _) -> (states=(:a, :b, :c), logweights=(-Inf, log(3.0), 0.0)))
     draws = [select!(weighted, nothing, 1) for _ in 1:20_000]
     @test count(==(:a), draws) == 0
     @test count(==(:b), draws) / length(draws) ≈ 0.75 atol=0.02
     for (u, expected) in ((0.0, :a), (0.5, :b), (prevfloat(1.0), :b))
-        alg = GibbsAlgorithm(GibbsFixedRNG(u),
+        sampler = GibbsSampler(GibbsFixedRNG(u),
             (_, _) -> (states=(:a, :zero, :b, :last), logweights=(0.0, -Inf, 0.0, -Inf)))
-        @test select!(alg, nothing, 1) == expected
+        @test select!(sampler, nothing, 1) == expected
     end
-    logs = [0.0; fill(log(1e-16), 100); -Inf]
+    logs = [0.0; fill(log(1e-16), 10_000); -Inf]
     weights = exp.(logs)
     @test prevfloat(1.0) * sum(weights) >= foldl(+, weights)
-    fallback = GibbsAlgorithm(GibbsFixedRNG(prevfloat(1.0)),
+    fallback = GibbsSampler(GibbsFixedRNG(prevfloat(1.0)),
         (_, _) -> (states=collect(eachindex(logs)), logweights=logs))
     @test select!(fallback, nothing, 1) == 1
-    binary = GibbsAlgorithm(rng, (_, _) -> (states=(:a, :b), logweights=(log(3.0), 0.0)))
+    binary = GibbsSampler(rng, (_, _) -> (states=(:a, :b), logweights=(log(3.0), 0.0)))
     @test count(==(:a), (select!(binary, nothing, 1) for _ in 1:20_000)) / 20_000 ≈ 0.75 atol=0.02
     for (states, weights) in (((1, 2, 3), (0.0, 0.0, 0.0)),
                               ((1, 2, 3), [0.0, 0.0, 0.0]),
                               ([1, 2, 3], (0.0, 0.0, 0.0)),
                               ([1, 2, 3], [0.0, 0.0, 0.0]))
-        alg = GibbsAlgorithm(rng, (_, _) -> (states=states, logweights=weights))
-        @test select!(alg, nothing, 1) in states
+        sampler = GibbsSampler(rng, (_, _) -> (states=states, logweights=weights))
+        @test select!(sampler, nothing, 1) in states
     end
     for states in ((:a, :b), (:a, :b, :c)), u in (0.1, 0.5, 0.9)
         relative = ntuple(i -> Float64(i), length(states))
         shifted = map(w -> w + 1000, relative)
-        base = GibbsAlgorithm(GibbsFixedRNG(u), (_, _) -> (; states, logweights=relative))
-        offset = GibbsAlgorithm(GibbsFixedRNG(u), (_, _) -> (; states, logweights=shifted))
+        base = GibbsSampler(GibbsFixedRNG(u), (_, _) -> (; states, logweights=relative))
+        offset = GibbsSampler(GibbsFixedRNG(u), (_, _) -> (; states, logweights=shifted))
         @test select!(base, nothing, 1) == select!(offset, nothing, 1)
     end
     for bad in ((states=(), logweights=()),
@@ -154,7 +166,7 @@ end
                 (states=[1, 2, 3], logweights=[0.0, -Inf, NaN]),
                 (states=[1, 2, 3], logweights=[0.0, Inf, -Inf]),
                 (states=[1, 2, 3], logweights=[-Inf, -Inf, -Inf]))
-        broken = GibbsAlgorithm(rng, (_, _) -> bad)
+        broken = GibbsSampler(rng, (_, _) -> bad)
         @test_throws ArgumentError select!(broken, nothing, 1)
         @test steps(broken) == 0
     end

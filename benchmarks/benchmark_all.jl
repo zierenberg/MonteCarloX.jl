@@ -4,7 +4,7 @@
 # Carlo.jl on 2D Ising, SpinMC.jl on the cubic Heisenberg magnet.  Each package
 # runs a model it showcases as example online; MCX runs the identical physics
 # with its plain generic loop — an `IsingSystem` or `HeisenbergSystem` driven by
-# `spin_flip!` under a `MetropolisAlgorithm` (the MCX code is shown for each). 
+# `spin_flip!` under a `MetropolisSampler` (the MCX code is shown for each). 
 # Both run on the same machine in the same session.
 # 
 # Physics is checked against an exact referee wherever one exists (Beale's
@@ -51,14 +51,14 @@ end                                                                             
 ns_per_flip(run, nflips; reps=3) = 1e9 * minimum(@elapsed(run()) for _ in 1:reps) / nflips
 nothing # hide
 
-# and the MCX contender is always the plain generic loop — `IsingSystem` (or `HeisenbergSystem`) driven by `spin_flip!` under a `MetropolisAlgorithm`. The hot loop always runs through the named `mcx_sweep!` below, so `spin_flip!` executes under a function barrier with concretely-typed `sys`/`alg`:
+# and the MCX contender is always the plain generic loop — `IsingSystem` (or `HeisenbergSystem`) driven by `spin_flip!` under a `MetropolisSampler`. The hot loop always runs through the named `mcx_sweep!` below, so `spin_flip!` executes under a function barrier with concretely-typed `sys`/`sampler`:
 
-mcx_sweep!(sys, alg, n) = (for _ in 1:n; spin_flip!(sys, alg); end)
+mcx_sweep!(sys, sampler, n) = (for _ in 1:n; spin_flip!(sys, sampler); end)
 nothing # hide
 
-# Each reference is matched on site-selection: Carlo.jl and SpinMC.jl pick a random site per step (two rng draws), so they meet MCX's default random-site `spin_flip!`; MonteCarlo.jl sweeps sites in typewriter order with a single draw per step, so it is met by the site-taking primitive `spin_flip!(sys, alg, i)` run over `eachindex` — same access pattern, same one draw:
+# Each reference is matched on site-selection: Carlo.jl and SpinMC.jl pick a random site per step (two rng draws), so they meet MCX's default random-site `spin_flip!`; MonteCarlo.jl sweeps sites in typewriter order with a single draw per step, so it is met by the site-taking primitive `spin_flip!(sys, sampler, i)` run over `eachindex` — same access pattern, same one draw:
 
-mcx_sweep_seq!(sys, alg, nsweeps) = (for _ in 1:nsweeps, i in eachindex(sys.spins); spin_flip!(sys, alg, i); end)
+mcx_sweep_seq!(sys, sampler, nsweeps) = (for _ in 1:nsweeps, i in eachindex(sys.spins); spin_flip!(sys, sampler, i); end)
 nothing # hide
 
 # Both sides draw from the same generator: MCX seeds a `Xoshiro`, which is Julia's default RNG (`Random.default_rng()`, a Xoshiro256++ since Julia 1.7). The reference frameworks use that same default — SpinMC.jl copies `Random.GLOBAL_RNG`, MonteCarlo.jl uses `Random.default_rng()`, Carlo.jl takes an `Xoshiro` context — so the comparison is not skewed by RNG throughput.
@@ -66,9 +66,9 @@ nothing # hide
 function mcx_ising_time_seq(L, β; sweeps=5_000)
     sys = IsingSystem([L, L]); N = L * L
     init!(sys, :random, rng=MersenneTwister(2))
-    alg = MetropolisAlgorithm(Xoshiro(1), BoltzmannEnsemble(β=β))
-    mcx_sweep_seq!(sys, alg, 200)
-    return ns_per_flip(() -> mcx_sweep_seq!(sys, alg, sweeps), sweeps * N)
+    sampler = MetropolisSampler(Xoshiro(1), BoltzmannEnsemble(β=β))
+    mcx_sweep_seq!(sys, sampler, 200)
+    return ns_per_flip(() -> mcx_sweep_seq!(sys, sampler, sweeps), sweeps * N)
 end
 nothing # hide
 
@@ -115,7 +115,7 @@ Markdown.parse(@sprintf(                                                        
 # `MonteCarlo.sweep` (as for Carlo below), so construction, thermalization, measurement and
 # checkpoint scheduling stay outside the number. MonteCarlo.jl sweeps sites in typewriter
 # order with a single rng draw per step, so MCX is matched with the same access pattern —
-# the site-taking `spin_flip!(sys, alg, i)` over `eachindex` (`mcx_ising_time_seq`):
+# the site-taking `spin_flip!(sys, sampler, i)` over `eachindex` (`mcx_ising_time_seq`):
 
 if !isfile(bench_file("montecarlo"))                                              # hide
 status("running MonteCarlo benchmark env")                                        # hide

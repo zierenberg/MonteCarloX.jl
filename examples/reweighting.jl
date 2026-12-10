@@ -73,21 +73,21 @@ writetsv("reweighting_exact_avgE.tsv", ("beta", "avgE_exact"),
 # A canonical chain at β0 records energies; reweighting reaches nearby β, but the
 # effective sample size collapses away from β0.
 
-sweep!(sys, alg, n_sweeps) =
-    (for _ in 1:n_sweeps, _ in 1:length(sys.spins); spin_flip!(sys, alg); end)
-function measured_sweeps!(sys, alg, meas, n_sweeps)
+sweep!(sys, mcmc, n_sweeps) =
+    (for _ in 1:n_sweeps, _ in 1:length(sys.spins); spin_flip!(sys, mcmc); end)
+function measured_sweeps!(sys, mcmc, meas, n_sweeps)
     for _ in 1:n_sweeps
-        sweep!(sys, alg, 1)
+        sweep!(sys, mcmc, 1)
         measure!(meas, sys)
     end
 end
 
 β0    = 0.30
 sys_c = IsingSystem([L, L]); init!(sys_c, :random, rng = Xoshiro(seed))
-alg_c = MetropolisAlgorithm(Xoshiro(seed), BoltzmannEnsemble(β = β0))
-sweep!(sys_c, alg_c, sweeps_therm)
+mcmc_c = MetropolisSampler(Xoshiro(seed), BoltzmannEnsemble(β = β0))
+sweep!(sys_c, mcmc_c, sweeps_therm)
 meas_c = Measurements((E = energy,))
-measured_sweeps!(sys_c, alg_c, meas_c, sweeps_prod)
+measured_sweeps!(sys_c, mcmc_c, meas_c, sweeps_prod)
 energies_c = meas_c[:E].data
 
 # a thinned sample of the recorded energies, so the docs page can run the actual
@@ -111,19 +111,19 @@ scatter!(p1, βwin, E_sh; ms = 3, color = 1, label = "reweighted")
 # whole spectrum and reweight to any β.
 
 sys_m = IsingSystem([L, L]); init!(sys_m, :random, rng = Xoshiro(seed))
-alg_m = MetropolisHastingsAlgorithm(Xoshiro(seed), MulticanonicalEnsemble(Es))
+mcmc_m = MetropolisHastingsSampler(Xoshiro(seed), MulticanonicalEnsemble(Es))
 for _ in 1:muca_iter
-    sweep!(sys_m, alg_m, sweeps_therm)
-    reset!(alg_m)
-    sweep!(sys_m, alg_m, muca_sweeps)
-    update_logweight!(alg_m;  mode = :simple)
+    sweep!(sys_m, mcmc_m, sweeps_therm)
+    reset!(mcmc_m)
+    sweep!(sys_m, mcmc_m, muca_sweeps)
+    update_logweight!(mcmc_m;  mode = :simple)
 end
-reset!(alg_m)
+reset!(mcmc_m)
 meas_m = Measurements((E = energy,))
-measured_sweeps!(sys_m, alg_m, meas_m, sweeps_prod)
+measured_sweeps!(sys_m, mcmc_m, meas_m, sweeps_prod)
 energies_m = meas_m[:E].data
 
-source_m = logweight(alg_m)
+source_m = logweight(mcmc_m)
 # thinned muca energies + the converged multicanonical log-weights W(E), so the
 # docs page can reconstruct the muca source and reweight live
 writetsv("reweighting_energies_muca.tsv", ("E",), reshape(thin(energies_m), :, 1))

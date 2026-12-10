@@ -11,7 +11,7 @@
 # For the MPI version (HPC clusters), see `parallel_chains_mpi.jl`.
 #
 # Key differences from the MPI version (kept visible on purpose):
-# - Operates explicitly on vector of `alg` and vector of `sys`;
+# - Operates explicitly on vector of `mcmc` and vector of `sys`;
 # - Data is stored in shared memory and can be accessed by threads;
 # - Parallelization needs to be actively enabled via `with_parallel` or `Threads.@threads`;
 # - MonteCarloX API on parallel chain uses vectors of objects directly in shared memory
@@ -34,9 +34,9 @@ end
 E(x::Real) = 1/4*(x^2 - 2)^2
 E(sys::System) = E(sys.x)
 
-function update!(sys::System, alg::AbstractMarkovChainMonteCarlo; δ=0.1)
-    x_new = sys.x + δ * randn(alg.rng)
-    accept!(alg, E(sys) => E(x_new)) && (sys.x = x_new)
+function update!(sys::System, mcmc::AbstractMarkovChainSampler; δ=0.1)
+    x_new = sys.x + δ * randn(mcmc.rng)
+    accept!(mcmc, E(sys) => E(x_new)) && (sys.x = x_new)
 end
 
 xbins = -3:0.01:3
@@ -63,7 +63,7 @@ betas_pt = set_betas(size(backend), 0.1, beta_ref, :geometric)
 # biased mixture of trapped chains.
 
 nchains = 4
-pc_algs = [MetropolisAlgorithm(Xoshiro(1000 + i), BoltzmannEnsemble(β=beta_ref))
+pc_algs = [MetropolisSampler(Xoshiro(1000 + i), BoltzmannEnsemble(β=beta_ref))
            for i in distribute(nchains, backend)]
 pc_sys  = [System(0.0) for _ in distribute(nchains, backend)]
 pc      = Population(backend, pc_algs, pc_sys)
@@ -72,13 +72,13 @@ pc      = Population(backend, pc_algs, pc_sys)
 pc_xs = zeros(Float64, nchains, n_samples)
 pc_Es = zeros(Float64, nchains, n_samples)
 
-time = @elapsed with_parallel(pc) do i, sys, alg
+time = @elapsed with_parallel(pc) do i, sys, mcmc
     for _ in 1:n_burn_in
-        for _ in 1:n_sweep; update!(sys, alg); end
+        for _ in 1:n_sweep; update!(sys, mcmc); end
     end
-    reset!(alg)
+    reset!(mcmc)
     for j in 1:n_samples
-        for _ in 1:n_sweep; update!(sys, alg); end
+        for _ in 1:n_sweep; update!(sys, mcmc); end
         pc_xs[i, j] = sys.x
         pc_Es[i, j] = E(sys)
     end
@@ -88,7 +88,7 @@ end
 # 
 #
 
-on_root(pc) do i, sys, alg
+on_root(pc) do i, sys, mcmc
     println("## Independent chains (beta=$beta_ref) took $(round(time; digits=2)) seconds")
     for i in 1:size(pc)
         println("  chain $i: mean_x=$(round(mean(pc_xs[i,:]); digits=3)), mean_E=$(round(mean(pc_Es[i,:]); digits=3))")
@@ -103,7 +103,7 @@ end
 # the barrier freely; exchanges propagate this to the cold replica,
 # producing correct bimodal sampling even at high beta.
 
-pt_algs = [MetropolisAlgorithm(Xoshiro(2000 + i), BoltzmannEnsemble(β=betas_pt[i]))
+pt_algs = [MetropolisSampler(Xoshiro(2000 + i), BoltzmannEnsemble(β=betas_pt[i]))
            for i in distribute(nchains, backend)]
 pt_sys  = [System(0.0) for _ in distribute(nchains, backend)]
 pt      = Population(backend, pt_algs, pt_sys)
@@ -114,13 +114,13 @@ pt_Es = zeros(Float64, size(pt), n_samples)
 
 exchange_after_sample = 100
 time = @elapsed for s in 1:Int(n_samples / exchange_after_sample)
-    with_parallel(pt) do i, sys, alg
+    with_parallel(pt) do i, sys, mcmc
         for _ in 1:n_burn_in
-            for _ in 1:n_sweep; update!(sys, alg); end
+            for _ in 1:n_sweep; update!(sys, mcmc); end
         end
-        reset!(alg)
+        reset!(mcmc)
         for j in 1:exchange_after_sample
-            for _ in 1:n_sweep; update!(sys, alg); end
+            for _ in 1:n_sweep; update!(sys, mcmc); end
             pt_xs[indices(pt)[i], (s-1)*exchange_after_sample + j] = sys.x
             pt_Es[indices(pt)[i], (s-1)*exchange_after_sample + j] = E(sys)
         end
@@ -140,7 +140,7 @@ end
 
 
 
-on_root(pt) do i, sys, alg
+on_root(pt) do i, sys, mcmc
     println("\n## Parallel Tempering (betas = $(round.(betas_pt; digits=2))) took $(round(time; digits=2)) seconds")
     println("Exchange acceptance rates: ", round.(exchange_statistics(pt).acceptance; digits=3))
     for (i, b) in enumerate(betas_pt)
@@ -154,7 +154,7 @@ end
 # Each chain runs a multicanonical sampler; after each iteration we merge
 # histograms to root, refine the logweight on root, and distribute the
 # new logweight back to all chains.
-pmuca_algs = [MetropolisHastingsAlgorithm(Xoshiro(3000 + i), MulticanonicalEnsemble(Ebins))
+pmuca_algs = [MetropolisHastingsSampler(Xoshiro(3000 + i), MulticanonicalEnsemble(Ebins))
               for i in distribute(nchains, backend)]
 pmuca_sys  = [System(0.0) for _ in distribute(nchains, backend)]
 pmuca      = Population(backend, pmuca_algs, pmuca_sys)
@@ -162,8 +162,8 @@ pmuca      = Population(backend, pmuca_algs, pmuca_sys)
 # Initialize logweights with low temperature so chains stay in-range and
 # the first histogram merge has non-zero counts.
 beta_bound = beta_ref * 2
-on_root(pmuca) do i, sys, alg
-    set!(logweight(alg), E -> -beta_bound * E)
+on_root(pmuca) do i, sys, mcmc
+    set!(logweight(mcmc), E -> -beta_bound * E)
 end
 distribute_logweight!(pmuca)
 
@@ -172,20 +172,20 @@ E_right = 3.0
 
 prog = is_root(pmuca) ? Progress(n_iter; desc="pmuca iter") : nothing
 time_iter = @elapsed for iter in 1:n_iter
-    with_parallel(pmuca) do i, sys, alg
+    with_parallel(pmuca) do i, sys, mcmc
         for _ in 1:n_burn_in
-            for _ in 1:n_sweep; update!(sys, alg, δ=0.05); end
+            for _ in 1:n_sweep; update!(sys, mcmc, δ=0.05); end
         end
-        reset!(alg)
+        reset!(mcmc)
         for j in 1:Int(round(n_samples / n_iter * iter))
-            for _ in 1:n_sweep; update!(sys, alg, δ=0.05); end
+            for _ in 1:n_sweep; update!(sys, mcmc, δ=0.05); end
         end
     end
     merge_statistics!(pmuca)
-    on_root(pmuca) do i, sys, alg
-        update_logweight!(alg;  mode=:simple)
-        set!(logweight(alg), (E_right, E_max),
-             E -> logweight(alg)(E_right) - beta_bound * (E - E_right))
+    on_root(pmuca) do i, sys, mcmc
+        update_logweight!(mcmc;  mode=:simple)
+        set!(logweight(mcmc), (E_right, E_max),
+             E -> logweight(mcmc)(E_right) - beta_bound * (E - E_right))
         next!(prog)
     end
     distribute_logweight!(pmuca)
@@ -194,9 +194,9 @@ end
 # Production run with final weights.
 pmuca_xs = zeros(Float64, size(pmuca), n_samples)
 pmuca_Es = zeros(Float64, size(pmuca), n_samples)
-time_prod = @elapsed with_parallel(pmuca) do i, sys, alg
+time_prod = @elapsed with_parallel(pmuca) do i, sys, mcmc
     for j in 1:n_samples
-        for _ in 1:n_sweep; update!(sys, alg, δ=0.05); end
+        for _ in 1:n_sweep; update!(sys, mcmc, δ=0.05); end
         pmuca_xs[i, j] = sys.x
         pmuca_Es[i, j] = E(sys)
     end
@@ -206,10 +206,10 @@ end
 pmuca_xs = vec(pmuca_xs)
 pmuca_Es = vec(pmuca_Es)
 
-on_root(pmuca) do i, sys, alg
+on_root(pmuca) do i, sys, mcmc
     println("\n## Parallel Multicanonical took $(round(time_iter; digits=2)) seconds for iterations and $(round(time_prod; digits=2)) seconds for production runs")
     println("Acceptance rates (per chain): ",
-            round.([acceptance_rate(a) for a in algorithms(pmuca)]; digits=2))
+            round.([acceptance_rate(a) for a in samplers(pmuca)]; digits=2))
 end
 
 
@@ -289,7 +289,7 @@ p = make_comparison_plot(;
     pc_chain_Es = [pc_Es[i, :] for i in 1:size(pc)],
     pmuca_xs    = pmuca_xs,
     pmuca_Es    = pmuca_Es,
-    lw_muca     = logweight(first(algorithms(pmuca))),
+    lw_muca     = logweight(first(samplers(pmuca))),
     beta_ref    = beta_ref,
     xbins       = xbins,
     Ebins       = Ebins)

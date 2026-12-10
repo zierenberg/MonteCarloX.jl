@@ -59,7 +59,7 @@ function partners end
 """
     delta_observable(sys, ::Val{name}, i, s_new)
 
-Change of the observable `name` if site `i` takes `s_new`. The algorithm asks for whatever its
+Change of the observable `name` if site `i` takes `s_new`. The sampler asks for whatever its
 log-weight is defined over, so the sampled coordinate is never assumed to be energy: a
 multimagnetic target asks for `:M`, a Boltzmann one for `:E`.
 

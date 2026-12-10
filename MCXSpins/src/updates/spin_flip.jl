@@ -1,20 +1,20 @@
 # ── General spin_flip! ───────────────────────────────────────────────────────
 #
 # One local update for any AbstractSpinSystem through the standard hooks (propose_state →
-# delta_interactions → accept! → modify!). The model hands the algorithm physical
+# delta_interactions → accept! → modify!). The model hands the sampler physical
 # quantities, never a logweight: a linear ensemble (Boltzmann) takes the O(1) local ΔE
-# (accept!(alg, ΔE)); a nonlinear ensemble (multicanonical, Wang-Landau) takes the absolute
-# energies around the move (accept!(alg, E_old => E_new) — also drives visit recording). The
-# algorithm owns the target π; energy stays a package-level concept.
+# (accept!(sampler, ΔE)); a nonlinear ensemble (multicanonical, Wang-Landau) takes the absolute
+# energies around the move (accept!(sampler, E_old => E_new) — also drives visit recording). The
+# sampler owns the target π; energy stays a package-level concept.
 #
-# The single-site update is the primitive: spin_flip!(sys, alg, i) updates site i. The common
-# Monte Carlo step spin_flip!(sys, alg) is the thin wrapper that draws a uniform site with
+# The single-site update is the primitive: spin_flip!(sys, sampler, i) updates site i. The common
+# Monte Carlo step spin_flip!(sys, sampler) is the thin wrapper that draws a uniform site with
 # pick_site. Making the site explicit is what enables deterministic schemes — a typewriter
-# sweep is just `for i in eachindex(sys.spins); spin_flip!(sys, alg, i); end`.
+# sweep is just `for i in eachindex(sys.spins); spin_flip!(sys, sampler, i); end`.
 #
 # Discrete spins need no proposal parameter. A continuous spin takes a step width at the update
 # call (kept there so it stays adaptable) through its OWN spin_flip! method — e.g. XY's rotation
-# half-width: spin_flip!(sys, alg; Δθ) or spin_flip!(sys, alg, i; Δθ). The width is forwarded to
+# half-width: spin_flip!(sys, sampler; Δθ) or spin_flip!(sys, sampler, i; Δθ). The width is forwarded to
 # that spin type's propose_state; a discrete propose_state simply takes no extra argument.
 
 # What a single-site flip changes, by name. The system owns the caches; the move owns the
@@ -58,25 +58,25 @@ end
     NamedTuple{observables(lw)}(map(t -> flip_entry(t, sys, site, s_new, δs), terms(lw)))
 
 # Apply a proposed new state at `site` through the shared hooks (delta_interactions → accept → modify!).
-@inline function _flip!(sys, alg::AbstractAcceptAlgorithm, site, s_new)
+@inline function _flip!(sys, sampler::AbstractAcceptSampler, site, s_new)
     δs = delta_interactions(sys, site, s_new)
-    accepted = accept!(alg, flip_deltas(logweight(alg), sys, site, s_new, δs))
+    accepted = accept!(sampler, flip_deltas(logweight(sampler), sys, site, s_new, δs))
     accepted && modify!(sys, site, s_new, δs)
     return nothing
 end
 
 # Parameter-free proposal (discrete spins): site primitive + random-site wrapper.
-@inline spin_flip!(sys::AbstractSpinSystem, alg::AbstractAcceptAlgorithm, site::Integer) =
-    _flip!(sys, alg, site, propose_state(alg.rng, sys, site))
-@inline spin_flip!(sys::AbstractSpinSystem, alg::AbstractAcceptAlgorithm) =
-    spin_flip!(sys, alg, pick_site(alg.rng, length(sys.spins)))
+@inline spin_flip!(sys::AbstractSpinSystem, sampler::AbstractAcceptSampler, site::Integer) =
+    _flip!(sys, sampler, site, propose_state(sampler.rng, sys, site))
+@inline spin_flip!(sys::AbstractSpinSystem, sampler::AbstractAcceptSampler) =
+    spin_flip!(sys, sampler, pick_site(sampler.rng, length(sys.spins)))
 
 # XY: the rotation half-width Δθ lives at the update call — same site-primitive/random-wrapper
 # split, with Δθ forwarded to the XY propose_state.
-@inline spin_flip!(sys::SpinSystem{<:Any, <:XYSpin}, alg::AbstractAcceptAlgorithm, site::Integer; Δθ::Real) =
-    _flip!(sys, alg, site, propose_state(alg.rng, sys, site, Δθ))
-@inline spin_flip!(sys::SpinSystem{<:Any, <:XYSpin}, alg::AbstractAcceptAlgorithm; Δθ::Real) =
-    spin_flip!(sys, alg, pick_site(alg.rng, length(sys.spins)); Δθ)
+@inline spin_flip!(sys::SpinSystem{<:Any, <:XYSpin}, sampler::AbstractAcceptSampler, site::Integer; Δθ::Real) =
+    _flip!(sys, sampler, site, propose_state(sampler.rng, sys, site, Δθ))
+@inline spin_flip!(sys::SpinSystem{<:Any, <:XYSpin}, sampler::AbstractAcceptSampler; Δθ::Real) =
+    spin_flip!(sys, sampler, pick_site(sampler.rng, length(sys.spins)); Δθ)
 
 # ── Heat bath ─────────────────────────────────────────────────────────────────
 #
@@ -84,11 +84,11 @@ end
 # interface — no logweight in this package). Same site-primitive/random-wrapper split as
 # above: the primitive decides, this update applies (raw-state modify!).
 
-@inline function spin_flip!(sys::SpinSystem{<:Any, <:Spin}, alg::AbstractSelectAlgorithm, site::Integer)
-    s_new = select!(alg, sys, site)
+@inline function spin_flip!(sys::SpinSystem{<:Any, <:Spin}, sampler::AbstractSelectSampler, site::Integer)
+    s_new = select!(sampler, sys, site)
     (s_new === nothing || s_new == sys.spins[site]) || modify!(sys, site, s_new)
     return nothing
 end
 
-@inline spin_flip!(sys::SpinSystem{<:Any, <:Spin}, alg::AbstractSelectAlgorithm) =
-    spin_flip!(sys, alg, pick_site(alg.rng, length(sys.spins)))
+@inline spin_flip!(sys::SpinSystem{<:Any, <:Spin}, sampler::AbstractSelectSampler) =
+    spin_flip!(sys, sampler, pick_site(sampler.rng, length(sys.spins)))

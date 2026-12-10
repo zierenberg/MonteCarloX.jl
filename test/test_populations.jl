@@ -8,8 +8,8 @@ function _ensure_mpi_init()
     return nothing
 end
 
-_mh(seed, β) = MetropolisAlgorithm(MersenneTwister(seed), BoltzmannEnsemble(β = β))
-_muca(seed, bins) = MetropolisHastingsAlgorithm(MersenneTwister(seed), MulticanonicalEnsemble(bins))
+_mh(seed, β) = MetropolisSampler(MersenneTwister(seed), BoltzmannEnsemble(β = β))
+_muca(seed, bins) = MetropolisHastingsSampler(MersenneTwister(seed), MulticanonicalEnsemble(bins))
 
 # A stand-in system: just a coordinate the exchange can read.
 mutable struct Coord
@@ -45,20 +45,20 @@ end
 function test_population_construction()
     pass = true
     tb = ThreadsBackend()
-    algs = [_mh(1, 1.0), _mh(2, 0.5)]
+    smps = [_mh(1, 1.0), _mh(2, 0.5)]
     syss = [Coord(0.0), Coord(1.0)]
 
-    pop = Population(tb, algs, syss)
+    pop = Population(tb, smps, syss)
     pass &= check(size(pop) == 2, "size(pop) is the member count\n")
     pass &= check(members(pop) == 1:2, "Threads owns every member\n")
-    pass &= check(algorithms(pop)[1] === algs[1], "algorithms are the ones given\n")
+    pass &= check(samplers(pop)[1] === smps[1], "samplers are the ones given\n")
     pass &= check(systems(pop)[2] === syss[2], "systems are the ones given\n")
 
-    threw = try; Population(tb, algs, [Coord(0.0)]); false; catch e; e isa ArgumentError; end
-    pass &= check(threw, "mismatched algs/systems lengths are rejected\n")
+    threw = try; Population(tb, smps, [Coord(0.0)]); false; catch e; e isa ArgumentError; end
+    pass &= check(threw, "mismatched smps/systems lengths are rejected\n")
 
     # a population can carry no systems at all
-    bare = Population(tb, algs)
+    bare = Population(tb, smps)
     pass &= check(systems(bare) === nothing, "systems may be absent\n")
 
     # more members than threads is ordinary, not an error
@@ -79,25 +79,25 @@ end
 function test_with_parallel_and_on_root()
     pass = true
     tb = ThreadsBackend()
-    algs = [_mh(i, 1.0) for i in 1:3]
+    smps = [_mh(i, 1.0) for i in 1:3]
     syss = [Coord(float(i)) for i in 1:3]
-    pop = Population(tb, algs, syss)
+    pop = Population(tb, smps, syss)
 
     got = zeros(Int, 3)
-    with_parallel(pop) do i, sys, alg
+    with_parallel(pop) do i, sys, sampler
         got[i] = Int(sys.x)
     end
-    pass &= check(got == [1, 2, 3], "with_parallel passes (i, system, algorithm)\n")
+    pass &= check(got == [1, 2, 3], "with_parallel passes (i, system, sampler)\n")
 
-    bare = Population(tb, algs)
+    bare = Population(tb, smps)
     seen = zeros(Int, 3)
-    with_parallel(bare) do i, alg
+    with_parallel(bare) do i, sampler
         seen[i] = i
     end
-    pass &= check(seen == [1, 2, 3], "with_parallel passes (i, algorithm) without systems\n")
+    pass &= check(seen == [1, 2, 3], "with_parallel passes (i, sampler) without systems\n")
 
     root = Ref(0)
-    on_root(pop) do i, sys, alg
+    on_root(pop) do i, sys, sampler
         root[] = i
     end
     pass &= check(root[] == 1, "on_root runs on the first owned member\n")
@@ -110,24 +110,24 @@ end
 function test_collectives_contract()
     pass = true
     bins = 0.0:1.0:4.0
-    algs = [_muca(1, bins), _muca(2, bins)]
-    pop = Population(ThreadsBackend(), algs)
+    smps = [_muca(1, bins), _muca(2, bins)]
+    pop = Population(ThreadsBackend(), smps)
 
-    get_values(MonteCarloX.histogram(algs[1]))[:] = [1.0, 2.0, 3.0, 4.0]
-    get_values(MonteCarloX.histogram(algs[2]))[:] = [4.0, 3.0, 2.0, 1.0]
+    get_values(MonteCarloX.histogram(smps[1]))[:] = [1.0, 2.0, 3.0, 4.0]
+    get_values(MonteCarloX.histogram(smps[2]))[:] = [4.0, 3.0, 2.0, 1.0]
 
     returned = reduce_to_root!(pop, MonteCarloX.histogram)
-    root = get_values(MonteCarloX.histogram(algs[1]))
+    root = get_values(MonteCarloX.histogram(smps[1]))
     pass &= check(root == [5.0, 5.0, 5.0, 5.0], "reduce_to_root! mutates the root\n")
     pass &= check(returned === root, "reduce_to_root! returns the destination it mutated\n")
-    pass &= check(get_values(MonteCarloX.histogram(algs[2])) == [4.0, 3.0, 2.0, 1.0],
+    pass &= check(get_values(MonteCarloX.histogram(smps[2])) == [4.0, 3.0, 2.0, 1.0],
                   "reduce_to_root! leaves non-root members alone\n")
 
-    get_values(logweight(algs[1]))[:] = [9.0, 9.0, 9.0, 9.0]
+    get_values(logweight(smps[1]))[:] = [9.0, 9.0, 9.0, 9.0]
     returned = broadcast_from_root!(pop, table)
-    pass &= check(get_values(logweight(algs[2])) == [9.0, 9.0, 9.0, 9.0],
+    pass &= check(get_values(logweight(smps[2])) == [9.0, 9.0, 9.0, 9.0],
                   "broadcast_from_root! copies to every member\n")
-    pass &= check(returned === get_values(logweight(algs[1])), "broadcast_from_root! returns the source\n")
+    pass &= check(returned === get_values(logweight(smps[1])), "broadcast_from_root! returns the source\n")
 
     # the array form: shared under Threads, so it is already the answer
     tally = [3, 4, 5]
@@ -139,9 +139,9 @@ function test_exchange()
     pass = true
     n = 4
     betas = set_betas(n, 0.2, 0.8, :uniform)
-    algs = [_mh(100 + i, betas[i]) for i in 1:n]
+    smps = [_mh(100 + i, betas[i]) for i in 1:n]
     syss = [Coord(-float(i)) for i in 1:n]
-    pop = Population(ThreadsBackend(), algs, syss)
+    pop = Population(ThreadsBackend(), smps, syss)
 
     pass &= check(indices(pop) == collect(1:n), "the permutation starts as the identity\n")
     pass &= check(all(iszero, exchange_statistics(pop).acceptance), "no exchange attempted yet\n")
@@ -160,7 +160,7 @@ function test_exchange()
     pass &= check(exchange_statistics(pop).attempts[1] != -999, "statistics are copies\n")
 
     # every member still holds one of the original log-weights, just possibly another rung
-    held = sort([coef(logweight(a)) for a in algorithms(pop)])
+    held = sort([coef(logweight(a)) for a in samplers(pop)])
     pass &= check(held == sort([-b for b in betas]), "the log-weights are permuted, not altered\n")
 
     reset!(pop)
@@ -178,15 +178,15 @@ function test_exchange_states()
     pass = true
     n = 4
     betas = set_betas(n, 0.2, 0.8, :uniform)
-    algs = [_mh(200 + i, betas[i]) for i in 1:n]
+    smps = [_mh(200 + i, betas[i]) for i in 1:n]
     syss = [Coord(-float(i)) for i in 1:n]
-    pop = Population(ThreadsBackend(), algs, syss)
+    pop = Population(ThreadsBackend(), smps, syss)
 
     for _ in 1:20
         exchange!(pop, s -> s.x; move=:states)
     end
     pass &= check(indices(pop) == collect(1:n), ":states leaves the permutation alone\n")
-    pass &= check(sort([coef(logweight(a)) for a in algorithms(pop)]) == sort([-b for b in betas]),
+    pass &= check(sort([coef(logweight(a)) for a in samplers(pop)]) == sort([-b for b in betas]),
                   ":states leaves each member on its own weight\n")
     pass &= check(sort([s.x for s in systems(pop)]) == sort([-float(i) for i in 1:n]),
                   ":states permutes the configurations\n")
@@ -200,13 +200,13 @@ end
 function test_trace_grouping()
     pass = true
     n = 4
-    algs = [_mh(300 + i, 0.1 * i) for i in 1:n]
+    smps = [_mh(300 + i, 0.1 * i) for i in 1:n]
     syss = [Coord(float(i)) for i in 1:n]
-    pop = Population(ThreadsBackend(), algs, syss)
+    pop = Population(ThreadsBackend(), smps, syss)
 
     traces = [Tuple{Int,Float64}[] for _ in 1:size(pop)]
     for _ in 1:10
-        with_parallel(pop) do i, sys, alg
+        with_parallel(pop) do i, sys, sampler
             push!(traces[i], (indices(pop)[i], sys.x))
         end
         exchange!(pop, s -> s.x)
@@ -226,21 +226,21 @@ end
 # broke on one worker's members alone would stop early under MPI.
 function test_with_parallel_combine()
     pass = true
-    algs = [_mh(i, 0.1 * i) for i in 1:4]
+    smps = [_mh(i, 0.1 * i) for i in 1:4]
     syss = [Coord(float(i)) for i in 1:4]
-    pop = Population(ThreadsBackend(), algs, syss)
+    pop = Population(ThreadsBackend(), smps, syss)
 
-    pass &= check(with_parallel((m, sys, alg) -> sys.x > 0, pop; combine = &),
+    pass &= check(with_parallel((m, sys, sampler) -> sys.x > 0, pop; combine = &),
                   "every member satisfies it\n")
-    pass &= check(!with_parallel((m, sys, alg) -> sys.x > 2, pop; combine = &),
+    pass &= check(!with_parallel((m, sys, sampler) -> sys.x > 2, pop; combine = &),
                   "one member fails it\n")
-    pass &= check(with_parallel((m, sys, alg) -> sys.x, pop; combine = +) == 10.0,
+    pass &= check(with_parallel((m, sys, sampler) -> sys.x, pop; combine = +) == 10.0,
                   "combine folds with any operator\n")
-    pass &= check(with_parallel((m, sys, alg) -> sys.x, pop) === nothing,
+    pass &= check(with_parallel((m, sys, sampler) -> sys.x, pop) === nothing,
                   "without combine nothing is collected\n")
 
     seen = Int[]
-    with_parallel(pop; combine = &) do m, sys, alg
+    with_parallel(pop; combine = &) do m, sys, sampler
         push!(seen, m); true
     end
     pass &= check(sort(seen) == collect(1:4), "every member is visited\n")
@@ -254,14 +254,14 @@ function test_wham_population()
     spectrum = -20:2:20
     lng(e) = -0.004 * e^2
     wins = split_support(spectrum, 3, 0.5)
-    algs = [MetropolisHastingsAlgorithm(MersenneTwister(w),
+    smps = [MetropolisHastingsSampler(MersenneTwister(w),
                 WangLandauEnsemble(wins[w]; boundary = NegInfBoundary())) for w in 1:3]
-    pop = Population(ThreadsBackend(), algs)
+    pop = Population(ThreadsBackend(), smps)
 
-    for (w, alg) in enumerate(algs)
+    for (w, sampler) in enumerate(smps)
         for e in wins[w]
-            logweight(alg)[e] = -lng(e)
-            MonteCarloX.histogram(alg)[e] = 1000.0
+            logweight(sampler)[e] = -lng(e)
+            MonteCarloX.histogram(sampler)[e] = 1000.0
         end
     end
 

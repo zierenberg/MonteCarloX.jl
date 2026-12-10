@@ -12,9 +12,9 @@ const BETA = 0.5
 
 @inline make_rng(seed::Integer) = Xoshiro(seed)
 
-@inline function run_updates!(sys, alg, move!::Function, nsteps::Int)
+@inline function run_updates!(sys, sampler, move!::Function, nsteps::Int)
     for _ in 1:nsteps
-        move!(sys, alg)
+        move!(sys, sampler)
     end
     return nothing
 end
@@ -30,33 +30,33 @@ function benchmark_case(case::AbstractString, mode::AbstractString,
     rng_sys = make_rng(seed)
     sys = setup_sys(seed)
     init!(sys, :random; rng=rng_sys)
-    alg = MetropolisAlgorithm(make_rng(seed + 1), BoltzmannEnsemble(β=β))
+    sampler = MetropolisSampler(make_rng(seed + 1), BoltzmannEnsemble(β=β))
 
-    run_updates!(sys, alg, move!, UPDATES_EQUI)
+    run_updates!(sys, sampler, move!, UPDATES_EQUI)
 
     cpu_ms_runs = Vector{Float64}(undef, REPEATS)
     ns_per_update_runs = Vector{Float64}(undef, REPEATS)
     updates_runs = Vector{Int}(undef, REPEATS)
     for r in 1:REPEATS
-        reset!(alg)
+        reset!(sampler)
         t0 = time_ns()
-        run_updates!(sys, alg, move!, UPDATES_GLOBAL)
+        run_updates!(sys, sampler, move!, UPDATES_GLOBAL)
         t1 = time_ns()
 
         elapsed_ns = t1 - t0
-        steps_alg = steps(alg)
-        steps_alg >= 0 || throw(ArgumentError("Benchmark case $(case) / $(mode) has zero proposals (e.g. due to geometric rejection)"))
+        steps_sampler = steps(sampler)
+        steps_sampler >= 0 || throw(ArgumentError("Benchmark case $(case) / $(mode) has zero proposals (e.g. due to geometric rejection)"))
 
         cpu_ms_runs[r] = elapsed_ns / 1.0e6
-        ns_per_update_runs[r] = steps_alg > 0 ? elapsed_ns / steps_alg : NaN
-        updates_runs[r] = steps_alg
+        ns_per_update_runs[r] = steps_sampler > 0 ? elapsed_ns / steps_sampler : NaN
+        updates_runs[r] = steps_sampler
     end
 
     cpu_ms = median(cpu_ms_runs)
     ns_per_update = median(ns_per_update_runs)
     nupdates = round(Int, median(updates_runs))
     geom_acc = nupdates / UPDATES_GLOBAL
-    mc_acc = acceptance_rate(alg)
+    mc_acc = acceptance_rate(sampler)
     final_E = energy(sys)
 
         @printf("%-30s %-15s %-7s %8d %6.2f %10.3f %12.3f %10d %9.4f %9.4f %12.3f\n",

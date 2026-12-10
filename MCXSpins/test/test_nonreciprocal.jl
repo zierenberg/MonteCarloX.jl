@@ -55,25 +55,25 @@ end
     dev = maximum(abs(dE(nr, i) - dE(eq, i)) for i in 1:36)
     @test dev == 0
 
-    alg_nr = GlauberAlgorithm(MersenneTwister(5), BoltzmannEnsemble(β=0.5))
-    alg_eq = GlauberAlgorithm(MersenneTwister(5), BoltzmannEnsemble(β=0.5))
+    sampler_nr = GlauberSampler(MersenneTwister(5), BoltzmannEnsemble(β=0.5))
+    sampler_eq = GlauberSampler(MersenneTwister(5), BoltzmannEnsemble(β=0.5))
     for _ in 1:50 * 36
-        spin_flip!(nr, alg_nr)
-        spin_flip!(eq, alg_eq)
+        spin_flip!(nr, sampler_nr)
+        spin_flip!(eq, sampler_eq)
     end
     @test nr.spins == eq.spins
-    @test acceptance_rate(alg_nr) == acceptance_rate(alg_eq)
+    @test acceptance_rate(sampler_nr) == acceptance_rate(sampler_eq)
 
     # Blume-Capel: same, including the crystal-field term.
     nb = VisionConeBlumeCapelSystem([6, 6]; κ=0.0, D=0.75, J=1)
     init!(nb, :random, rng=rng)
     bc = BlumeCapelSystem([6, 6]; J=1, D=0.75)
     init!(bc, nb.spins)
-    alg_nb = GlauberAlgorithm(MersenneTwister(6), BoltzmannEnsemble(β=0.5))
-    alg_bc = GlauberAlgorithm(MersenneTwister(6), BoltzmannEnsemble(β=0.5))
+    sampler_nb = GlauberSampler(MersenneTwister(6), BoltzmannEnsemble(β=0.5))
+    sampler_bc = GlauberSampler(MersenneTwister(6), BoltzmannEnsemble(β=0.5))
     for _ in 1:50 * 36
-        spin_flip!(nb, alg_nb)
-        spin_flip!(bc, alg_bc)
+        spin_flip!(nb, sampler_nb)
+        spin_flip!(bc, sampler_bc)
     end
     @test nb.spins == bc.spins
     # pair + crystal-field parts match (h = 0) — named explicitly, since the cone term has no energy
@@ -104,20 +104,20 @@ end
 end
 
 @testset "spin_flip! sanity and bookkeeping (Glauber and Metropolis)" begin
-    for makealg in (rng -> GlauberAlgorithm(rng, BoltzmannEnsemble(β=0.4)), rng -> MetropolisAlgorithm(rng, BoltzmannEnsemble(β=0.4)))
+    for make_sampler in (rng -> GlauberSampler(rng, BoltzmannEnsemble(β=0.4)), rng -> MetropolisSampler(rng, BoltzmannEnsemble(β=0.4)))
         rng = MersenneTwister(11)
         sys = VisionConeBlumeCapelSystem([8, 8]; κ=0.3, D=0.5)
         init!(sys, :random, rng=rng)
-        alg = makealg(rng)
+        sampler = make_sampler(rng)
 
         N = length(sys.spins)
         nsweeps = 100
         for _ in 1:nsweeps, _ in 1:N
-            spin_flip!(sys, alg)
+            spin_flip!(sys, sampler)
         end
 
-        @test alg.steps == nsweeps * N
-        @test 0.0 <= acceptance_rate(alg) <= 1.0
+        @test sampler.steps == nsweeps * N
+        @test 0.0 <= acceptance_rate(sampler) <= 1.0
         @test all(s in Int8[-1, 0, 1] for s in sys.spins)
 
         # caches stay consistent with a full recompute
@@ -136,15 +136,15 @@ end
         rng = MersenneTwister(seed)
         sys = VisionConeIsingSystem([L, L]; κ=κ)
         init!(sys, :up)
-        alg = GlauberAlgorithm(rng, BoltzmannEnsemble(β=β))
+        sampler = GlauberSampler(rng, BoltzmannEnsemble(β=β))
         N = L * L
         for _ in 1:warmup, _ in 1:N
-            spin_flip!(sys, alg)
+            spin_flip!(sys, sampler)
         end
         acc = 0.0
         for _ in 1:samples
             for _ in 1:N
-                spin_flip!(sys, alg)
+                spin_flip!(sys, sampler)
             end
             acc += abs(magnetization(sys)) / N
         end

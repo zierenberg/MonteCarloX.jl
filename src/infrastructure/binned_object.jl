@@ -4,11 +4,40 @@ abstract type AbstractBin end
 import Base: ==
 
 #### Boundary behavior ####
-# Determines behavior when accessing a BinnedObject outside its domain.
+
+"""
+    AbstractBoundary
+
+What a [`BinnedObject`](@ref) does when it is read or written outside its domain:
+[`ErrorBoundary`](@ref), [`NegInfBoundary`](@ref) or [`ZeroBoundary`](@ref). The choice is part
+of the object, not of the call site, so a weight that must forbid the outside and a histogram
+that may ignore it cannot be confused.
+"""
 abstract type AbstractBoundary end
-struct ErrorBoundary   <: AbstractBoundary end  # throw BoundsError (default)
-struct NegInfBoundary  <: AbstractBoundary end  # return -Inf  (log-weights)
-struct ZeroBoundary    <: AbstractBoundary end  # return zero  (histograms)
+
+"""
+    ErrorBoundary()
+
+Out-of-domain access throws a `BoundsError`. The default, and the right choice for a
+Wang-Landau table whose bins the walker must not leave unnoticed.
+"""
+struct ErrorBoundary   <: AbstractBoundary end
+
+"""
+    NegInfBoundary()
+
+Out-of-domain reads return `-Inf`, writes are ignored: a log-weight that forbids everything
+outside its bins. This is what makes a binned log-weight a hard window.
+"""
+struct NegInfBoundary  <: AbstractBoundary end
+
+"""
+    ZeroBoundary()
+
+Out-of-domain reads return `zero(T)`, writes are ignored: a histogram that simply does not
+count what falls outside.
+"""
+struct ZeroBoundary    <: AbstractBoundary end
 
 @inline _oob_value(::ErrorBoundary,  ::Type{T}) where T = throw(BoundsError())
 @inline _oob_value(::NegInfBoundary, ::Type{T}) where T = T(-Inf)
@@ -20,25 +49,38 @@ struct ZeroBoundary    <: AbstractBoundary end  # return zero  (histograms)
 
 ### Bin types
 
-# Discrete binning: defined by start, step, and number of bins.
-# Bin centers are at start + step * (0:num-1).
+"""
+    DiscreteBinning(start, step, num)
+
+Binning of a discrete coordinate: `num` grid points at `start + step * (0:num-1)`, each its
+own bin. Bin centres are exactly the attainable values, so an Ising energy or a particle
+number is represented without rounding.
+"""
 struct DiscreteBinning{T<:Real} <: AbstractBin
     start :: T
     step  :: T
     num   :: Int
 end
 
-# Continuous binning (uniform): O(1) lookup.
-# Defined by first edge, bin width, and number of bins.
-# Edges: start + step * (0:num).  Bin i covers [edge_i, edge_{i+1}).
+"""
+    ContinuousBinning(start, step, num)
+
+Uniform binning of a continuous coordinate: `num` bins with edges `start + step * (0:num)`,
+bin `i` covering `[edge_i, edge_{i+1})`. Lookup is `O(1)` arithmetic.
+"""
 struct ContinuousBinning{T<:Real} <: AbstractBin
     start :: T   # first edge
     step  :: T   # bin width
     num   :: Int  # number of bins
 end
 
-# Continuous binning (arbitrary edges): O(log n) lookup.
-# Bin i covers [edges[i], edges[i+1]).
+"""
+    ArbitraryContinuousBinning(edges, centers)
+
+Non-uniform binning of a continuous coordinate, bin `i` covering `[edges[i], edges[i+1])`.
+Lookup is a binary search, `O(log n)`. A [`ContinuousBinning`](@ref) promotes to this form when
+bins of unequal width are needed -- a coarse bulk and a finely resolved tail, say.
+"""
 struct ArbitraryContinuousBinning{T<:Real} <: AbstractBin
     edges   :: Vector{T}
     centers :: Vector{T}

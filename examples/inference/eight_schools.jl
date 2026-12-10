@@ -63,10 +63,10 @@ nothing #hide
 # dimensions. The [`AdaptiveStep`](@ref) carries per-component sizes (its ratios) and
 # adapts their overall magnitude to the 0.234 target during warm-up.
 
-function update!(s, alg, Δ)
-    k     = rand(alg.rng, 1:length(s))                       # update one component
-    s_new = copy(s); s_new[k] += Δ[k] * randn(alg.rng)
-    accepted = accept!(alg, s => s_new)
+function update!(s, mcmc, Δ)
+    k     = rand(mcmc.rng, 1:length(s))                       # update one component
+    s_new = copy(s); s_new[k] += Δ[k] * randn(mcmc.rng)
+    accepted = accept!(mcmc, s => s_new)
     accepted && (s[k] = s_new[k])
     return accepted
 end
@@ -74,34 +74,34 @@ nothing #hide
 
 function metropolis(logposterior, s0; n = 200_000, warmup = 20_000, seed = 42)
     rng  = Xoshiro(seed)
-    alg  = MetropolisHastingsAlgorithm(rng, logposterior)
+    mcmc  = MetropolisHastingsSampler(rng, logposterior)
     step = AdaptiveStep([2.0, 0.4, fill(6.0, length(s0) - 2)...]; target = 0.234)
     s    = copy(s0)
 
     for _ in 1:warmup                                        # warm-up: adapt the step sizes
-        accepted = update!(s, alg, step_size(step))
+        accepted = update!(s, mcmc, step_size(step))
         adapt!(step, accepted)
     end
-    reset!(alg)
+    reset!(mcmc)
 
     Δ = step_size(step)                                      # freeze
     samples = zeros(length(s), n)
     for i in 1:n                                             # sampling
-        update!(s, alg, Δ)
+        update!(s, mcmc, Δ)
         samples[:, i] = s
     end
-    return samples, alg
+    return samples, mcmc
 end
 nothing #hide
 
 s0 = [mean(y); log(std(y)); copy(y)]
-samples, alg = metropolis(logposterior, s0)
+samples, mcmc = metropolis(logposterior, s0)
 
 μ_post = samples[1, :]
 τ_post = exp.(samples[2, :])
 θ_post = samples[3:end, :]
 (; μ = round(mean(μ_post), digits = 1), τ = round(median(τ_post), digits = 1),
-   acceptance = round(acceptance_rate(alg); digits = 2))
+   acceptance = round(acceptance_rate(mcmc); digits = 2))
 
 # ## Partial pooling, made visible
 #
@@ -162,7 +162,7 @@ plot(panels...; layout = (2, 4), size = (1100, 450), margin = 3Plots.mm)
 #   code in the model, none in MonteCarloX.
 # - **The accept step is plain Metropolis.** Leapfrog conserves ``H`` only up to
 #   integration error; accepting with probability ``\min(1, e^{H_0 - H})`` corrects it
-#   exactly. That is a `MetropolisAlgorithm` judgement at ``\beta = 1`` on the energy
+#   exactly. That is a `MetropolisSampler` judgement at ``\beta = 1`` on the energy
 #   ``H`` — the same `accept!` that judged the spin flip and the random walk.
 # - **The step size is adapted the same way.** The same [`AdaptiveStep`](@ref) drives
 #   ``\epsilon`` toward HMC's optimal acceptance rate of ``\approx 0.65``.
@@ -175,8 +175,8 @@ using LogDensityProblems, LogDensityProblemsAD, ForwardDiff
 # The proposal — the leapfrog flight — is ours to define, exactly like the
 # component-wise move before it:
 
-function hmc_update!(s, alg, ϵ; L = 20)
-    p     = randn(alg.rng, length(s))                # fresh momentum
+function hmc_update!(s, mcmc, ϵ; L = 20)
+    p     = randn(mcmc.rng, length(s))                # fresh momentum
     lp, g = ∇logp(s)
     H0    = -lp + 0.5 * sum(abs2, p)
     s′    = copy(s)
@@ -187,7 +187,7 @@ function hmc_update!(s, alg, ϵ; L = 20)
         p  .+= 0.5ϵ .* g                             # half momentum kick
     end
     H = -lp + 0.5 * sum(abs2, p)
-    accepted = accept_logratio!(alg, H0 - H)         # Metropolis on H: logR = −ΔH = H0 − H
+    accepted = accept_logratio!(mcmc, H0 - H)         # Metropolis on H: logR = −ΔH = H0 − H
     accepted && (s .= s′)
     return accepted
 end
@@ -198,31 +198,31 @@ nothing #hide
 
 function hmc(logposterior, s0; n = 2_000, warmup = 500, seed = 42)
     rng  = Xoshiro(seed)
-    alg  = MetropolisAlgorithm(rng, BoltzmannEnsemble(β = 1.0))                  # judges ΔH, an energy difference
+    mcmc  = MetropolisSampler(rng, BoltzmannEnsemble(β = 1.0))                  # judges ΔH, an energy difference
     step = AdaptiveStep(0.1; target = 0.65)
     s    = copy(s0)
 
     for _ in 1:warmup                                # warm-up: adapt the leapfrog step
-        accepted = hmc_update!(s, alg, step_size(step))
+        accepted = hmc_update!(s, mcmc, step_size(step))
         adapt!(step, accepted)
     end
-    reset!(alg)
+    reset!(mcmc)
 
     ϵ = step_size(step)                              # freeze
     samples = zeros(length(s), n)
     for i in 1:n                                     # sampling
-        hmc_update!(s, alg, ϵ)
+        hmc_update!(s, mcmc, ϵ)
         samples[:, i] = s
     end
-    return samples, alg
+    return samples, mcmc
 end
 nothing #hide
 
-samples_hmc, alg_hmc = hmc(logposterior, s0)
+samples_hmc, mcmc_hmc = hmc(logposterior, s0)
 μ_hmc = samples_hmc[1, :]
 τ_hmc = exp.(samples_hmc[2, :])
 (; μ = round(mean(μ_hmc), digits = 1), τ = round(median(τ_hmc), digits = 1),
-   acceptance = round(acceptance_rate(alg_hmc); digits = 2))
+   acceptance = round(acceptance_rate(mcmc_hmc); digits = 2))
 
 # Same posterior — but count the *independent* draws. The autocorrelation-based
 # [`ess`](@ref) makes the difference concrete (each HMC sample costs ``L + 1 = 21``

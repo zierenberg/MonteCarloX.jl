@@ -1,20 +1,20 @@
 """
-    pivot!(sys, alg)
+    pivot!(sys, sampler)
 
 Pivot move: rotate one end of a chain by ±90° in a random plane.
 Works in D=2 and D=3.
 """
-function pivot!(sys::LatticePolymer{D}, alg::AbstractMarkovChainMonteCarlo) where {D}
+function pivot!(sys::LatticePolymer{D}, sampler::AbstractMarkovChainSampler) where {D}
     (D == 2 || D == 3) || return nothing
 
-    n = rand(alg.rng, 1:num_polymers(sys))
+    n = rand(sampler.rng, 1:num_polymers(sys))
     M = polymer_length(sys, n)
     poly = sys.polymers[n]
 
-    pivot_m = rand(alg.rng, 1:M)
-    pivot_at_end = rand(alg.rng, Bool)
-    axis = rand(alg.rng, 1:D)
-    sin_a = rand(alg.rng, Bool) ? -1 : 1
+    pivot_m = rand(sampler.rng, 1:M)
+    pivot_at_end = rand(sampler.rng, Bool)
+    axis = rand(sampler.rng, 1:D)
+    sin_a = rand(sampler.rng, Bool) ? -1 : 1
 
     start_m = pivot_at_end ? pivot_m + 1 : 1
     end_m   = pivot_at_end ? M : pivot_m - 1
@@ -85,7 +85,7 @@ function pivot!(sys::LatticePolymer{D}, alg::AbstractMarkovChainMonteCarlo) wher
 
     E_old = -sys.J_intra * intra_b - sys.J_inter * inter_b
     E_new = -sys.J_intra * intra_a - sys.J_inter * inter_a
-    if accept!(alg, E_old => E_new)
+    if accept!(sampler, E_old => E_new)
         sys.cached_intra += intra_a - intra_b
         sys.cached_inter += inter_a - inter_b
     else

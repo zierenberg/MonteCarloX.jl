@@ -53,12 +53,12 @@ nothing # hide
 # specialized. The recording variant — same name, one more argument — tracks Σ s² round trips
 # through the `:M2` term's cache after every flip.
 
-sweep!(sys, alg, n_sweeps) =
-    (for _ in 1:n_sweeps, _ in 1:length(sys.spins); spin_flip!(sys, alg); end)
+sweep!(sys, mcmc, n_sweeps) =
+    (for _ in 1:n_sweeps, _ in 1:length(sys.spins); spin_flip!(sys, mcmc); end)
 
-function sweep!(sys, alg, roundtrips, n_sweeps)
+function sweep!(sys, mcmc, roundtrips, n_sweeps)
     for _ in 1:n_sweeps, _ in 1:length(sys.spins)
-        spin_flip!(sys, alg)
+        spin_flip!(sys, mcmc)
         update!(roundtrips, sys.interactions.M2.cache.val)
     end
 end
@@ -69,11 +69,11 @@ N_sites = length(sys.spins)
 s2_min, s2_max = 0, N_sites                  ## Σ s² ranges over 0 … N
 
 lw  = BoltzmannEnsemble(:E_pair; T = T) + MulticanonicalEnsemble(:M2, s2_min:1:s2_max)
-alg = MetropolisHastingsAlgorithm(Xoshiro(seed), lw)
+mcmc = MetropolisHastingsSampler(Xoshiro(seed), lw)
 
 roundtrips = Roundtrips(s2_min + 0.01 * N_sites, s2_max - 0.01 * N_sites)
 
-s2 = collect(get_centers(MonteCarloX.histogram(alg, :M2)))
+s2 = collect(get_centers(MonteCarloX.histogram(mcmc, :M2)))
 H  = zeros(length(s2), num_iter)      # recorded histogram of each iteration
 W  = zeros(length(s2), num_iter)      # log-weights after each iteration
 acceptrate    = zeros(num_iter)
@@ -81,16 +81,16 @@ flatness_log  = zeros(num_iter)
 roundtrip_log = zeros(num_iter)
 
 for iter in 1:num_iter
-    sweep!(sys, alg, thermalization_sweeps)
-    reset!(alg)
+    sweep!(sys, mcmc, thermalization_sweeps)
+    reset!(mcmc)
     reset!(roundtrips)
-    sweep!(sys, alg, roundtrips, recording_sweeps)
-    update_logweight!(alg, :M2; mode = :recursive)
-    smooth!(logweight(alg, :M2), (s2_min, s2_max); window = 3)
-    H[:, iter]       = get_values(MonteCarloX.histogram(alg, :M2))
-    W[:, iter]       = get_values(logweight(alg, :M2))
-    acceptrate[iter]    = acceptance_rate(alg)
-    flatness_log[iter]  = flatness(MonteCarloX.histogram(alg, :M2), s2_min, s2_max)
+    sweep!(sys, mcmc, roundtrips, recording_sweeps)
+    update_logweight!(mcmc, :M2; mode = :recursive)
+    smooth!(logweight(mcmc, :M2), (s2_min, s2_max); window = 3)
+    H[:, iter]       = get_values(MonteCarloX.histogram(mcmc, :M2))
+    W[:, iter]       = get_values(logweight(mcmc, :M2))
+    acceptrate[iter]    = acceptance_rate(mcmc)
+    flatness_log[iter]  = flatness(MonteCarloX.histogram(mcmc, :M2), s2_min, s2_max)
     roundtrip_log[iter] = roundtrips.count
 end
 

@@ -78,7 +78,7 @@ end
     XYSpin()
 
 Continuous planar-rotor spins: unit phasors `ComplexF64`. The rotation proposal takes its
-half-width from the update call as a keyword — `spin_flip!(sys, alg; Δθ)` — so step size stays
+half-width from the update call as a keyword — `spin_flip!(sys, sampler; Δθ)` — so step size stays
 with the update (adaptable per call), not with the system.
 """
 struct XYSpin <: SpinType end

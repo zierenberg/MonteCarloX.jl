@@ -24,9 +24,9 @@ end
 
 E(sys::System) = 1/4*(sys.x^2 - 2)^2
 
-function update!(sys::System, alg::AbstractMarkovChainMonteCarlo; δ=0.1)
-    x_new = sys.x + δ * randn(alg.rng)
-    accept!(alg, E(sys) => E(System(x_new))) && (sys.x = x_new)
+function update!(sys::System, mcmc::AbstractMarkovChainSampler; δ=0.1)
+    x_new = sys.x + δ * randn(mcmc.rng)
+    accept!(mcmc, E(sys) => E(System(x_new))) && (sys.x = x_new)
 end
 
 # ## Parameters
@@ -53,15 +53,15 @@ print("Checkpoint file: $(ckpt_file)\n")
 
 # ## Reference run (uninterrupted)
 nchains  = 4
-ref_algs = [MetropolisAlgorithm(Xoshiro(seed + i), BoltzmannEnsemble(β=β))
+ref_algs = [MetropolisSampler(Xoshiro(seed + i), BoltzmannEnsemble(β=β))
             for i in distribute(nchains, backend)]
 ref_sys  = [System(0.0) for _ in distribute(nchains, backend)]
 ref_pop  = Population(backend, ref_algs, ref_sys)
 ref_xs   = zeros(Float64, nchains, n_total)
 
-with_parallel(ref_pop) do i, sys, alg
+with_parallel(ref_pop) do i, sys, mcmc
     for j in 1:n_total
-        for _ in 1:n_sweep; update!(sys, alg); end
+        for _ in 1:n_sweep; update!(sys, mcmc); end
         ref_xs[i, j] = sys.x
     end
 end
@@ -74,17 +74,17 @@ println("Reference run: $(nchains) chains × $(n_total) samples")
 # full `Population` and the vector of systems in one call.
 
 # ### First half
-alg_list = [MetropolisAlgorithm(Xoshiro(seed + i), BoltzmannEnsemble(β=β))
+chains = [MetropolisSampler(Xoshiro(seed + i), BoltzmannEnsemble(β=β))
             for i in distribute(nchains, backend)]
 sys_list = [System(0.0) for _ in distribute(nchains, backend)]
-pop      = Population(backend, alg_list, sys_list)
+pop      = Population(backend, chains, sys_list)
 
 ckpt    = init_checkpoint(ckpt_file, (sys=sys_list, pop=pop, sample=0))
 ckpt_xs = zeros(Float64, nchains, n_total)
 
-with_parallel(pop) do i, sys, alg
+with_parallel(pop) do i, sys, mcmc
     for j in 1:n_half
-        for _ in 1:n_sweep; update!(sys, alg); end
+        for _ in 1:n_sweep; update!(sys, mcmc); end
         ckpt_xs[i, j] = sys.x
     end
 end
@@ -104,9 +104,9 @@ println("Restored from checkpoint: sample=$(ckpt.sample)")
 
 # ### Second half
 
-with_parallel(pop) do i, sys, alg
+with_parallel(pop) do i, sys, mcmc
     for j in start:n_total
-        for _ in 1:n_sweep; update!(sys, alg); end
+        for _ in 1:n_sweep; update!(sys, mcmc); end
         ckpt_xs[i, j] = sys.x
     end
 end

@@ -33,8 +33,8 @@ nothing # hide
 # One sweep is one attempted single-spin flip per site of one replica (the function
 # barrier keeps the hot loop specialized).
 
-sweep!(sys, alg, n_sweeps) =
-    (for _ in 1:n_sweeps, _ in 1:length(sys.spins); spin_flip!(sys, alg); end)
+sweep!(sys, mcmc, n_sweeps) =
+    (for _ in 1:n_sweeps, _ in 1:length(sys.spins); spin_flip!(sys, mcmc); end)
 nothing # hide
 
 # ## Serial parallel-tempering run
@@ -46,12 +46,12 @@ nothing # hide
 if rerun || !isfile(samples_file)                               # hide
 backend = ThreadsBackend()
 betas   = set_betas(nreplicas, inv(Tmax), inv(Tmin), :uniform)
-alg_list = [MetropolisAlgorithm(Xoshiro(seed + i), BoltzmannEnsemble(β = betas[i]))
+chains = [MetropolisSampler(Xoshiro(seed + i), BoltzmannEnsemble(β = betas[i]))
             for i in distribute(nreplicas, backend)]
-sys_list = [init!(IsingSystem([L, L]), :random; rng = alg.rng) for alg in alg_list]
-pt       = Population(backend, alg_list, sys_list)
+sys_list = [init!(IsingSystem([L, L]), :random; rng = mcmc.rng) for mcmc in chains]
+pt       = Population(backend, chains, sys_list)
 
-for (sys, alg) in zip(sys_list, alg_list); sweep!(sys, alg, ntherm_init); end
+for (sys, mcmc) in zip(sys_list, chains); sweep!(sys, mcmc, ntherm_init); end
 
 # One `Measurements` per replica, labelled with the rung it was sitting on: `exchange!` moves
 # the log-weights, so a replica's samples belong to whichever β it held at the time. Recording
@@ -61,10 +61,10 @@ obs = [Measurements((E = energy,)) for _ in 1:nreplicas]
 
 n_exchanges = nmeasurements ÷ sweeps_between_exchange
 for exch in 1:n_exchanges
-    with_parallel(pt) do r, sys, alg                          # once per member this process owns
-        sweep!(sys, alg, ntherm_after_exchange)               # re-thermalize after an exchange
+    with_parallel(pt) do r, sys, mcmc                          # once per member this process owns
+        sweep!(sys, mcmc, ntherm_after_exchange)               # re-thermalize after an exchange
         for _ in 1:sweeps_between_exchange                    # measurement sweeps
-            sweep!(sys, alg, 1)
+            sweep!(sys, mcmc, 1)
             measure!(obs[r], sys; label = indices(pt)[r])
         end
     end
@@ -133,17 +133,17 @@ pt_threads_file = joinpath(datadir, "pt_Ising2D_threads.tsv")      # hide
 if Threads.nthreads() > 1 && (rerun || !isfile(pt_threads_file))   # hide
 backend = init(:threads)
 betas_p = set_betas(nreplicas, inv(Tmax), inv(Tmin), :uniform)
-alg_list = [MetropolisAlgorithm(Xoshiro(seed + i), BoltzmannEnsemble(β = betas_p[i]))
+chains = [MetropolisSampler(Xoshiro(seed + i), BoltzmannEnsemble(β = betas_p[i]))
             for i in distribute(nreplicas, backend)]
-sys_list = [init!(IsingSystem([L, L]), :random; rng = alg.rng) for alg in alg_list]
-pt       = Population(backend, alg_list, sys_list)
+sys_list = [init!(IsingSystem([L, L]), :random; rng = mcmc.rng) for mcmc in chains]
+pt       = Population(backend, chains, sys_list)
 
 obs = [Measurements((E = energy,)) for _ in 1:size(pt)]
-for (sys, alg) in zip(sys_list, alg_list); sweep!(sys, alg, ntherm_init); end
+for (sys, mcmc) in zip(sys_list, chains); sweep!(sys, mcmc, ntherm_init); end
 for exch in 1:(nmeasurements ÷ sweeps_between_exchange)
-    with_parallel(pt) do i, sys, alg                      # per-replica sweeps run concurrently
+    with_parallel(pt) do i, sys, mcmc                      # per-replica sweeps run concurrently
         for _ in 1:sweeps_between_exchange
-            sweep!(sys, alg, 1)
+            sweep!(sys, mcmc, 1)
             measure!(obs[i], sys; label = indices(pt)[i])
         end
     end
@@ -166,17 +166,17 @@ pt_mpi_file = joinpath(datadir, "pt_Ising2D_mpi.tsv")             # hide
 if get(ENV, "MCX_MPI", "0") == "1" && (rerun || !isfile(pt_mpi_file))  # hide
 backend = init(:MPI)
 betas_p = set_betas(nreplicas, inv(Tmax), inv(Tmin), :uniform)
-alg_list = [MetropolisAlgorithm(Xoshiro(seed + i), BoltzmannEnsemble(β = betas_p[i]))
+chains = [MetropolisSampler(Xoshiro(seed + i), BoltzmannEnsemble(β = betas_p[i]))
             for i in distribute(nreplicas, backend)]   # one entry: this rank owns one member
-sys_list = [init!(IsingSystem([L, L]), :random; rng = alg.rng) for alg in alg_list]
-pt       = Population(backend, alg_list, sys_list)
+sys_list = [init!(IsingSystem([L, L]), :random; rng = mcmc.rng) for mcmc in chains]
+pt       = Population(backend, chains, sys_list)
 
 obs = [Measurements((E = energy,)) for _ in 1:size(pt)]
-for (sys, alg) in zip(sys_list, alg_list); sweep!(sys, alg, ntherm_init); end
+for (sys, mcmc) in zip(sys_list, chains); sweep!(sys, mcmc, ntherm_init); end
 for exch in 1:(nmeasurements ÷ sweeps_between_exchange)
-    with_parallel(pt) do i, sys, alg                      # just this rank's one member
+    with_parallel(pt) do i, sys, mcmc                      # just this rank's one member
         for _ in 1:sweeps_between_exchange
-            sweep!(sys, alg, 1)
+            sweep!(sys, mcmc, 1)
             measure!(obs[i], sys; label = indices(pt)[i])
         end
     end
@@ -184,7 +184,7 @@ for exch in 1:(nmeasurements ÷ sweeps_between_exchange)
 end
 rungs = gather_to_root(pt, [labels(o) for o in obs])      # collective: every rank calls these
 Es    = gather_to_root(pt, [data(o, :E) for o in obs])
-on_root(pt) do i, sys, alg                                                                  # hide
+on_root(pt) do i, sys, mcmc                                                                  # hide
     meanE = mean.(group_samples(rungs, Es, size(pt)))     # regroup by β, then average      # hide
     writedlm(pt_mpi_file, ["beta" "meanE"; hcat(betas_p, meanE)], '\t')                     # hide
 end                                                                                         # hide

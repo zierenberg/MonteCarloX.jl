@@ -258,9 +258,9 @@ ParticleSystem(; env, positions, molecules, pair, accel=auto)
 ## Move Dispatch
 
 ```julia
-translate!(sys::ParticleSystem, alg, max_disp)                    # any molecule type
-pivot!(sys::ParticleSystem{D,T,E,P,<:Polymer}, alg)               # Polymer only
-reptate!(sys::ParticleSystem{D,T,E,P,<:Polymer}, alg)             # Polymer only
+translate!(sys::ParticleSystem, sampler, max_disp)                    # any molecule type
+pivot!(sys::ParticleSystem{D,T,E,P,<:Polymer}, sampler)               # Polymer only
+reptate!(sys::ParticleSystem{D,T,E,P,<:Polymer}, sampler)             # Polymer only
 ```
 
 `pivot!` on a system with `Monatomic` molecules is a compile-time `MethodError`.
@@ -268,11 +268,11 @@ reptate!(sys::ParticleSystem{D,T,E,P,<:Polymer}, alg)             # Polymer only
 ### translate! — single function for all variants
 
 ```julia
-function translate!(sys::ParticleSystem, alg, Δ; chain::Bool=false)
+function translate!(sys::ParticleSystem, sampler, Δ; chain::Bool=false)
     if chain
-        _translate_chain!(sys, alg, Δ)
+        _translate_chain!(sys, sampler, Δ)
     else
-        _translate_molecule!(sys, alg, Δ)
+        _translate_molecule!(sys, sampler, Δ)
     end
 end
 ```
@@ -292,10 +292,10 @@ For `Monatomic` this is equivalent to a single-particle move.
 # Noble gas
 sys = noble_gas(N=500, L=10.0, pair_potential=LennardJones(ε=1.0, σ=1.0))
 init!(sys, :random; rng)
-alg = Metropolis(rng; β=1.0)
+sampler = Metropolis(rng; β=1.0)
 meas = Measurements([:energy => total_energy => Float64[]], interval=100)
 for step in 1:100_000
-    translate!(sys, alg, 0.2)
+    translate!(sys, sampler, 0.2)
     measure!(meas, sys, step)
 end
 
@@ -306,8 +306,8 @@ sys = polymer_solution(num_chains=20, chain_length=50, L=30.0,
     bend_potential=CosineBend(κ=3.0))
 init!(sys, :random_walk; rng)
 for step in 1:500_000
-    translate!(sys, alg, 0.1)
-    pivot!(sys, alg)
+    translate!(sys, sampler, 0.1)
+    pivot!(sys, sampler)
 end
 
 # Diblock A-B copolymer

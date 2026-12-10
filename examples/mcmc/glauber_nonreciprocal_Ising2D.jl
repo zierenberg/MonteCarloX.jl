@@ -44,17 +44,17 @@ nothing # hide
 # A sweep is `N` single-spin `spin_flip!` calls, exactly as for the equilibrium
 # models. We measure the mean absolute magnetization per spin.
 
-sweep!(sys, alg, n_sweeps) =
-    (for _ in 1:n_sweeps, _ in 1:length(sys.spins); spin_flip!(sys, alg); end)
+sweep!(sys, mcmc, n_sweeps) =
+    (for _ in 1:n_sweeps, _ in 1:length(sys.spins); spin_flip!(sys, mcmc); end)
 
 function mean_abs_m(κ, T; L=L, warmup=100_000, samples=100_000, seed=seed)
     sys = VisionConeIsingSystem([L, L]; κ=κ)
     init!(sys, :up)
-    alg = GlauberAlgorithm(Xoshiro(seed), BoltzmannEnsemble(β=1/T))
-    sweep!(sys, alg, warmup)
+    mcmc = GlauberSampler(Xoshiro(seed), BoltzmannEnsemble(β=1/T))
+    sweep!(sys, mcmc, warmup)
     acc = 0.0
     for _ in 1:samples
-        sweep!(sys, alg, 1)
+        sweep!(sys, mcmc, 1)
         acc += abs(magnetization(sys)) / length(sys.spins)
     end
     return acc / samples

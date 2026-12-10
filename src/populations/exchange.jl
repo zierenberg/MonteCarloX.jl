@@ -48,19 +48,19 @@ end
 end
 
 """
-    attempt_exchange_pair!(alg_i, alg_j, x_i, x_j, u)
+    attempt_exchange_pair!(sampler_i, sampler_j, x_i, x_j, u)
 
 One pair's swap decision from the shared random number `u`. Swaps the two log-weights when
 accepted; returns whether it did.
 """
-function attempt_exchange_pair!(alg_i::AbstractMarkovChainMonteCarlo,
-                                alg_j::AbstractMarkovChainMonteCarlo,
+function attempt_exchange_pair!(sampler_i::AbstractMarkovChainSampler,
+                                sampler_j::AbstractMarkovChainSampler,
                                 x_i::Real, x_j::Real, u::Real)
     isfinite(u) || throw(ArgumentError("shared random number `u` must be finite"))
-    log_ratio = exchange_log_ratio(alg_i.logweight, alg_j.logweight, x_i, x_j)
+    log_ratio = exchange_log_ratio(sampler_i.logweight, sampler_j.logweight, x_i, x_j)
     accepted = _accept_exchange(log_ratio, u)
     if accepted
-        alg_i.logweight, alg_j.logweight = alg_j.logweight, alg_i.logweight
+        sampler_i.logweight, sampler_j.logweight = sampler_j.logweight, sampler_i.logweight
     end
     return accepted
 end
@@ -84,7 +84,7 @@ function exchange!(pop::Population{ThreadsBackend}, coordinate; move::Symbol = :
     @inbounds for k in _pair_ids(pop)
         mi, mj = position[k], position[k + 1]
         pop.steps[k] += 1
-        u = rand(pop.algorithms[_local(pop, mi)].rng)
+        u = rand(pop.samplers[_local(pop, mi)].rng)
         x_i, x_j = xs[_local(pop, mi)], xs[_local(pop, mj)]
         _swap_local!(pop, mi, mj, x_i, x_j, u, move) || continue
         pop.accepted[k] += 1
@@ -98,13 +98,13 @@ end
 function _swap_local!(pop::Population, mi::Int, mj::Int, x_i::Real, x_j::Real, u::Real,
                       move::Symbol)
     ki, kj = _local(pop, mi), _local(pop, mj)
-    alg_i, alg_j = pop.algorithms[ki], pop.algorithms[kj]
+    sampler_i, sampler_j = pop.samplers[ki], pop.samplers[kj]
     isfinite(u) || throw(ArgumentError("shared random number `u` must be finite"))
     accepted = _accept_exchange(
-        exchange_log_ratio(alg_i.logweight, alg_j.logweight, x_i, x_j), u)
+        exchange_log_ratio(sampler_i.logweight, sampler_j.logweight, x_i, x_j), u)
     accepted || return false
     if move === :logweights
-        alg_i.logweight, alg_j.logweight = alg_j.logweight, alg_i.logweight
+        sampler_i.logweight, sampler_j.logweight = sampler_j.logweight, sampler_i.logweight
         pop.indices[mi], pop.indices[mj] = pop.indices[mj], pop.indices[mi]
     else
         pop.systems[ki], pop.systems[kj] = pop.systems[kj], pop.systems[ki]
@@ -129,23 +129,23 @@ end
 function _swap_remote!(pop::Population{<:MPIBackend}, mine::Int, partner::Int, k::Int,
                        coordinate, tallies::Bool, move::Symbol)
     kl = _local(pop, mine)
-    alg = pop.algorithms[kl]
+    sampler = pop.samplers[kl]
     x = coordinate(pop.systems[kl])
-    u_mine = tallies ? float(rand(alg.rng)) : NaN
+    u_mine = tallies ? float(rand(sampler.rng)) : NaN
 
     # The ratio needs BOTH log-weights whatever moves, so the weight always travels; the
     # configuration rides along only when it is the thing being swapped. A method whose weights
     # are far bigger than its states wants a two-round protocol instead, trading x first and
     # then the four scalar weight evaluations -- that is REWL's business, not this verb's.
     state = move === :states ? pop.systems[kl] : nothing
-    theirs = _trade(pop.backend.comm, (lw=alg.logweight, state=state, x=x, u=u_mine), partner, k,
+    theirs = _trade(pop.backend.comm, (lw=sampler.logweight, state=state, x=x, u=u_mine), partner, k,
                     rank(pop) < partner)
 
     u = tallies ? u_mine : theirs.u
     isfinite(u) || throw(ArgumentError(
         "replica exchange received a non-finite shared random number `u`; check the pair logic"))
 
-    accepted = _accept_exchange(exchange_log_ratio(alg.logweight, theirs.lw, x, theirs.x), u)
+    accepted = _accept_exchange(exchange_log_ratio(sampler.logweight, theirs.lw, x, theirs.x), u)
 
     if tallies
         pop.steps[k] += 1
@@ -154,7 +154,7 @@ function _swap_remote!(pop::Population{<:MPIBackend}, mine::Int, partner::Int, k
     accepted || return false
 
     if move === :logweights
-        alg.logweight = theirs.lw
+        sampler.logweight = theirs.lw
         # The pair spans ladder positions k and k+1, so each side takes the other's.
         pop.indices[mine] = pop.indices[mine] == k ? k + 1 : k
     else
@@ -176,7 +176,7 @@ function exchange!(pop::Population{<:MPIBackend}, coordinate; move::Symbol = :lo
             x_i = coordinate(pop.systems[_local(pop, mi)])
             x_j = coordinate(pop.systems[_local(pop, mj)])
             pop.steps[k] += 1
-            u = rand(pop.algorithms[_local(pop, mi)].rng)
+            u = rand(pop.samplers[_local(pop, mi)].rng)
             _swap_local!(pop, mi, mj, x_i, x_j, u, move) && (pop.accepted[k] += 1)
         elseif oi == me
             _swap_remote!(pop, mi, oj, k, coordinate, true, move)
@@ -206,7 +206,7 @@ end
 
 Per adjacent ladder pair: how many swaps were attempted, how many accepted, and the ratio. Kept
 per pair rather than pooled, because a single stuck pair is the diagnostic that matters and
-pooling hides it. Named apart from an algorithm's own [`acceptance_rate`](@ref), which measures
+pooling hides it. Named apart from a sampler's own [`acceptance_rate`](@ref), which measures
 its moves, not the ladder.
 
 Nothing here communicates: under MPI each pair is counted by the one worker that owns it, so

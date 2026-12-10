@@ -23,10 +23,21 @@ end
 
 EventQueue{T}() where T = EventQueue{T}(0.0)
 
+"""
+    get_time(event_handler) -> Float64
+
+The queue's current clock: the time the last popped event fired at.
+"""
 function get_time(event_handler::EventQueue)
     return event_handler.time
 end
 
+"""
+    set_time!(event_handler, time)
+
+Move the queue's clock to `time`. Scheduling an event before the clock is an error, so this is
+how a restored or externally driven run states where in time it resumes.
+"""
 function set_time!(event_handler::EventQueue, time::Number)
     event_handler.time = Float64(time)
 end
@@ -66,6 +77,12 @@ function binary_search_insert_position(list::Vector{Tuple{Float64,T}}, time::Flo
     return left
 end
 
+"""
+    add!(event_handler, (time, event))
+
+Schedule `event` at absolute `time`, keeping the queue sorted. Throws if `time` lies before the
+queue's own clock -- an event in the past is a modelling error, not something to drop silently.
+"""
 function add!(event_handler::EventQueue, tuple_time_event::Tuple{Float64,T}) where T
     time = first(tuple_time_event)
     if time < event_handler.time

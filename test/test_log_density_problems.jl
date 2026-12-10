@@ -25,8 +25,8 @@ function test_log_density_problems()
         end, "ldp: missing dimension throws\n")
 
     # An uphill move (toward higher density) is always accepted by the MonteCarloX sampler.
-    alg = MetropolisHastingsAlgorithm(Xoshiro(1), t)
-    pass &= check(accept!(alg, [3.0, 0.0, 0.0] => [0.0, 0.0, 0.0]), "ldp: usable by MCX accept!\n")
+    sampler = MetropolisHastingsSampler(Xoshiro(1), t)
+    pass &= check(accept!(sampler, [3.0, 0.0, 0.0] => [0.0, 0.0, 0.0]), "ldp: usable by MCX accept!\n")
     return pass
 end
 

@@ -71,15 +71,9 @@ SAMC(; t0::Real = 1000.0, ζ::Real = 1.0) = SAMC(Float64(t0), Float64(ζ), 0)
 @inline gain(p::SAMC) = p.t0 / max(p.t0, Float64(p.t)^p.ζ)
 @inline onvisit!(p::SAMC, table, x) = (p.t += 1; table[x] -= gain(p); nothing)
 
-"""
-    modification_factor(protocol)
+@inline gain(p::WangLandau) = p.logf
 
-Current gain: `logf` for [`WangLandau`](@ref), `γ_t` for [`SAMC`](@ref).
-"""
-@inline modification_factor(p::WangLandau) = p.logf
-@inline modification_factor(p::SAMC) = gain(p)
-
-@inline function set_modification_factor!(p::WangLandau, logf::Real)
+@inline function set_gain!(p::WangLandau, logf::Real)
     p.logf = Float64(logf)
     return p
 end

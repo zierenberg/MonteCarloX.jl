@@ -9,7 +9,7 @@ using MPI
 using Serialization
 using RecipesBase
 
-# Core abstractions (shared by all algorithms)
+# Core abstractions (shared by all samplers)
 include("abstract_system.jl")
 export  AbstractSystem,
         init!,
@@ -75,8 +75,9 @@ export  AbstractLogWeight,
         validate,
         set_logweight!,
         update_logweight!,
-        modification_factor,
-        set_modification_factor!
+        gain,
+        set_gain!,
+        update_gain!
 
 include("ensembles/physics.jl")
 export  BoltzmannEnsemble,
@@ -87,8 +88,8 @@ export  BoltzmannEnsemble,
         SAMCEnsemble,
         update!
 
-include("algorithms/abstract_algorithm.jl")
-export  AbstractAlgorithm,
+include("samplers/abstract_sampler.jl")
+export  AbstractSampler,
         steps,
         accepted,
         acceptance_rate
@@ -119,7 +120,7 @@ include("populations/population.jl")
 export  Population,
         distribute,
         members,
-        algorithms,
+        samplers,
         systems,
         indices,
         on_root,
@@ -164,7 +165,7 @@ export  Measurement,
 include("infrastructure/reweighting.jl")
 export  ImportanceWeights,
         reweight,
-    wham,
+        wham,
         log_normalization,
         ess
 
@@ -188,31 +189,31 @@ export  EventQueue,
 
 # ── Markov-chain Monte Carlo ────────────────────────────────────────────────
 
-include("algorithms/balance.jl")
+include("samplers/balance.jl")
 export  BalanceFunction,
         MetropolisBalance,
         GlauberBalance,
         acceptance_probability,
         transition_rate
 
-include("algorithms/markov_chain_monte_carlo.jl")
-export  AbstractMarkovChainMonteCarlo,
+include("samplers/markov_chain.jl")
+export  AbstractMarkovChainSampler,
         reset!
 
-include("algorithms/accept.jl")
-export  AbstractAcceptAlgorithm,
-        MetropolisHastingsAlgorithm,
-        MetropolisAlgorithm,
-        GlauberAlgorithm,
+include("samplers/accept.jl")
+export  AbstractAcceptSampler,
+        MetropolisHastingsSampler,
+        MetropolisSampler,
+        GlauberSampler,
         balance,
         accept!,
         accept_logratio!
 
-include("algorithms/select.jl")
-export  AbstractSelectAlgorithm,
-        GibbsAlgorithm,
+include("samplers/select.jl")
+export  AbstractSelectSampler,
+        GibbsSampler,
         HeatBathConditional,
-        HeatBathAlgorithm,
+        HeatBathSampler,
         select!
 
 include("populations/collectives.jl")
@@ -240,8 +241,8 @@ export  AdaptiveStep,
 
 # ── Kinetic Monte Carlo ─────────────────────────────────────────────────────
 
-include("algorithms/kinetic_monte_carlo.jl")
-export  AbstractKineticMonteCarlo,
+include("samplers/kinetic.jl")
+export  AbstractKineticSampler,
         next,
         step!,
         next_time,
@@ -270,11 +271,10 @@ export  ReactionEvents,
 
 # ── Independent sampling ───────────────────────────────────────────────────
 
-include("algorithms/sample.jl")
-export  AbstractSampling,
-        DirectSampling,
+include("samplers/independent.jl")
+export  IndependentSampler,
         ImportanceSampling,
-        sample!,
-        RejectionSampling
+        RejectionSampling,
+        sample!
 
 end # module MonteCarloX

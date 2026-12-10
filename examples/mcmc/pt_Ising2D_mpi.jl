@@ -33,8 +33,8 @@ seed = 42
 
 # Sweep helper
 
-sweep!(sys, alg, n_sweeps) =
-    (for _ in 1:n_sweeps, _ in 1:length(sys.spins); spin_flip!(sys, alg); end)
+sweep!(sys, mcmc, n_sweeps) =
+    (for _ in 1:n_sweeps, _ in 1:length(sys.spins); spin_flip!(sys, mcmc); end)
 
 # Setup
 
@@ -45,12 +45,12 @@ nranks >= 2 || throw(ArgumentError("MPI PT requires at least 2 ranks"))
 # One replica per rank. `distribute` says which members this rank owns, so the same script runs
 # unchanged over a ThreadsBackend.
 betas    = set_betas(nranks, inv(Tmax), inv(Tmin), :uniform)
-alg_list = [MetropolisAlgorithm(Xoshiro(seed + i), BoltzmannEnsemble(β = betas[i]))
+chains = [MetropolisSampler(Xoshiro(seed + i), BoltzmannEnsemble(β = betas[i]))
             for i in distribute(nranks, backend)]
-sys_list = [init!(IsingSystem([L, L]), :random; rng = alg.rng) for alg in alg_list]
-pt       = Population(backend, alg_list, sys_list)
+sys_list = [init!(IsingSystem([L, L]), :random; rng = mcmc.rng) for mcmc in chains]
+pt       = Population(backend, chains, sys_list)
 
-on_root(pt) do i, sys, alg
+on_root(pt) do i, sys, mcmc
     println("════════════════════════════════════════")
     println(" PT Ising2D MPI (L = $(L))              ")
     println(" Ranks = $(nranks), Measurements = $(nmeasurements)")
@@ -58,11 +58,11 @@ on_root(pt) do i, sys, alg
     println("Thermalization...")
 end
 
-with_parallel(pt) do i, sys, alg
-    sweep!(sys, alg, ntherm_init)
+with_parallel(pt) do i, sys, mcmc
+    sweep!(sys, mcmc, ntherm_init)
 end
 
-on_root(pt) do i, sys, alg
+on_root(pt) do i, sys, mcmc
     println("Starting measurements...")
 end
 
@@ -71,14 +71,14 @@ end
 
 obs = [Measurements((E = energy,)) for _ in 1:size(pt)]
 for meas in 1:nmeasurements
-    with_parallel(pt) do i, sys, alg
-        sweep!(sys, alg, 1)
+    with_parallel(pt) do i, sys, mcmc
+        sweep!(sys, mcmc, 1)
         measure!(obs[i], sys; label = indices(pt)[i])
     end
     meas % sweeps_between_exchange == 0 && exchange!(pt, energy)
 end
 
-on_root(pt) do i, sys, alg
+on_root(pt) do i, sys, mcmc
     println("Gathering results...")
 end
 
@@ -89,7 +89,7 @@ stats  = exchange_statistics(pt)
 totals = reduce_to_root!(pt, stats.attempts)
 accs   = reduce_to_root!(pt, stats.accepted)
 
-on_root(pt) do i, sys, alg
+on_root(pt) do i, sys, mcmc
     println("Simulation finished!")
     println("\nExchange acceptance rates:")
     for i in eachindex(totals)

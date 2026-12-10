@@ -67,17 +67,17 @@ function SunnyHeisenberg(L::Int)
 end
 MCXSpins.energy(s::SunnyHeisenberg) = s.energy
 
-function MCXSpins.spin_flip!(s::SunnyHeisenberg, alg)
-    site = rand(alg.rng, Sunny.eachsite(s.sys))
+function MCXSpins.spin_flip!(s::SunnyHeisenberg, mcmc)
+    site = rand(mcmc.rng, Sunny.eachsite(s.sys))
     prop = Sunny.propose_uniform(s.sys, site)
     ΔE = Sunny.local_energy_change(s.sys, site, prop)
-    if accept!(alg, ΔE)
+    if accept!(mcmc, ΔE)
         Sunny.setspin!(s.sys, prop, site)
         s.energy += ΔE
     end
 end
 
-sweep!(sys, alg, n) = (for _ in 1:n; spin_flip!(sys, alg); end)
+sweep!(sys, mcmc, n) = (for _ in 1:n; spin_flip!(sys, mcmc); end)
 
 function run_heisenberg_bridge(Ts, therm, prod)
     N = L^3
@@ -87,13 +87,13 @@ function run_heisenberg_bridge(Ts, therm, prod)
         Sunny.randomize_spins!(s.sys)
         s.energy = Sunny.energy_per_site(s.sys) * N
         copy!(s.sys.rng, Xoshiro(SEED + 100 + i))
-        alg = MetropolisAlgorithm(Xoshiro(SEED + 200 + i), BoltzmannEnsemble(β=1/T))
-        for _ in 1:therm; sweep!(s, alg, N); end
-        reset!(alg)
+        mcmc = MetropolisSampler(Xoshiro(SEED + 200 + i), BoltzmannEnsemble(β=1/T))
+        for _ in 1:therm; sweep!(s, mcmc, N); end
+        reset!(mcmc)
         t = @elapsed begin
             e = m = 0.0
             for _ in 1:prod
-                sweep!(s, alg, N)
+                sweep!(s, mcmc, N)
                 e += energy(s) / N
                 mv = sum(s.sys.dipoles)
                 m += sqrt(sum(abs2, mv)) / N
@@ -116,13 +116,13 @@ function run_heisenberg_mcx(Ts, therm, prod)
     for (i, T) in enumerate(Ts)
         sys = HeisenbergSystem([L, L, L])
         init!(sys, :random, rng=MersenneTwister(SEED + i))
-        alg = MetropolisAlgorithm(Xoshiro(SEED + 100 + i), BoltzmannEnsemble(β=1/T))
-        for _ in 1:therm; sweep!(sys, alg, N); end
-        reset!(alg)
+        mcmc = MetropolisSampler(Xoshiro(SEED + 100 + i), BoltzmannEnsemble(β=1/T))
+        for _ in 1:therm; sweep!(sys, mcmc, N); end
+        reset!(mcmc)
         t = @elapsed begin
             e = m = 0.0
             for _ in 1:prod
-                sweep!(sys, alg, N)
+                sweep!(sys, mcmc, N)
                 e += energy(sys) / N
                 m += sqrt(sum(abs2, magnetization(sys))) / N
             end

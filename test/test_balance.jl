@@ -68,8 +68,8 @@ using Test
         end
     end
 
-    @testset "MetropolisAlgorithm vs GlauberAlgorithm carry the right balance" begin
-        @test balance(MetropolisAlgorithm(Xoshiro(1), BoltzmannEnsemble(β=1.0))) === MetropolisBalance()
-        @test balance(GlauberAlgorithm(Xoshiro(1), BoltzmannEnsemble(β=1.0))) === GlauberBalance()
+    @testset "MetropolisSampler vs GlauberSampler carry the right balance" begin
+        @test balance(MetropolisSampler(Xoshiro(1), BoltzmannEnsemble(β=1.0))) === MetropolisBalance()
+        @test balance(GlauberSampler(Xoshiro(1), BoltzmannEnsemble(β=1.0))) === GlauberBalance()
     end
 end

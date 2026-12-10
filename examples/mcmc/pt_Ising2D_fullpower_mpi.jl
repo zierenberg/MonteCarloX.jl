@@ -24,8 +24,8 @@ include(joinpath(@__DIR__, "..", "defaults.jl"))
 using Random, Statistics, StatsBase
 using MonteCarloX, MCXSpins, MPI
 
-sweep!(sys, alg, n_sweeps) =
-    (for _ in 1:n_sweeps, _ in 1:length(sys.spins); spin_flip!(sys, alg); end)
+sweep!(sys, mcmc, n_sweeps) =
+    (for _ in 1:n_sweeps, _ in 1:length(sys.spins); spin_flip!(sys, mcmc); end)
 
 function merge_samples_by_index(all_rank_samples::Vector{<:AbstractVector{<:Tuple{<:Integer,<:Real}}}, nindices::Int)
     merged = [Float64[] for _ in 1:nindices]
@@ -64,20 +64,20 @@ function main()
     nreplicas >= 2 || throw(ArgumentError("MPI PT requires at least 2 ranks"))
 
     betas    = set_betas(nreplicas, inv(Tmax), inv(Tmin), :uniform)
-    alg_list = [MetropolisAlgorithm(Xoshiro(seed + i), BoltzmannEnsemble(β = betas[i]))
+    chains = [MetropolisSampler(Xoshiro(seed + i), BoltzmannEnsemble(β = betas[i]))
                 for i in distribute(nreplicas, backend)]
-    sys_list = [init!(IsingSystem([L, L]), :random; rng = alg.rng) for alg in alg_list]
-    pt       = Population(backend, alg_list, sys_list)
+    sys_list = [init!(IsingSystem([L, L]), :random; rng = mcmc.rng) for mcmc in chains]
+    pt       = Population(backend, chains, sys_list)
 
-    on_root(pt) do i, sys, alg
+    on_root(pt) do i, sys, mcmc
         println("════════════════════════════════════════")
         println(" PT Ising2D MPI full-power (L = $(L))  ")
         println(" Ranks = $(nreplicas), Measurements = $(nmeasurements)")
         println("════════════════════════════════════════")
     end
 
-    with_parallel(pt) do i, sys, alg
-        sweep!(sys, alg, ntherm_init)
+    with_parallel(pt) do i, sys, mcmc
+        sweep!(sys, mcmc, ntherm_init)
     end
 
     local_samples = Tuple{Int,Float64}[]
@@ -87,8 +87,8 @@ function main()
     exchange_counter = 0
 
     for meas in 1:nmeasurements
-        with_parallel(pt) do i, sys, alg
-            sweep!(sys, alg, 1)
+        with_parallel(pt) do i, sys, mcmc
+            sweep!(sys, mcmc, 1)
             push!(local_samples, (indices(pt)[i], energy(sys)))
         end
 
@@ -125,7 +125,7 @@ function main()
     rates  = [t > 0 ? a / t : 0.0 for (a, t) in zip(accs, totals)]
     all_samples = MPI.gather(local_samples, backend.comm; root=backend.root)
 
-    on_root(pt) do i, sys, alg
+    on_root(pt) do i, sys, mcmc
         energy_samples = merge_samples_by_index(all_samples, nreplicas)
         taus_final = integrated_autocorrelation_times(energy_samples;
                                                       min_points=tau_min_points,

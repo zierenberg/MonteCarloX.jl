@@ -11,6 +11,20 @@
 # visit feedback. The physics names — MulticanonicalEnsemble, WangLandauEnsemble, SAMCEnsemble —
 # are constructors over this one type (src/ensembles/physics.jl).
 
+"""
+    AdaptiveLogWeight(table, stats, protocol; warn_overwrite=true)
+
+A log-weight learned from the run's own statistics instead of given up front. Three parts, one
+per thing that varies across the flat-histogram family: the weight `table` (a
+[`BinnedLogWeight`](@ref)), the `stats` it records, and the `protocol` that turns statistics
+into weights. The physics names -- [`MulticanonicalEnsemble`](@ref),
+[`WangLandauEnsemble`](@ref), [`SAMCEnsemble`](@ref) -- are constructors over this one type, so
+switching scheme never changes the sampler.
+
+[`record!`](@ref) takes one accepted visit; [`update_logweight!`](@ref) (multicanonical) or
+[`update_gain!`](@ref) (Wang-Landau) acts at an iteration boundary; [`reset!`](@ref) clears the
+statistics and keeps the learned table.
+"""
 mutable struct AdaptiveLogWeight{name,BO<:BinnedObject,S<:AbstractStatistics,P<:AbstractProtocol} <: AbstractLogWeight
     table          :: BinnedLogWeight{name,BO}
     stats          :: S
@@ -32,6 +46,12 @@ end
 
 #### the weight table ####
 
+"""
+    table(lw) -> BinnedObject
+
+The weight table itself. Deep-copy it to freeze a learned weight for a production run:
+`BinnedLogWeight(deepcopy(table(lw)))` no longer records.
+"""
 @inline table(lw::AdaptiveLogWeight) = table(lw.table)
 @inline Base.getindex(lw::AdaptiveLogWeight, x) = lw.table[x]
 @inline Base.setindex!(lw::AdaptiveLogWeight, v, x) = (lw.table[x] = v)
@@ -43,6 +63,13 @@ end
 
 #### the recorded statistics ####
 
+"""
+    statistics(lw) -> AbstractStatistics
+
+What the log-weight records -- a [`VisitHistogram`](@ref), say. Reached directly to share or
+pre-seed a buffer; the usual accessors are [`MonteCarloX.histogram`](@ref) and
+[`MonteCarloX.visited`](@ref).
+"""
 @inline statistics(lw::AdaptiveLogWeight) = lw.stats
 @inline histogram(lw::AdaptiveLogWeight) = histogram(lw.stats)
 @inline visited(lw::AdaptiveLogWeight) = visited(lw.stats)
@@ -62,6 +89,12 @@ reset!(lw::AdaptiveLogWeight) = reset!(lw.stats)
 
 #### the protocol ####
 
+"""
+    protocol(lw) -> AbstractProtocol
+
+The learning rule: [`Multicanonical`](@ref), [`WangLandau`](@ref) or [`SAMC`](@ref). It decides
+what happens on a visit and what an iteration boundary means.
+"""
 @inline protocol(lw::AdaptiveLogWeight) = lw.protocol
 
 """
@@ -77,14 +110,18 @@ Per-transition weight differences `W[k+1] - W[k]` that the multicanonical recurs
 Cumulative statistical weight behind each entry of [`d_logweight`](@ref).
 """
 @inline log_cumweight(lw::AdaptiveLogWeight) = lw.protocol.log_cumweight
-@inline modification_factor(lw::AdaptiveLogWeight) = modification_factor(lw.protocol)
-@inline set_modification_factor!(lw::AdaptiveLogWeight, logf::Real) =
-    (set_modification_factor!(lw.protocol, logf); lw)
+@inline gain(lw::AdaptiveLogWeight) = gain(lw.protocol)
+@inline set_gain!(lw::AdaptiveLogWeight, value::Real) =
+    (set_gain!(lw.protocol, value); lw)
+@inline update_gain!(lw::AdaptiveLogWeight; kwargs...) = _update_gain!(lw.protocol, lw; kwargs...)
 
 #### d_logweight ↔ logweight synchronization ####
 
 # Derive d_logweight from current logweight values: d_logweight[k] = W[k+1] - W[k]
-function _differentiate!(e::AdaptiveLogWeight)
+@inline _differentiate!(e::AdaptiveLogWeight) = _differentiate!(e.protocol, e)
+@inline _differentiate!(::AbstractProtocol, ::AdaptiveLogWeight) = nothing
+
+function _differentiate!(::Multicanonical, e::AdaptiveLogWeight)
     log_w = get_values(e)
     @inbounds for k in 1:length(e.protocol.d_logweight)
         e.protocol.d_logweight[k] = log_w[k+1] - log_w[k]
@@ -123,8 +160,9 @@ end
 """
     set_logweight!(ens::AdaptiveLogWeight, args...)
 
-Set logweight values and synchronize d_logweight.
+Set logweight values and synchronize `d_logweight` for multicanonical weights.
 Accepts the same arguments as `set!(::BinnedObject, ...)`.
+`set_logweight!(ens, f)` applies `f` to every bin center.
 """
 function set_logweight!(ens::AdaptiveLogWeight, args...; kwargs...)
     set!(ens.table, args...; kwargs...)
@@ -196,7 +234,38 @@ function _update!(p::Multicanonical, e::AdaptiveLogWeight; mode::Symbol = p.mode
     return nothing
 end
 
-function _update!(p::WangLandau, e::AdaptiveLogWeight; power::Real = p.power, rebase::Bool = p.rebase)
+#### The iteration boundary ####
+#
+# A protocol answers to exactly one boundary verb, or to none: it opts in by defining `_update!`
+# (reshape the table from the recorded statistics) or `_update_gain!` (shrink the gain), and
+# declares which with `boundary_verb`. The two fallbacks below turn the other verb into a
+# message naming the right one, so a new protocol gets that for free -- and so that no verb is
+# ever a silent no-op.
+
+"""
+    boundary_verb(protocol) -> String or nothing
+
+The call that acts on an iteration boundary for this protocol, or `nothing` when it has no
+boundary (SAMC: the gain decays on its own schedule). Declared by every protocol; read only to
+build the error when the other verb is called.
+"""
+boundary_verb(::AbstractProtocol) = nothing
+boundary_verb(::Multicanonical) = "update_logweight!(lw; mode = :simple | :recursive)"
+boundary_verb(::WangLandau) = "update_gain!(lw)"
+
+function _wrong_verb(p::AbstractProtocol, called::AbstractString)
+    right = boundary_verb(p)
+    name = nameof(typeof(p))
+    throw(ArgumentError(right === nothing ?
+        "$name has no iteration boundary, so $called has nothing to act on: its gain decays on " *
+        "its own schedule. Read it with gain(lw)." :
+        "$name does not answer to $called; on an iteration boundary it takes $right."))
+end
+
+_update!(p::AbstractProtocol, ::AdaptiveLogWeight; kwargs...) = _wrong_verb(p, "update_logweight!")
+_update_gain!(p::AbstractProtocol, ::AdaptiveLogWeight; kwargs...) = _wrong_verb(p, "update_gain!")
+
+function _update_gain!(p::WangLandau, e::AdaptiveLogWeight; power::Real = p.power, rebase::Bool = p.rebase)
     p.logf *= power
     mark_visited!(e.stats)
     seen = visited(e)
@@ -204,11 +273,8 @@ function _update!(p::WangLandau, e::AdaptiveLogWeight; power::Real = p.power, re
         w = get_values(e)
         w[seen] .-= minimum(w[seen])
     end
-    return nothing
+    return p.logf
 end
-
-# The gain decays on its own schedule, so there is no iteration boundary to act on.
-_update!(::SAMC, ::AdaptiveLogWeight) = nothing
 
 function _update_simple!(e::AdaptiveLogWeight)
     @inbounds for idx in eachindex(get_values(histogram(e)))

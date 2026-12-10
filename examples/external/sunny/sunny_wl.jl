@@ -51,7 +51,7 @@ end
 #
 # We wrap a Sunny system so it satisfies the MCX system interface (`energy` + `spin_flip!`), then
 # drive it with MCX's Wang-Landau. Because Wang-Landau bins on energy, the single-site step passes
-# the absolute pair `accept!(alg, E_old => E_new)` rather than just `ΔE`.
+# the absolute pair `accept!(mcmc, E_old => E_new)` rather than just `ΔE`.
 # Notice this is identical to the parallel-tempering example so only has to be implemented once to give access to all algorithms in MCX.
 
 mutable struct SunnyIsing{S}
@@ -68,11 +68,11 @@ function SunnyIsing(L::Int)
 end
 MCXSpins.energy(s::SunnyIsing) = s.energy
 
-function MCXSpins.spin_flip!(s::SunnyIsing, alg)
-    site = rand(alg.rng, Sunny.eachsite(s.sys))
+function MCXSpins.spin_flip!(s::SunnyIsing, mcmc)
+    site = rand(mcmc.rng, Sunny.eachsite(s.sys))
     prop = Sunny.propose_flip(s.sys, site)
     ΔE = Sunny.local_energy_change(s.sys, site, prop)
-    if accept!(alg, s.energy => s.energy + ΔE)
+    if accept!(mcmc, s.energy => s.energy + ΔE)
         Sunny.setspin!(s.sys, prop, site)
         s.energy += ΔE
     end
@@ -80,22 +80,22 @@ end
 
 # Shared MCX pieces: a local sweep, the flatness test, and the ln-g readout. Notice here the energy is not normalized per site, so the histogram is binned on the integer spectrum of the 2D Ising model.
 
-sweep!(sys, alg, n) = (for _ in 1:n, _ in 1:L^2; spin_flip!(sys, alg); end)
-isflat(alg) = flatness(MonteCarloX.histogram(alg), -2L^2, 2L^2; criterion=:mean_over_min) <= 1/flatness_threshold
+sweep!(sys, mcmc, n) = (for _ in 1:n, _ in 1:L^2; spin_flip!(sys, mcmc); end)
+isflat(mcmc) = flatness(MonteCarloX.histogram(mcmc), -2L^2, 2L^2; criterion=:mean_over_min) <= 1/flatness_threshold
 
 function run_wl_bridge()
     sys = SunnyIsing(L)
-    alg = MetropolisHastingsAlgorithm(Xoshiro(SEED), WangLandauEnsemble(-2L^2:4:2L^2))
+    mcmc = MetropolisHastingsSampler(Xoshiro(SEED), WangLandauEnsemble(-2L^2:4:2L^2))
     for it in 1:n_iters
         for _ in 1:max_hchecks_per_iter
-            sweep!(sys, alg, nsweeps_per_check)
-            isflat(alg) && break
+            sweep!(sys, mcmc, nsweeps_per_check)
+            isflat(mcmc) && break
         end
-        update_logweight!(alg)
-        it < n_iters && reset!(alg)
+        update_gain!(mcmc)
+        it < n_iters && reset!(mcmc)
     end
-    sampled = get_values(MonteCarloX.histogram(alg)) .> 0
-    return get_centers(logweight(alg))[sampled], -get_values(logweight(alg))[sampled]
+    sampled = get_values(MonteCarloX.histogram(mcmc)) .> 0
+    return get_centers(logweight(mcmc))[sampled], -get_values(logweight(mcmc))[sampled]
 end
 
 # ## 3. Full MCX
@@ -106,17 +106,17 @@ end
 function run_wl_mcx()
     sys = IsingSystem([L, L])
     init!(sys, :up)
-    alg = MetropolisHastingsAlgorithm(Xoshiro(SEED), WangLandauEnsemble(-2L^2:4:2L^2))
+    mcmc = MetropolisHastingsSampler(Xoshiro(SEED), WangLandauEnsemble(-2L^2:4:2L^2))
     for it in 1:n_iters
         for _ in 1:max_hchecks_per_iter
-            sweep!(sys, alg, nsweeps_per_check)
-            isflat(alg) && break
+            sweep!(sys, mcmc, nsweeps_per_check)
+            isflat(mcmc) && break
         end
-        update_logweight!(alg)
-        it < n_iters && reset!(alg)
+        update_gain!(mcmc)
+        it < n_iters && reset!(mcmc)
     end
-    sampled = get_values(MonteCarloX.histogram(alg)) .> 0
-    return get_centers(logweight(alg))[sampled], -get_values(logweight(alg))[sampled]
+    sampled = get_values(MonteCarloX.histogram(mcmc)) .> 0
+    return get_centers(logweight(mcmc))[sampled], -get_values(logweight(mcmc))[sampled]
 end
 
 # ## 4. Comparison

@@ -18,16 +18,16 @@ using MonteCarloX
 λ = 1.2
 T = 10.0
 
-alg = Gillespie(Xoshiro(7))
+kmc = Gillespie(Xoshiro(7))
 arrivals = Float64[]
 
-while alg.time < T
-    t_new, event = step!(alg, [λ])
+while kmc.time < T
+    t_new, event = step!(kmc, [λ])
     push!(arrivals, t_new)
 end
 
 inter_arrival = diff([0.0; arrivals])
-println("Events          : ", alg.steps)
+println("Events          : ", kmc.steps)
 println("Mean inter-arrival — simulation : ", round(mean(inter_arrival); digits=3))
 println("Mean inter-arrival — exact      : ", round(1/λ;                 digits=3))
 
@@ -38,10 +38,10 @@ println("Mean inter-arrival — exact      : ", round(1/λ;                 digi
 
 println("\nBenchmark: step! interface")
 @btime begin
-    alg = Gillespie(Xoshiro(7))
+    kmc = Gillespie(Xoshiro(7))
     arr = Float64[]
-    while alg.time < $T
-        t_new, _ = step!(alg, [$λ])
+    while kmc.time < $T
+        t_new, _ = step!(kmc, [$λ])
         push!(arr, t_new)
     end
 end
@@ -72,21 +72,21 @@ end
 rate_fn(t)       = [0.6 + 0.3*sin(t),  0.7 + 0.2*cos(t)]
 rate_max         = [1.0, 1.0]           ## dominating rates per channel
 
-alg    = Gillespie(Xoshiro(21))
+kmc    = Gillespie(Xoshiro(21))
 T      = 20.0
 counts = zeros(Int, 2)
 event_times = Float64[]
 
-while alg.time < T
-    t_new, event = step!(alg, rate_fn)
+while kmc.time < T
+    t_new, event = step!(kmc, rate_fn)
     isnothing(event) && break
     counts[event] += 1
     push!(event_times, t_new)
 end
 
-println("Total events    : ", alg.steps)
+println("Total events    : ", kmc.steps)
 println("Channel counts  : ", counts)
-println("Final time      : ", round(alg.time; digits=3))
+println("Final time      : ", round(kmc.time; digits=3))
 
 # ## Visualisation
 #

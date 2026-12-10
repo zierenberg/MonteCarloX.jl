@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## ongoing
 
-### Planned — API redesign (design settled in `brainstorm.md` + `plan.md`)
+### Planned — API redesign (open work tracked in `plan.md`)
 - **Log-weight is the central object**, not "ensemble": `AbstractLogWeight` with
   `LinearLogWeight`, `BinnedLogWeight`, `FunctionLogWeight`, `CompositeLogWeight`, each carrying the
   observable it acts on as a type parameter (`ln w = Σ f_k(O_k)`).
@@ -22,10 +22,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Four `accept!` shapes: a `Real` delta, a tracked `Ref` plus delta, an `old => new` pair, or
   a `NamedTuple` over several observables — replacing `accept!(alg, new, old)`, whose removal
   is a hard error rather than a deprecation (the argument order inverts).
-- Two abstract driver types, one per primitive: `AbstractAcceptAlgorithm` (`accept!`) and
-  `AbstractSelectAlgorithm` (`select!`).
+- Two abstract driver types, one per primitive: `AbstractAcceptSampler` (`accept!`) and
+  `AbstractSelectSampler` (`select!`).
 - Convenience constructors that *build* a log-weight are removed
-  (`MetropolisAlgorithm(rng; β=…)`): the target is always explicit at the call site.
+  (`MetropolisSampler(rng; β=…)`): the target is always explicit at the call site.
 - `ParallelChains` → `Population` (serial by default); the `Base.merge!` extension replaced by
   direction-named collectives `reduce_to_root!` / `broadcast_from_root!`.
 - `ensemble(alg)` → `logweight(alg)`.
@@ -39,11 +39,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   physics columns, and advisory timings. `--record` captures the reference under
   `benchmarks/regression/`.
 - Accessors replacing direct field access on flat-histogram ensembles:
-  `modification_factor` / `set_modification_factor!` (exported), and
+  `gain` / `set_gain!` / `update_gain!` (exported), and
   `MonteCarloX.histogram` / `MonteCarloX.visited` (defined but **not** exported, since
   `histogram` collides with Plots).
 
 ### Changed
+- **`*Algorithm` → `*Sampler` throughout.** `AbstractAlgorithm` → `AbstractSampler`,
+  `AbstractAcceptAlgorithm`/`AbstractSelectAlgorithm` → `AbstractAcceptSampler`/`AbstractSelectSampler`,
+  `MetropolisHastingsAlgorithm`, `MetropolisAlgorithm`, `GlauberAlgorithm`, `GibbsAlgorithm`,
+  `HeatBathAlgorithm` → `…Sampler`. A sampler makes the draw or the decision; an *algorithm* is a
+  sampler combined with a target, possibly a `Population`, and the caller's moves — a recipe with
+  no type, catalogued in the docs. The old names are a hard `UndefVarError`, not a deprecation.
+  `Population`'s accessor and field follow: `algorithms(pop)` → `samplers(pop)`. Sources moved
+  from `src/algorithms/` to `src/samplers/`.
+  `AbstractSampling` is **removed** rather than renamed, and `DirectSampling` becomes
+  **`IndependentSampler`**: there was one member and nothing dispatched on the family, so the
+  abstract type bought nothing but a "Sampling" node in a tree of "Sampler"s.
+  `ImportanceSampling` / `RejectionSampling` keep their names — they select a *mode* of that one
+  sampler, they are not samplers of their own. `src/samplers/sample.jl` → `independent.jl`,
+  `test/test_sampling.jl` → `test_independent.jl`.
+- `AbstractMarkovChainMonteCarlo` → **`AbstractMarkovChainSampler`** and
+  `AbstractKineticMonteCarlo` → **`AbstractKineticSampler`**, so every node of the tree carries
+  the same suffix; it is all Monte Carlo either way. Files follow:
+  `src/samplers/markov_chain.jl`, `kinetic.jl`, and the matching test files.
+- **No boundary verb is a silent no-op any more.** A protocol declares which iteration-boundary
+  call it answers to (`MonteCarloX.boundary_verb`) and defines it; generic fallbacks turn the
+  other verb into an `ArgumentError` that names the right one. So `update_logweight!` on a
+  Wang-Landau weight, `update_gain!` on a multicanonical one, and *both* on a SAMC weight (whose
+  gain decays on its own schedule) now explain themselves — `update_logweight!` on SAMC used to
+  return `nothing` and do nothing. Both verbs also exist on `AbstractLogWeight`, so calling
+  either on a non-adaptive target says `records(lw)` is false instead of raising a `MethodError`.
+- **`alg` → `sampler` in every signature, docstring and reference page**, so the code matches
+  what the documentation calls it. Examples use the class instead — `mcmc`, `kmc` — or the method
+  (`metro`, `gibbs`, `glauber`, `hmc`, `chains` for a ladder) where several samplers appear in
+  one script.
+- `update_logweight!` on a Wang-Landau log-weight, and `update_gain!` on a multicanonical or SAMC
+  one, now raise an `ArgumentError` naming the verb that fits that protocol, instead of failing
+  with a bare `MethodError`.
 - `accept!(alg, (E = ΔE, M2 = M2 => M2_new))` — a NamedTuple payload over several observables,
   one field per name the target declares, each field a delta or endpoints depending on whether
   that observable's log-weights are linear. Extra fields are ignored; a positional tuple is an
@@ -64,10 +96,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   observable name, so they compose: `BoltzmannEnsemble(:E_pair; β) + MulticanonicalEnsemble(:M2, bins)`.
 - `record_visits` is gone (the `records` trait); `merge_statistics!` pools recorded statistics;
   `smooth!`, `extend!` and `visited_range` moved to the log-weight layer.
-- Algorithms are classified by how they sample. `AbstractDirectSampling` (independent draws,
-  `RejectionSampling`) sits beside `AbstractMarkovChainMonteCarlo`, which splits into two
-  families named after their primitives: `AbstractAcceptAlgorithm` (`accept!`) and
-  `AbstractSelectAlgorithm` (`select!`). `AbstractKineticMonteCarlo` nests inside the select
+- Samplers are classified by how they sample. `IndependentSampler` (independent draws, in
+  importance or rejection mode) sits beside `AbstractMarkovChainSampler`, which splits into two
+  families named after their primitives: `AbstractAcceptSampler` (`accept!`) and
+  `AbstractSelectSampler` (`select!`). `AbstractKineticSampler` nests inside the select
   family — continuous time is the same balance function read as a rate, not a separate class.
   `spin_flip!`, `spin_exchange!` and `translate!` dispatch on the family, so a custom driver
   inherits the hook chain instead of reimplementing it.
@@ -80,13 +112,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 - `MulticanonicalAlgorithm` and `WangLandauAlgorithm` — under the new design they said nothing
-  the log-weight does not. Write `MetropolisHastingsAlgorithm(rng, MulticanonicalEnsemble(bins))`.
+  the log-weight does not. Write `MetropolisHastingsSampler(rng, MulticanonicalEnsemble(bins))`.
 - Wang-Landau's bespoke `accept!` specialization: the per-visit decrement is the protocol's
   `onvisit!` hook, reached through the generic `record!` path.
-- The `(rng; β)` convenience constructors `MetropolisAlgorithm`, `GlauberAlgorithm`,
-  `HeatBathAlgorithm`, `Wolff` and `SwendsenWang`. Each silently built a `BoltzmannEnsemble`;
+- The `(rng; β)` convenience constructors `MetropolisSampler`, `GlauberSampler`,
+  `HeatBathSampler`, `Wolff` and `SwendsenWang`. Each silently built a `BoltzmannEnsemble`;
   the target is now always explicit at the call site —
-  `MetropolisAlgorithm(rng, BoltzmannEnsemble(β = β))`.
+  `MetropolisSampler(rng, BoltzmannEnsemble(β = β))`.
 - `delta_logweight` entirely. It was only ever defined for linear log-weights, and linearity is
   exactly the statement that the weight *at* a delta is the change it causes — so it was
   `logweight(lw, Δ)` under another name (verified bit-identical). `accept!` calls `logweight`

@@ -21,9 +21,9 @@ end
 
 E(sys::System) = 1/4*(sys.x^2 - 2)^2
 
-function update!(sys::System, alg::AbstractMarkovChainMonteCarlo; δ=0.1)
-    x_new = sys.x + δ * randn(alg.rng)
-    accept!(alg, E(sys) => E(System(x_new))) && (sys.x = x_new)
+function update!(sys::System, mcmc::AbstractMarkovChainSampler; δ=0.1)
+    x_new = sys.x + δ * randn(mcmc.rng)
+    accept!(mcmc, E(sys) => E(System(x_new))) && (sys.x = x_new)
 end
 nothing #hide
 
@@ -42,7 +42,7 @@ seed = 42
 # Run the full simulation in one go and record the time series.
 
 ref_sys = System(0.0)
-ref_alg = MetropolisAlgorithm(Xoshiro(seed), BoltzmannEnsemble(β=β))
+ref_alg = MetropolisSampler(Xoshiro(seed), BoltzmannEnsemble(β=β))
 
 ref_xs = Vector{Float64}(undef, n_total)
 for j in 1:n_total
@@ -61,13 +61,13 @@ ckpt_file = joinpath(ckpt_dir, "ckpt.mcx")
 # ### First half
 
 sys = System(0.0)
-alg = MetropolisAlgorithm(Xoshiro(seed), BoltzmannEnsemble(β=β))
+mcmc = MetropolisSampler(Xoshiro(seed), BoltzmannEnsemble(β=β))
 
-ckpt = init_checkpoint(ckpt_file, (sys=sys, alg=alg, sample=0))
+ckpt = init_checkpoint(ckpt_file, (sys=sys, mcmc=mcmc, sample=0))
 
 ckpt_xs = Vector{Float64}(undef, n_total)
 for j in 1:n_half
-    for _ in 1:n_sweep; update!(sys, alg); end
+    for _ in 1:n_sweep; update!(sys, mcmc); end
     ckpt_xs[j] = sys.x
 end
 
@@ -79,18 +79,18 @@ println("Checkpoint written at sample $(n_half), x = $(round(sys.x; digits=6))")
 
 # ### Destroy and restore
 #
-# Simulate a restart: forget `sys` and `alg`, then restore from file.
+# Simulate a restart: forget `sys` and `mcmc`, then restore from file.
 
 ckpt  = restore_checkpoint(ckpt_file)
 sys   = ckpt.sys
-alg   = ckpt.alg
+mcmc   = ckpt.mcmc
 start = ckpt.sample + 1
 println("Restored from checkpoint: sample=$(ckpt.sample), x = $(round(sys.x; digits=6))")
 
 # ### Second half
 
 for j in start:n_total
-    for _ in 1:n_sweep; update!(sys, alg); end
+    for _ in 1:n_sweep; update!(sys, mcmc); end
     ckpt_xs[j] = sys.x
 end
 
@@ -107,9 +107,9 @@ println("✓ Checkpointed trajectory is identical to uninterrupted reference.")
 #
 # The checkpointing API:
 # ```julia
-# ckpt = init_checkpoint(file, (sys=sys, alg=alg, sweep=0))   # create session
+# ckpt = init_checkpoint(file, (sys=sys, mcmc=mcmc, sweep=0))   # create session
 # checkpoint!(ckpt; sweep=n)                                    # save state
 # ckpt = restore_checkpoint(file)                               # restore session
-# ckpt.sys, ckpt.alg, ckpt.sweep                               # access fields
+# ckpt.sys, ckpt.mcmc, ckpt.sweep                               # access fields
 # finalize!(ckpt)                                               # clean up
 # ```

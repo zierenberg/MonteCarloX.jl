@@ -46,13 +46,13 @@ end
 @testset "XY proposal width lives with the update call" begin
     sys = XYSystem([4, 4]; J=1.0)
     init!(sys, :random, rng=MersenneTwister(2))
-    alg = MetropolisAlgorithm(MersenneTwister(3), BoltzmannEnsemble(β=0.7))
+    sampler = MetropolisSampler(MersenneTwister(3), BoltzmannEnsemble(β=0.7))
     before = copy(sys.spins)
     for _ in 1:2000
-        spin_flip!(sys, alg; Δθ=0.5)
+        spin_flip!(sys, sampler; Δθ=0.5)
     end
     @test sys.spins != before
     @test all(s -> abs(abs(s) - 1) < 1e-9, sys.spins)
-    @test 0 < acceptance_rate(alg) < 1
-    @test_throws UndefKeywordError spin_flip!(sys, alg)   # no Δθ keyword: XY proposal undefined
+    @test 0 < acceptance_rate(sampler) < 1
+    @test_throws UndefKeywordError spin_flip!(sys, sampler)   # no Δθ keyword: XY proposal undefined
 end

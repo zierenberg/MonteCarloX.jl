@@ -27,12 +27,12 @@ end
 """
     distribute(n, backend) -> UnitRange
 
-The global indices of the `n` members this worker owns. Build the local algorithms and systems
+The global indices of the `n` members this worker owns. Build the local samplers and systems
 over this range and the same script serves both backends:
 
 ```julia
-algs = [MetropolisAlgorithm(Xoshiro(seed + i), BoltzmannEnsemble(β = βs[i]))
-        for i in distribute(length(βs), backend)]
+chains = [MetropolisSampler(Xoshiro(seed + i), BoltzmannEnsemble(β = βs[i]))
+          for i in distribute(length(βs), backend)]
 ```
 
 Threads share memory, so every member is local and the range is `1:n`. Under MPI the members
@@ -48,19 +48,19 @@ function distribute(n::Integer, backend::MPIBackend)
 end
 
 """
-    Population(backend, algorithms, systems)
-    Population(backend, algorithms)
+    Population(backend, samplers, systems)
+    Population(backend, samplers)
     Population(f, backend, n)
 
-A set of chains driven together. `algorithms` and `systems` are the **local** part -- one entry
+A set of chains driven together. `samplers` and `systems` are the **local** part -- one entry
 per [`distribute`](@ref) index -- and must have equal length. `size(pop)` is the total member
 count across all workers, and [`members`](@ref) the range this one owns.
 
 ```julia
 n       = length(βs)
-algs    = [MetropolisAlgorithm(Xoshiro(seed + i), BoltzmannEnsemble(β = βs[i])) for i in distribute(n, backend)]
+chains  = [MetropolisSampler(Xoshiro(seed + i), BoltzmannEnsemble(β = βs[i])) for i in distribute(n, backend)]
 systems = [IsingSystem([L, L]) for _ in distribute(n, backend)]
-pop     = Population(backend, algs, systems)
+pop     = Population(backend, chains, systems)
 ```
 
 The factory form builds member `i` from its **global** index, calling `f` once per locally owned
@@ -68,13 +68,13 @@ member, in order -- so it is deterministic even under Threads, unlike [`with_par
 
 ```julia
 pop = Population(backend, length(βs)) do i
-    (MetropolisAlgorithm(Xoshiro(seed + i), BoltzmannEnsemble(β = βs[i])), IsingSystem([L, L]))
+    (MetropolisSampler(Xoshiro(seed + i), BoltzmannEnsemble(β = βs[i])), IsingSystem([L, L]))
 end
 ```
 """
 mutable struct Population{B,A,S}
     backend    :: B
-    algorithms :: Vector{A}
+    samplers   :: Vector{A}
     systems    :: S
     members    :: UnitRange{Int}   # global indices this worker owns
     nmembers   :: Int              # total across workers
@@ -88,26 +88,26 @@ end
 @inline _total_members(::ThreadsBackend, nlocal::Int) = nlocal
 @inline _total_members(b::MPIBackend, nlocal::Int) = Int(MPI.Allreduce(nlocal, +, b.comm))
 
-function Population(backend, algorithms::AbstractVector, systems)
+function Population(backend, samplers::AbstractVector, systems)
     if systems !== nothing
-        length(systems) == length(algorithms) || throw(ArgumentError(
-            "got $(length(algorithms)) algorithms but $(length(systems)) systems"))
+        length(systems) == length(samplers) || throw(ArgumentError(
+            "got $(length(samplers)) samplers but $(length(systems)) systems"))
     end
-    n = _total_members(backend, length(algorithms))
+    n = _total_members(backend, length(samplers))
     mine = distribute(n, backend)
-    length(mine) == length(algorithms) || throw(ArgumentError(
-        "this worker owns $(length(mine)) of $(n) members (distribute), got $(length(algorithms)) algorithms"))
-    algs = collect(algorithms)
+    length(mine) == length(samplers) || throw(ArgumentError(
+        "this worker owns $(length(mine)) of $(n) members (distribute), got $(length(samplers)) samplers"))
+    smps = collect(samplers)
     sys = systems === nothing ? nothing : collect(systems)
-    return Population{typeof(backend),eltype(algs),typeof(sys)}(
-        backend, algs, sys, mine, n, collect(1:n), 0, zeros(Int, max(n - 1, 0)), zeros(Int, max(n - 1, 0)))
+    return Population{typeof(backend),eltype(smps),typeof(sys)}(
+        backend, smps, sys, mine, n, collect(1:n), 0, zeros(Int, max(n - 1, 0)), zeros(Int, max(n - 1, 0)))
 end
 
-Population(backend, algorithms::AbstractVector) = Population(backend, algorithms, nothing)
+Population(backend, samplers::AbstractVector) = Population(backend, samplers, nothing)
 
 # One member per worker: pass it directly rather than wrapping it in a one-element vector.
-Population(backend, algorithm::AbstractAlgorithm, system) = Population(backend, [algorithm], [system])
-Population(backend, algorithm::AbstractAlgorithm) = Population(backend, [algorithm], nothing)
+Population(backend, sampler::AbstractSampler, system) = Population(backend, [sampler], [system])
+Population(backend, sampler::AbstractSampler) = Population(backend, [sampler], nothing)
 
 function Population(f, backend, n::Integer)
     built = [f(i) for i in distribute(n, backend)]
@@ -115,10 +115,49 @@ function Population(f, backend, n::Integer)
     return Population(backend, [b[1] for b in built], [b[2] for b in built])
 end
 
+"""
+    size(pop) -> Int
+    size(backend) -> Int
+
+For a [`Population`](@ref) the total member count across all workers; for a backend the number
+of workers (threads or ranks). The two are independent -- 40 members over 8 threads is normal --
+and [`distribute`](@ref) maps members onto workers.
+"""
 @inline size(pop::Population) = pop.nmembers
+
+"""
+    rank(pop) -> Int
+    rank(backend) -> Int
+
+Zero-based index of this worker: the MPI rank, or `0` under Threads, where every member is
+local.
+"""
 @inline rank(pop::Population) = rank(pop.backend)
+
+"""
+    is_root(pop) -> Bool
+    is_root(backend) -> Bool
+
+Whether this worker is the one that owns reduced results. Always `true` under Threads. Guard
+printing and I/O with it, or use [`on_root`](@ref), which also returns the value.
+"""
 @inline is_root(pop::Population) = is_root(pop.backend)
-@inline algorithms(pop::Population) = pop.algorithms
+
+"""
+    samplers(pop) -> Vector
+
+The **local** samplers, one per [`members`](@ref) index -- not the whole population under MPI.
+Index into it with the local position, or let [`with_parallel`](@ref) hand each one to you with
+its global index.
+"""
+@inline samplers(pop::Population) = pop.samplers
+
+"""
+    systems(pop)
+
+The **local** systems, aligned with [`samplers`](@ref), or `nothing` for a population built
+without them.
+"""
 @inline systems(pop::Population) = pop.systems
 
 """
@@ -148,8 +187,8 @@ to a member records this alongside the observable.
     with_parallel(f, pop; combine)
 
 Run `f` once per locally owned member, spread over the available threads under Threads and
-looped on the local rank under MPI. `f` is called as `f(i, system, algorithm)` with `i` the
-member's **global** index, or as `f(i, algorithm)` when the population carries no systems.
+looped on the local rank under MPI. `f` is called as `f(i, system, sampler)` with `i` the
+member's **global** index, or as `f(i, sampler)` when the population carries no systems.
 
 Order is not guaranteed -- use [`Population`](@ref)'s factory form for anything that must be
 deterministic.
@@ -159,8 +198,8 @@ worker, so the answer covers the whole population and not just the local part. A
 check needs this: local flatness is not flatness.
 
 ```julia
-with_parallel(pop; combine = &) do i, sys, alg
-    flatness(histogram(alg), support(alg)...) <= 1 / p
+with_parallel(pop; combine = &) do i, sys, sampler
+    flatness(histogram(sampler), support(sampler)...) <= 1 / p
 end && break
 ```
 
@@ -194,11 +233,11 @@ function with_parallel(f, pop::Population{<:MPIBackend}; combine=nothing)
 end
 
 @inline function _call_member(f, pop::Population{<:Any,<:Any,Nothing}, i::Integer)
-    return f(i, pop.algorithms[_local(pop, i)])
+    return f(i, pop.samplers[_local(pop, i)])
 end
 @inline function _call_member(f, pop::Population, i::Integer)
     k = _local(pop, i)
-    return f(i, pop.systems[k], pop.algorithms[k])
+    return f(i, pop.systems[k], pop.samplers[k])
 end
 
 """

@@ -5,10 +5,10 @@
 # Kawasaki dynamics: the order parameter is conserved.
 
 """
-    spin_exchange!(sys, alg; topology=first(sys.interactions))
+    spin_exchange!(sys, sampler; topology=first(sys.interactions))
 
 One Kawasaki move: swap the spins of a random site and one of its partners, accepted via the
-two-site delta family through the algorithm's ensemble and balance. `topology` selects the
+two-site delta family through the sampler's ensemble and balance. `topology` selects the
 pair term whose partner table defines locality. Proposing the unordered pair (i,j) as
 i-then-j or j-then-i is symmetric even for varying degree, so detailed balance holds.
 Identity swaps (equal spins) are skipped without counting an attempt.
@@ -38,17 +38,17 @@ end
 @inline exchange_deltas(lw, sys, δs) =
     NamedTuple{observables(lw)}(map(t -> exchange_entry(t, sys, δs), terms(lw)))
 
-@inline function spin_exchange!(sys::SpinSystem, alg::AbstractAcceptAlgorithm;
+@inline function spin_exchange!(sys::SpinSystem, sampler::AbstractAcceptSampler;
                                 topology::PairInteraction=first(sys.interactions))
     spins = sys.spins
-    i = pick_site(alg.rng, length(spins))
+    i = pick_site(sampler.rng, length(spins))
     nb = @inbounds topology.partners[i]
-    j = @inbounds nb[rand(alg.rng, 1:length(nb))]
+    j = @inbounds nb[rand(sampler.rng, 1:length(nb))]
     @inbounds si = spins[i]
     @inbounds sj = spins[j]
     si == sj && return nothing
     δs = delta(sys.interactions, spins, (i, j), (sj, si))
-    if accept!(alg, exchange_deltas(logweight(alg), sys, δs))
+    if accept!(sampler, exchange_deltas(logweight(sampler), sys, δs))
         commit!(sys.interactions, δs)
         @inbounds spins[i] = sj
         @inbounds spins[j] = si

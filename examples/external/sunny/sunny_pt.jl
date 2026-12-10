@@ -76,17 +76,17 @@ MCXSpins.energy(s::SunnyIsing) = s.energy
 
 # To match the interface of a native MonteCarloX system, we overload the `spin_flip!` function. The local `sweep!` then mirrors Sunny's built-in; the only difference is the wrapped single-site step (`accept!` + `setspin!` instead of Sunny's inlined Metropolis test).
 
-function MCXSpins.spin_flip!(s::SunnyIsing, alg)
-    site = rand(alg.rng, Sunny.eachsite(s.sys))
+function MCXSpins.spin_flip!(s::SunnyIsing, mcmc)
+    site = rand(mcmc.rng, Sunny.eachsite(s.sys))
     prop = Sunny.propose_flip(s.sys, site)
     ΔE = Sunny.local_energy_change(s.sys, site, prop)
-    if accept!(alg, ΔE)
+    if accept!(mcmc, ΔE)
         Sunny.setspin!(s.sys, prop, site)
         s.energy += ΔE
     end
 end
 
-sweep!(sys, alg, n) = (for _ in 1:n, _ in 1:L^2; spin_flip!(sys, alg); end)
+sweep!(sys, mcmc, n) = (for _ in 1:n, _ in 1:L^2; spin_flip!(sys, mcmc); end)
 
 # Now we can run the same parallel tempering loop as in the Sunny-native example, but with a MonteCarloX algorithm. The `with_parallel` block handles the parallelization and the replica-exchange logic. Here, we explicitly control the loops which gives us access into the systems internal state at each point in time.
 
@@ -94,27 +94,27 @@ function run_pt_bridge(; n_therm=n_therm, n_measure=n_measure)
     t_create = @elapsed begin
         kT_sched = collect(range(kT_min, kT_max, length=n_replicas))
         backend = init(:threads)
-        alg_list = [MetropolisAlgorithm(Xoshiro(SEED + r), BoltzmannEnsemble(β = 1 / kT_sched[r]))
+        chains = [MetropolisSampler(Xoshiro(SEED + r), BoltzmannEnsemble(β = 1 / kT_sched[r]))
                     for r in distribute(n_replicas, backend)]
         systems  = [SunnyIsing(L) for _ in distribute(n_replicas, backend)]
-        pt = Population(backend, alg_list, systems)
+        pt = Population(backend, chains, systems)
         E_hists = [BinnedObject(-2L^2:4:2L^2, 0.0; boundary=ZeroBoundary()) for _ in 1:n_replicas]
     end
     t_run = @elapsed begin
         for _ in 1:(n_therm ÷ exch_interval)
-            with_parallel(pt) do r, sys, alg
-                sweep!(sys, alg, exch_interval)
+            with_parallel(pt) do r, sys, mcmc
+                sweep!(sys, mcmc, exch_interval)
             end
             exchange!(pt, energy)
         end
         for _ in 1:n_measure
             for _ in 1:(measure_interval ÷ exch_interval)
-                with_parallel(pt) do r, sys, alg
-                    sweep!(sys, alg, exch_interval)
+                with_parallel(pt) do r, sys, mcmc
+                    sweep!(sys, mcmc, exch_interval)
                 end
                 exchange!(pt, energy)
             end
-            with_parallel(pt) do r, sys, alg
+            with_parallel(pt) do r, sys, mcmc
                 E_hists[indices(pt)[r]][energy(sys)] += 1
             end
         end
@@ -133,28 +133,28 @@ function run_pt_mcx(; n_therm=n_therm, n_measure=n_measure)
     t_create = @elapsed begin
         kT_sched = collect(range(kT_min, kT_max, length=n_replicas))
         backend = init(:threads)
-        alg_list = [MetropolisAlgorithm(Xoshiro(SEED + r), BoltzmannEnsemble(β = 1 / kT_sched[r]))
+        chains = [MetropolisSampler(Xoshiro(SEED + r), BoltzmannEnsemble(β = 1 / kT_sched[r]))
                     for r in distribute(n_replicas, backend)]
         systems  = [IsingSystem([L, L]) for _ in distribute(n_replicas, backend)]
-        pt = Population(backend, alg_list, systems)
+        pt = Population(backend, chains, systems)
         E_hists = [BinnedObject(-2L^2:4:2L^2, 0.0; boundary=ZeroBoundary()) for _ in 1:n_replicas]
         for s in systems; init!(s, :up) end
     end
     t_run = @elapsed begin
         for _ in 1:(n_therm ÷ exch_interval)
-            with_parallel(pt) do r, sys, alg
-                sweep!(sys, alg, exch_interval)
+            with_parallel(pt) do r, sys, mcmc
+                sweep!(sys, mcmc, exch_interval)
             end
             exchange!(pt, energy)
         end
         for _ in 1:n_measure
             for _ in 1:(measure_interval ÷ exch_interval)
-                with_parallel(pt) do r, sys, alg
-                    sweep!(sys, alg, exch_interval)
+                with_parallel(pt) do r, sys, mcmc
+                    sweep!(sys, mcmc, exch_interval)
                 end
                 exchange!(pt, energy)
             end
-            with_parallel(pt) do r, sys, alg
+            with_parallel(pt) do r, sys, mcmc
                 E_hists[indices(pt)[r]][energy(sys)] += 1
             end
         end

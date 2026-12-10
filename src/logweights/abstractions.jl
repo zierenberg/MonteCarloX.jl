@@ -8,6 +8,23 @@
 # coordinate there is nothing to route, so the name defaults to :arg and is required only
 # where a CompositeLogWeight spans more than one coordinate.
 
+"""
+    AbstractLogWeight
+
+Base type of the target layer: an unnormalized score over one named observable,
+`logweight(lw, x)`, with the target `π(x) ∝ exp(logweight(x))`. Unnormalized is the point --
+that is what separates a log-weight from a `logpdf`, and it is why `-βE` and a log-posterior
+are the same kind of object here.
+
+Every log-weight is callable, so `lw(x) == logweight(lw, x)`. Adding them composes
+(`CompositeLogWeight`), which is the only composition rule: `ln w = Σ f_k(O_k)`. Two traits
+decide how a sampler may use one: [`islinear`](@ref), whether a bare difference determines the
+acceptance, and [`records`](@ref), whether it learns from what it sees.
+
+Concrete terms: [`LinearLogWeight`](@ref), [`BinnedLogWeight`](@ref), [`BoxLogWeight`](@ref),
+[`FunctionLogWeight`](@ref), [`CompositeLogWeight`](@ref), [`AdaptiveLogWeight`](@ref). Physics
+names such as [`BoltzmannEnsemble`](@ref) are constructors over these, never separate types.
+"""
 abstract type AbstractLogWeight end
 
 const DEFAULT_OBSERVABLE = :arg
@@ -43,6 +60,29 @@ determines the acceptance. Structural, never a flag.
 """
 islinear(::AbstractLogWeight) = false
 
+# A log-weight that records nothing has nothing to learn. Say so, instead of a MethodError:
+# both verbs exist on the whole layer, and only an adaptive weight answers them.
+_not_adaptive(lw, verb::AbstractString) = throw(ArgumentError(
+    "$(nameof(typeof(lw))) is not adaptive -- records(lw) is false -- so $verb has nothing to " *
+    "act on. Flat-histogram targets come from MulticanonicalEnsemble, WangLandauEnsemble or " *
+    "SAMCEnsemble."))
+
+"""
+    update_logweight!(lw; kwargs...)
+
+Reshape a learned log-weight from the statistics it has recorded. Defined for the multicanonical
+protocol; see [`MonteCarloX.boundary_verb`](@ref) for what each protocol answers to.
+"""
+update_logweight!(lw::AbstractLogWeight; kwargs...) = _not_adaptive(lw, "update_logweight!")
+
+"""
+    update_gain!(lw; kwargs...)
+
+Shrink the gain of a learned log-weight. Defined for the Wang-Landau protocol; see
+[`MonteCarloX.boundary_verb`](@ref) for what each protocol answers to.
+"""
+update_gain!(lw::AbstractLogWeight; kwargs...) = _not_adaptive(lw, "update_gain!")
+
 """
     records(lw) -> Bool
 
@@ -73,7 +113,7 @@ end
 """
     MonteCarloX.assert_linear(lw, what)
 
-Construction-time gate for the algorithms that factorize weights from differences alone — the
+Construction-time gate for the samplers that factorize weights from differences alone — the
 heat-bath conditional, local event rates, cluster bond probabilities. Not exported; `accept!`
 states its own requirement inline.
 """
@@ -103,8 +143,8 @@ function set_logweight! end
 """
     update_logweight!(lw; kwargs...)
 
-Refine an adaptive log-weight from its recorded statistics — multicanonical reshapes the
-weights from the histogram, Wang-Landau shrinks the modification factor.
+Refine an adaptive log-weight from its recorded statistics. Multicanonical reshapes the
+weights from the histogram; Wang-Landau updates its gain with [`update_gain!`](@ref).
 """
 function update_logweight! end
 
@@ -125,16 +165,25 @@ Mask over bins, `true` where the bin was visited at any point in the run. Cumula
 function visited end
 
 """
-    modification_factor(lw)
+    gain(lw)
 
-Wang-Landau modification factor `ln f`: the amount the visited bin's log-weight drops on every
-accepted step. See also [`set_modification_factor!`](@ref).
+Current decrement of the visited bin's log-weight. For Wang-Landau this is `log(f)`,
+the logarithm of its multiplicative modification factor; for SAMC it is the step size `γₜ`.
 """
-function modification_factor end
+function gain end
 
 """
-    set_modification_factor!(lw, logf)
+    set_gain!(lw, value)
 
-Overwrite the [`modification_factor`](@ref).
+Set the Wang-Landau [`gain`](@ref). SAMC updates its gain automatically.
 """
-function set_modification_factor! end
+function set_gain! end
+
+"""
+    update_gain!(lw; power, rebase)
+
+Multiply the Wang-Landau gain by `power` and return the new gain. The defaults come from
+the protocol (`power=0.5`, `rebase=true`). Rebasing shifts visited log-weights to a minimum
+of zero; pass `rebase=false` to leave them unchanged.
+"""
+function update_gain! end

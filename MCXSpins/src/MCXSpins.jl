@@ -40,8 +40,8 @@ using SparseArrays: SparseMatrixCSC, sparse
 using LinearAlgebra: issymmetric, dot
 using StaticArrays: SVector, StaticVector
 using MonteCarloX: AbstractSystem,
-                   AbstractAcceptAlgorithm,
-                   AbstractSelectAlgorithm,
+                   AbstractAcceptSampler,
+                   AbstractSelectSampler,
                    BoltzmannEnsemble,
                    BinnedObject,
                    accept!,

@@ -1,31 +1,92 @@
-# Population Monte Carlo
+# Populations
 
-!!! warning "Planned class — not yet implemented"
-    Population Monte Carlo is a planned method class. This page records the intended scope so the docs structure reflects the full taxonomy. Nothing here is callable in the current release.
+A [`Population`](@ref) coordinates multiple sampler/system pairs. For example, replica
+exchange swaps targets between members; parallel multicanonical sampling combines their
+statistics. A population is separate from the backend that executes its members.
 
-Population Monte Carlo (PMC) methods evolve a *population* of weighted particles ``\{(x_i, w_i)\}_{i=1}^N`` through a sequence of intermediate distributions ``\pi_0, \pi_1, \ldots, \pi_T``. Within each level, particles are mutated by an [MCMC](markov_chain_monte_carlo.md) kernel; between levels, they are reweighted and (optionally) resampled. This sits orthogonally to single-chain MCMC: any MCMC algorithm can serve as the per-particle mutation kernel.
+```julia
+using Random, MonteCarloX, MCXSpins
 
-## Why a separate class
+function replica_step()
+    βs = [0.3, 0.4, 0.5, 0.6]
+    pop = Population(init(:threads), length(βs)) do i
+        sampler = MetropolisSampler(Xoshiro(i), BoltzmannEnsemble(β=βs[i]))
+        sys = IsingSystem([8, 8])
+        (sampler, sys)
+    end
+    with_parallel(pop) do i, sys, sampler
+        for _ in 1:length(sys.spins)
+            spin_flip!(sys, sampler)
+        end
+    end
+    exchange!(pop, energy)
+    return pop
+end
+```
 
-The classical answer to "advanced importance sampling in high dimensions" is *not* a better single-sample IS algorithm; it is to build up the target through a sequence of easier intermediate distributions and carry a population through them. The methods below all share that structure:
+This is one illustrative sweep and exchange, not an equilibrated simulation. When
+measuring by temperature, label measurements with `indices(pop)` and regroup them after
+exchange. See the complete [parallel tempering example](../generated/pt_Ising2D.md).
 
-| Algorithm | Reference | Mechanism |
-|---|---|---|
-| Annealed Importance Sampling | Neal 2001 | Bridge ``\pi_0 \to \cdots \to \pi_n``; MCMC step at each level; accumulate log-weights |
-| SMC samplers | Del Moral, Doucet, Jasra 2006 | AIS + resampling between levels |
-| Population Monte Carlo (PMC family) | Cappé et al. 2004; AMIS Cornuet 2012; DM-PMC Elvira et al. 2017 | Iteratively refine proposal from past samples |
-| Nested Sampling | Skilling 2004 | Evidence integral via constrained-prior draws |
-| Population Annealing | Hukushima & Iba 2003; Machta 2010 | Resample-and-equilibrate sweep across a temperature schedule |
-| Cross-entropy method | Rubinstein & Kroese | Outer loop fits parametric ``q`` to high-weight samples (rare events) |
+`init(:threads)` can run on one or several Julia threads; `init(:mpi)` distributes
+members across MPI ranks. All ranks must participate in MPI collectives.
 
-A unified API will be built around four shared ingredients: (1) a sequence or schedule of ensembles, (2) an MCMC mutation step at each level, (3) a weight-accumulation primitive, (4) an optional resampling step. Concrete algorithms will reuse `AbstractLogWeight` and the existing MCMC algorithms as building blocks rather than introducing per-algorithm types.
+## Population annealing: design
 
-## Roadmap
+Population annealing is a natural use of `Population`: evolve members at one
+temperature, then resample their systems when the temperature changes. For a
+Boltzmann target, the unnormalized offspring weight of member `i` is
+`exp(-(β_new - β_old) * E_i)`. Normalize these weights stably in log space,
+draw parent indices using an unbiased resampling rule,
+copy the selected configurations into the next generation, and evolve them at
+`β_new`. Repeat along the temperature schedule.
 
-- `AnnealedImportanceSampling` — the canonical entry point; composes existing pieces most directly.
-- `SMCSampler` — AIS plus resampling on a particle population.
-- `PopulationAnnealing` — temperature-schedule resampling, popular in statistical physics.
-- `NestedSampling` — evidence computation.
-- `PERM` / pruned-enriched Rosenbluth methods — polymer-flavored population MC.
+This is a **design**, not an implemented population operation. Resampling needs
+independent copies even when a parent is selected more than once, independent
+random streams for offspring, and a way to transfer configurations across MPI
+ranks, including model caches. It must also update the target of every member
+without retaining stale replica-exchange ladder state. Track ancestry when
+estimating uncertainty: offspring sharing a parent are correlated. `Population`
+provides the members and parallel execution, but currently has no
+backend-independent resampling collective.
 
-See also: the MCMC [class page](markov_chain_monte_carlo.md) explains why direct and standard importance sampling do not get their own algorithm class — they reduce to one-line user code, and their genuinely scalable variants all land here.
+## API reference
+
+### The population
+
+```@docs
+Population
+distribute
+members
+with_parallel
+indices
+samplers
+systems
+on_root
+size
+rank
+is_root
+reset!(pop::Population)
+```
+
+### Collectives
+
+```@docs
+reduce_to_root!
+broadcast_from_root!
+gather_to_root
+merge_statistics!
+distribute_logweight!
+```
+
+### Exchange and ladder
+
+```@docs
+exchange!
+exchange_statistics
+exchange_log_ratio
+attempt_exchange_pair!
+set_betas
+group_samples
+optimize_exchange_interval!
+```

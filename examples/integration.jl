@@ -17,9 +17,9 @@ function estimate_pi(n; seed=1)
     rng = Xoshiro(seed)
     q = product_distribution([Uniform(-1, 1), Uniform(-1, 1)])
     logdisk(x) = sum(abs2, x) <= 1 ? 0.0 : -Inf
-    alg = RejectionSampling(rng, q => logdisk; logM=log(4))
-    samples = sample!(alg, n)
-    return (estimate=4 * acceptance_rate(alg), accepted=length(samples), attempts=steps(alg))
+    sampler = RejectionSampling(rng, q => logdisk; logM=log(4))
+    samples = sample!(sampler, n)
+    return (estimate=4 * acceptance_rate(sampler), accepted=length(samples), attempts=steps(sampler))
 end
 
 pi_result = estimate_pi(100_000)
@@ -42,10 +42,10 @@ function oscillating_integral(n; seed=6)
     q = Normal(0, 2)
     logf(x) = logpdf(Normal(), x) + log1p(0.5 * cos(3x))
     M = 3.0
-    alg = RejectionSampling(rng, q => logf; logM=log(M))
-    samples = sample!(alg, n)
-    return (estimate=M * acceptance_rate(alg), samples=samples,
-            accepted=length(samples), attempts=steps(alg))
+    sampler = RejectionSampling(rng, q => logf; logM=log(M))
+    samples = sample!(sampler, n)
+    return (estimate=M * acceptance_rate(sampler), samples=samples,
+            accepted=length(samples), attempts=steps(sampler))
 end
 
 oscillating_result = oscillating_integral(100_000)
@@ -58,8 +58,8 @@ oscillating_result = oscillating_integral(100_000)
 function importance_integral(n; seed=2)
     rng = Xoshiro(seed)
     logf(x) = x == 0 ? -Inf : 2log(x)
-    alg = ImportanceSampling(rng, Uniform() => logf)
-    _, iw = sample!(alg, n)
+    sampler = ImportanceSampling(rng, Uniform() => logf)
+    _, iw = sample!(sampler, n)
     return (estimate=exp(log_normalization(iw)), ess=ess(iw))
 end
 
@@ -78,39 +78,39 @@ function wl_integral(f, bins; seed=3, rounds=10, steps_per_round=20_000,
                      burnin=10_000, production=100_000)
     rng = Xoshiro(seed)
     ensemble = WangLandauEnsemble(bins; boundary=NegInfBoundary())
-    alg = MetropolisHastingsAlgorithm(rng, ensemble)
+    mcmc = MetropolisHastingsSampler(rng, ensemble)
     x = rand(rng)
     y = f(x)
     for _ in 1:rounds
         for _ in 1:steps_per_round
             x_new = rand(rng)
             y_new = f(x_new)
-            if accept!(alg, y => y_new)
+            if accept!(mcmc, y => y_new)
                 x, y = x_new, y_new
             end
         end
         counts = get_values(MonteCarloX.histogram(ensemble))
         all(>(0), counts) || error("Wang–Landau did not visit every integrand bin")
-        update_logweight!(ensemble)
-        reset!(alg)
+        update_gain!(ensemble)
+        reset!(mcmc)
     end
 
     # Freeze the learned log-weight: no Wang–Landau visit updates during production.
     frozen = BinnedLogWeight(deepcopy(table(ensemble)))
-    production_alg = MetropolisHastingsAlgorithm(rng, frozen)
+    mcmc_prod = MetropolisHastingsSampler(rng, frozen)
     values = Float64[]
     sizehint!(values, production)
     for i in 1:(burnin + production)
         x_new = rand(rng)
         y_new = f(x_new)
-        if accept!(production_alg, y => y_new)
+        if accept!(mcmc_prod, y => y_new)
             x, y = x_new, y_new
         end
         i > burnin && push!(values, y)
     end
     iw = reweight(values, frozen)
     return (estimate=mean(values, weights(iw)), ess=ess(iw),
-            acceptance=acceptance_rate(production_alg))
+            acceptance=acceptance_rate(mcmc_prod))
 end
 
 # The same method also estimates ``\pi = \int_0^1 4\sqrt{1-x^2}\,dx``. Its

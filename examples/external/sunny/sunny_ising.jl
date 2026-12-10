@@ -81,17 +81,17 @@ function SunnyIsing(L::Int)
 end
 MCXSpins.energy(s::SunnyIsing) = s.energy
 
-function MCXSpins.spin_flip!(s::SunnyIsing, alg)
-    site = rand(alg.rng, Sunny.eachsite(s.sys))
+function MCXSpins.spin_flip!(s::SunnyIsing, mcmc)
+    site = rand(mcmc.rng, Sunny.eachsite(s.sys))
     prop = Sunny.propose_flip(s.sys, site)
     ΔE = Sunny.local_energy_change(s.sys, site, prop)
-    if accept!(alg, ΔE)
+    if accept!(mcmc, ΔE)
         Sunny.setspin!(s.sys, prop, site)
         s.energy += ΔE
     end
 end
 
-sweep!(sys, alg, n) = (for _ in 1:n; spin_flip!(sys, alg); end)
+sweep!(sys, mcmc, n) = (for _ in 1:n; spin_flip!(sys, mcmc); end)
 
 function run_ising_bridge(Ts, therm, prod)
     es, ts = Float64[], Float64[]
@@ -103,13 +103,13 @@ function run_ising_bridge(Ts, therm, prod)
             rand(rng_init, Bool) && Sunny.setspin!(s.sys, Sunny.propose_flip(s.sys, site), site)
         end
         s.energy = Sunny.energy_per_site(s.sys) * L^2
-        alg = MetropolisAlgorithm(Xoshiro(SEED + 200 + i), BoltzmannEnsemble(β=1/T))
-        for _ in 1:therm; sweep!(s, alg, L^2); end
-        reset!(alg)
+        mcmc = MetropolisSampler(Xoshiro(SEED + 200 + i), BoltzmannEnsemble(β=1/T))
+        for _ in 1:therm; sweep!(s, mcmc, L^2); end
+        reset!(mcmc)
         t = @elapsed begin
             e = 0.0
             for _ in 1:prod
-                sweep!(s, alg, L^2)
+                sweep!(s, mcmc, L^2)
                 e += energy(s) / L^2
             end
             e /= prod
@@ -129,13 +129,13 @@ function run_ising_mcx(Ts, therm, prod)
     for (i, T) in enumerate(Ts)
         sys = IsingSystem([L, L])
         init!(sys, :random, rng=MersenneTwister(SEED + i))
-        alg = MetropolisAlgorithm(Xoshiro(SEED + 100 + i), BoltzmannEnsemble(β=1/T))
-        for _ in 1:therm; sweep!(sys, alg, L^2); end
-        reset!(alg)
+        mcmc = MetropolisSampler(Xoshiro(SEED + 100 + i), BoltzmannEnsemble(β=1/T))
+        for _ in 1:therm; sweep!(sys, mcmc, L^2); end
+        reset!(mcmc)
         t = @elapsed begin
             e = 0.0
             for _ in 1:prod
-                sweep!(sys, alg, L^2)
+                sweep!(sys, mcmc, L^2)
                 e += energy(sys) / L^2
             end
             e /= prod

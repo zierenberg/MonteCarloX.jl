@@ -83,9 +83,9 @@ function run_rewl_mcx(backend = init(:threads))
     # One member per window. The factory builds member `w` from its GLOBAL index, so this line
     # is the same under Threads and MPI and with any number of members per worker.
     pop = Population(backend, n_wins) do w
-        alg = MetropolisHastingsAlgorithm(Xoshiro(SEED + w),
+        mcmc = MetropolisHastingsSampler(Xoshiro(SEED + w),
                                           WangLandauEnsemble(wins[w]; boundary = NegInfBoundary()))
-        (alg, init!(IsingSystem([L, L]), :random; rng = alg.rng))
+        (mcmc, init!(IsingSystem([L, L]), :random; rng = mcmc.rng))
     end
 
     # ### Stage 1 — drive each replica into its window
@@ -98,10 +98,10 @@ function run_rewl_mcx(backend = init(:threads))
     # Seeding from a proper parallel-tempering run instead -- weight exchange, the timeseries
     # sorted by ladder index afterwards, final configurations stored by index -- belongs in its
     # own advanced example: exchanging states is expensive, so PT should not be made to move them.
-    with_parallel(pop) do m, sys, alg
-        lo, hi = support(alg)
-        heat = MetropolisAlgorithm(alg.rng, BoltzmannEnsemble(β = 0.0))
-        cool = MetropolisAlgorithm(alg.rng, BoltzmannEnsemble(β = 100.0))
+    with_parallel(pop) do m, sys, mcmc
+        lo, hi = support(mcmc)
+        heat = MetropolisSampler(mcmc.rng, BoltzmannEnsemble(β = 0.0))
+        cool = MetropolisSampler(mcmc.rng, BoltzmannEnsemble(β = 100.0))
         for _ in 1:max_drive_sweeps
             lo <= MCXSpins.energy(sys) <= hi && break
             sweep!(sys, MCXSpins.energy(sys) < lo ? heat : cool, 1)
@@ -120,21 +120,21 @@ function run_rewl_mcx(backend = init(:threads))
         for _ in 1:max_hchecks_per_iter
             for _ in 1:hcheck_interval
                 sweeps += 1
-                with_parallel(pop) do m, sys, alg
-                    sweep!(sys, alg, 1)
+                with_parallel(pop) do m, sys, mcmc
+                    sweep!(sys, mcmc, 1)
                 end
                 sweeps % exch_interval == 0 && exchange!(pop, MCXSpins.energy)
             end
             # `combine` reduces over every worker: local flatness is not flatness.
-            with_parallel(pop; combine = &) do m, sys, alg
-                h = MonteCarloX.histogram(alg)
+            with_parallel(pop; combine = &) do m, sys, mcmc
+                h = MonteCarloX.histogram(mcmc)
                 maximum(get_values(h)) > 0 &&
-                    flatness(h, support(alg)...; criterion = :mean_over_min) <= 1 / flatness_p
+                    flatness(h, support(mcmc)...; criterion = :mean_over_min) <= 1 / flatness_p
             end && break
         end
-        with_parallel(pop) do m, sys, alg
-            update_logweight!(alg)                     # halve ln f
-            iter < n_iters && reset!(alg)              # fresh histogram for the next iteration
+        with_parallel(pop) do m, sys, mcmc
+            update_gain!(mcmc)                          # halve ln f
+            iter < n_iters && reset!(mcmc)              # fresh histogram for the next iteration
         end
     end
 

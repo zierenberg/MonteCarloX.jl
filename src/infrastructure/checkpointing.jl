@@ -5,7 +5,7 @@
 #   checkpoint!(ckpt; kw...)                     -> serialize state (merged with kw) to file
 #   ckpt = restore_checkpoint(file)              -> deserialize -> new CheckpointSession
 #   finalize!(ckpt)                              -> remove checkpoint file
-#   ckpt.sys, ckpt.alg, ...                      -> access stored objects directly
+#   ckpt.sys, ckpt.sampler, ...                      -> access stored objects directly
 
 """
     CheckpointSession
@@ -18,7 +18,7 @@ Fields are accessed directly on the session object:
 ```julia
 ckpt = restore_checkpoint("run/ckpt.mcx")
 ckpt.sys          # restored system
-ckpt.alg          # restored algorithm
+ckpt.sampler          # restored sampler
 ckpt.sweep        # metadata counter
 ckpt.file         # checkpoint file path (reserved)
 ```
@@ -62,7 +62,7 @@ override same-named fields in `state` for the initial snapshot.
 
 # Example
 ```julia
-ckpt = init_checkpoint("run/ckpt.mcx", (sys=sys, alg=alg, sweep=0))
+ckpt = init_checkpoint("run/ckpt.mcx", (sys=sys, sampler=sampler, sweep=0))
 ```
 """
 function init_checkpoint(file::String, state::NamedTuple; kwargs...)
@@ -86,7 +86,7 @@ Access restored fields directly on the returned object.
 ```julia
 ckpt  = restore_checkpoint("run/ckpt.mcx")
 sys   = ckpt.sys
-alg   = ckpt.alg
+sampler   = ckpt.sampler
 start = ckpt.sweep + 1
 ```
 """

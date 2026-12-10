@@ -34,18 +34,19 @@ MicrocanonicalEnsemble(obs::Symbol=:E; E::Real, ΔE::Real) =
     BoxLogWeight(obs, E - ΔE, E + ΔE)
 
 """
-    GrandCanonicalEnsemble(; beta|β|T, mu|μ, V)
+    GrandCanonicalEnsemble(; beta|β|T, mu|μ)
 
-`LinearLogWeight(:E, -β) + LinearLogWeight(:N, log(exp(β*μ)*V))`. The `-ln N!` term that
-completes it is not built yet.
+Grand-canonical log-weight `-βE + βμN`, with named observables `:E` and `:N`.
+The caller supplies any measure and proposal corrections required by its state
+representation and insertion/deletion moves.
 """
 function GrandCanonicalEnsemble(; beta=nothing, β=nothing, T=nothing,
-                                  mu=nothing, μ=nothing, V::Real)
+                                  mu=nothing, μ=nothing)
     b = _inverse_temperature(beta, β, T)
     mu === nothing || μ === nothing || throw(ArgumentError("specify only one of `mu` or `μ`"))
     m = mu === nothing ? μ : mu
     m === nothing && throw(ArgumentError("specify the chemical potential `mu`/`μ`"))
-    return LinearLogWeight(:E, -b) + LinearLogWeight(:N, log(exp(b * m) * V))
+    return LinearLogWeight(:E, -b) + LinearLogWeight(:N, b * m)
 end
 
 #### Generalized ensembles ####

@@ -38,62 +38,62 @@ end
     @testset "Slither: per-step invariants" begin
         sys = LatticePolymer(; dims=[8, 8], num_poly=4, length_poly=8, J_intra=1.0, J_inter=1.0)
         init!(sys, :random; rng=Xoshiro(42))
-        alg = MetropolisAlgorithm(Xoshiro(1), BoltzmannEnsemble(β=0.5))
+        sampler = MetropolisSampler(Xoshiro(1), BoltzmannEnsemble(β=0.5))
         for _ in 1:200
-            slither!(sys, alg)
+            slither!(sys, sampler)
             verify_invariants(sys)
         end
-        @test acceptance_rate(alg) > 0.0
+        @test acceptance_rate(sampler) > 0.0
     end
 
     @testset "Translate: per-step invariants" begin
         sys = LatticePolymer(; dims=[8, 8], num_poly=4, length_poly=8, J_intra=1.0, J_inter=1.0)
         init!(sys, :random; rng=Xoshiro(42))
-        alg = MetropolisAlgorithm(Xoshiro(2), BoltzmannEnsemble(β=0.5))
+        sampler = MetropolisSampler(Xoshiro(2), BoltzmannEnsemble(β=0.5))
         for _ in 1:200
-            translate!(sys, alg)
+            translate!(sys, sampler)
             verify_invariants(sys)
         end
-        @test acceptance_rate(alg) > 0.0
+        @test acceptance_rate(sampler) > 0.0
     end
 
     @testset "Pivot: per-step invariants" begin
         sys = LatticePolymer(; dims=[8, 8], num_poly=4, length_poly=8, J_intra=1.0, J_inter=1.0)
         init!(sys, :random; rng=Xoshiro(42))
-        alg = MetropolisAlgorithm(Xoshiro(3), BoltzmannEnsemble(β=0.5))
+        sampler = MetropolisSampler(Xoshiro(3), BoltzmannEnsemble(β=0.5))
         for _ in 1:200
-            pivot!(sys, alg)
+            pivot!(sys, sampler)
             verify_invariants(sys)
         end
-        @test acceptance_rate(alg) > 0.0
+        @test acceptance_rate(sampler) > 0.0
     end
 
     @testset "Double bridge: per-step invariants" begin
         # Dense system to increase bridge opportunities
         sys = LatticePolymer(; dims=[6, 6], num_poly=6, length_poly=4, J_intra=1.0, J_inter=1.0)
         init!(sys, :random; rng=Xoshiro(42))
-        alg = MetropolisAlgorithm(Xoshiro(4), BoltzmannEnsemble(β=0.5))
+        sampler = MetropolisSampler(Xoshiro(4), BoltzmannEnsemble(β=0.5))
         # Mix in slither to rearrange and create bridge opportunities
-        alg_mix = MetropolisAlgorithm(Xoshiro(5), BoltzmannEnsemble(β=0.5))
+        sampler_mix = MetropolisSampler(Xoshiro(5), BoltzmannEnsemble(β=0.5))
         for _ in 1:500
-            slither!(sys, alg_mix)
-            double_bridge!(sys, alg)
+            slither!(sys, sampler_mix)
+            double_bridge!(sys, sampler)
             verify_invariants(sys)
         end
-        @test acceptance_rate(alg) > 0.0
+        @test acceptance_rate(sampler) > 0.0
     end
 
     # ── Mixed moves stress test ──────────────────────────────────────────────
     @testset "Mixed moves: long run" begin
         sys = LatticePolymer(; dims=[10, 10], num_poly=4, length_poly=10, J_intra=0.5, J_inter=1.0)
         init!(sys, :random; rng=Xoshiro(99))
-        alg = MetropolisAlgorithm(Xoshiro(0), BoltzmannEnsemble(β=0.3))
+        sampler = MetropolisSampler(Xoshiro(0), BoltzmannEnsemble(β=0.3))
         moves = [slither!, translate!, pivot!, double_bridge!]
         for _ in 1:2000
-            moves[rand(alg.rng, 1:4)](sys, alg)
+            moves[rand(sampler.rng, 1:4)](sys, sampler)
         end
         verify_invariants(sys)
-        @test 0.0 < acceptance_rate(alg) < 1.0
+        @test 0.0 < acceptance_rate(sampler) < 1.0
     end
 
 end

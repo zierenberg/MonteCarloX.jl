@@ -1,7 +1,7 @@
 # Measurements
 MonteCarloX separates **what** you measure from **when** you measure it.
 `Measurement` and `Measurements` are convenience helpers — they are not required
-for running MonteCarloX algorithms. You can always collect observables manually
+for running MonteCarloX samplers. You can always collect observables manually
 in your simulation loop.
 
 ## Building blocks
@@ -75,16 +75,19 @@ the maximal lag is capped at `floor(n/2)`.
 Measurement
 Measurements
 MeasurementSchedule
+AlwaysSchedule
 IntervalSchedule
 TimedSchedule
 measure!
 reset!(measurement::Measurement)
-reset!(schedule::IntervalSchedule)
+reset!(schedule::AlwaysSchedule)
 reset!(measurements::Measurements)
 integrated_autocorrelation_time
 integrated_autocorrelation_times
 tau_int
+rhat
+labels
 times(m::Measurements{K, TimedSchedule}) where K
-data(m::Measurements{K}, key::K) where K
+data(m::Measurements, key::Symbol)
 is_complete
 ```

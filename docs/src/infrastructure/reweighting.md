@@ -3,9 +3,9 @@
 Reweighting reuses **one** set of samples to estimate observables in **many** ensembles.
 If we drew ``x_i`` from a source distribution ``q`` but want expectations under a target
 ``p``, we do not resample — we attach a weight ``w_i = p(x_i)/q(x_i)`` to each draw. This
-is the same importance-sampling identity behind [Basic Sampling](../algorithms/basic_sampling.md), used
+is the same importance-sampling identity behind [Direct sampling](../algorithms/direct_sampling.md), used
 here deliberately to move *between* ensembles: canonical simulations reweighted to nearby
-temperatures (Ferrenberg–Swendsen), or a flat [multicanonical](../algorithms/multicanonical.md) run
+temperatures (Ferrenberg–Swendsen), or a flat [multicanonical](../algorithms/logweights.md) run
 reweighted to any ``\beta``.
 
 MonteCarloX forms the weights in log space and returns an [`ImportanceWeights`](@ref)
@@ -41,8 +41,8 @@ end
 The estimates track the exact values, but the effective sample size collapses as ``a``
 grows: the tilted target lives in the tail of ``q``, where few draws land. That collapse
 is the signal to *generate* samples where the target has weight instead of reweighting
-from afar — the job of importance-sampled [Metropolis](../algorithms/metropolis.md) or a flat
-[multicanonical](../algorithms/multicanonical.md) run, which a single pass can then reweight to the
+from afar — the job of importance-sampled [Metropolis](../algorithms/markov_chain_monte_carlo.md)
+or a flat [multicanonical](../algorithms/logweights.md) run, which a single pass can then reweight to the
 whole family at once.
 
 ## Multiple histograms and WHAM

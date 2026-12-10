@@ -3,24 +3,38 @@
 Core concept: **MonteCarloX must stay concise, modular, and compact**.
 
 - Concise: minimal public API surface, avoid feature duplication.
-- Modular: clear separation between algorithms, weights, measurements, and systems.
+- Modular: clear separation between samplers, log-weights, measurements, and systems.
 - Compact: prefer one general primitive over multiple special-case helpers.
 
-MonteCarloX is algorithm-centric: model/system definitions are external to core.
+MonteCarloX is sampler-centric: model/system definitions are external to core. A *sampler*
+makes the draw or the decision; an *algorithm* (multicanonical, parallel tempering) is a
+sampler plus a target, possibly a `Population`, and the caller's moves -- a recipe with no
+type, catalogued in `docs/src/algorithms/catalogue.md`.
 
 ## Architecture (current)
 
-- Core abstractions: `AbstractSystem`, `AbstractAlgorithm`, `AbstractLogWeight`, `AbstractUpdate`, `AbstractMeasurement`.
-- Equilibrium importance-sampling algorithms: `Metropolis`, `HeatBath`/`Glauber`, `Multicanonical`, `ParallelMulticanonical`, `WangLandau`.
-- Non-equilibrium algorithms: `Gillespie` and kinetic Monte Carlo utilities.
-- Weight representations: `BoltzmannLogWeight`, `BinnedLogWeight`.
-- Measurement layer: `Measurement`, `Measurements`, schedules (`IntervalSchedule`, `PreallocatedSchedule`) and `measure!` / `reset!`.
+- Core abstractions: `AbstractSystem`, `AbstractSampler`, `AbstractLogWeight` (`src/samplers/`, `src/logweights/`).
+- Samplers split by primitive: `AbstractAcceptSampler` (`accept!`) with `MetropolisHastingsSampler`
+  and its balance aliases `MetropolisSampler` / `GlauberSampler`; `AbstractSelectSampler`
+  (`select!`) with `GibbsSampler`, `HeatBathSampler`, and `AbstractKineticSampler` /
+  `Gillespie` nested inside it; `IndependentSampler` (importance or rejection mode) for
+  independent draws.
+- Targets are log-weight terms: `LinearLogWeight`, `BinnedLogWeight`, `BoxLogWeight`,
+  `FunctionLogWeight`, `CompositeLogWeight`, plus `AdaptiveLogWeight` for flat-histogram
+  learning. Physics names (`BoltzmannEnsemble`, `MulticanonicalEnsemble`, `WangLandauEnsemble`,
+  `SAMCEnsemble`) are constructors over these, not separate types.
+- `Population` coordinates members and collective operations (`exchange!`, `reduce_to_root!`);
+  it is not a sampler.
+- Measurement layer: `Measurement`, `Measurements`, schedules (`AlwaysSchedule`,
+  `IntervalSchedule`, `TimedSchedule`) and `measure!` / `reset!`.
 - Event-handler infrastructure for rate/time-based event queues.
 
 ## Key API patterns
 
 - Acceptance logic is centralized through `accept!` and shared counters (`steps`, `accepted`, `acceptance_rate`).
-- Histogram/tabulated generalized-ensemble methods use `BinnedLogWeight`.
+- Histogram/tabulated generalized-ensemble methods use `AdaptiveLogWeight` over a
+  `BinnedLogWeight`; multicanonical reshapes the table with `update_logweight!`, Wang-Landau and
+  SAMC shrink a gain (`update_gain!`, `gain`).
 - Multicanonical uses one compact general setter:
 	- `set_logweight!(alg, range, f)` where `f` is evaluated on bin centers in the selected range.
 	- Use this primitive for analytic reference initialization and boundary-tail shaping.

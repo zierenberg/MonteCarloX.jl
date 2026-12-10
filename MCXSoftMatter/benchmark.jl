@@ -14,14 +14,14 @@ const CHAIN_RELAX_STEPS = 10_000
 
 @inline make_rng(seed::Integer) = Xoshiro(seed)
 
-@inline function run_updates!(sys, alg, move!::Function, nsteps::Int; chain::Bool=false)
+@inline function run_updates!(sys, sampler, move!::Function, nsteps::Int; chain::Bool=false)
     if chain
         for _ in 1:nsteps
-            move!(sys, alg; chain=true)
+            move!(sys, sampler; chain=true)
         end
     else
         for _ in 1:nsteps
-            move!(sys, alg)
+            move!(sys, sampler)
         end
     end
     return nothing
@@ -54,39 +54,39 @@ function benchmark_case(case::AbstractString, mode::AbstractString,
     sys = setup isa Tuple ? setup[1] : setup
     Δ = setup isa Tuple ? setup[2] : nothing
     init!(sys, init_type; rng=rng_sys)
-    alg = MetropolisAlgorithm(make_rng(seed + 1), BoltzmannEnsemble(β=β))
+    sampler = MetropolisSampler(make_rng(seed + 1), BoltzmannEnsemble(β=β))
 
     if pre_relax_chain
         # Chain translations preserve internal geometry; short monomer relaxation helps
         # remove pathological random-walk overlaps before timing rigid-chain moves.
-        run_updates!(sys, alg, (s, a; chain=false) -> translate!(s, a, Δ; chain=chain), CHAIN_RELAX_STEPS; chain=false)
+        run_updates!(sys, sampler, (s, a; chain=false) -> translate!(s, a, Δ; chain=chain), CHAIN_RELAX_STEPS; chain=false)
     end
 
-    run_updates!(sys, alg, move!, UPDATES_EQUI; chain=chain)
+    run_updates!(sys, sampler, move!, UPDATES_EQUI; chain=chain)
 
     cpu_ms_runs = Vector{Float64}(undef, REPEATS)
     ns_per_update_runs = Vector{Float64}(undef, REPEATS)
     updates_runs = Vector{Int}(undef, REPEATS)
     for r in 1:REPEATS
-        reset!(alg)
+        reset!(sampler)
         t0 = time_ns()
-        run_updates!(sys, alg, move!, UPDATES_GLOBAL; chain=chain)
+        run_updates!(sys, sampler, move!, UPDATES_GLOBAL; chain=chain)
         t1 = time_ns()
 
         elapsed_ns = t1 - t0
-        steps_alg = steps(alg)
-        steps_alg >= 0 || throw(ArgumentError("Benchmark case $(case) / $(mode) has zero proposals (e.g. due to geometric rejection)"))
+        steps_sampler = steps(sampler)
+        steps_sampler >= 0 || throw(ArgumentError("Benchmark case $(case) / $(mode) has zero proposals (e.g. due to geometric rejection)"))
 
         cpu_ms_runs[r] = elapsed_ns / 1.0e6
-        ns_per_update_runs[r] = steps_alg > 0 ? elapsed_ns / steps_alg : NaN
-        updates_runs[r] = steps_alg
+        ns_per_update_runs[r] = steps_sampler > 0 ? elapsed_ns / steps_sampler : NaN
+        updates_runs[r] = steps_sampler
     end
 
     cpu_ms = median(cpu_ms_runs)
     ns_per_update = median(ns_per_update_runs)
     nupdates = round(Int, median(updates_runs))
         geom_acc = nupdates / UPDATES_GLOBAL
-        mc_acc = acceptance_rate(alg)
+        mc_acc = acceptance_rate(sampler)
     final_E = energy(sys)
 
         @printf("%-44s %-18s %-7s %8d %6.2f %10.3f %12.3f %10d %9.4f %9.4f %12.3f\n",
@@ -156,16 +156,16 @@ println()
 cases = [
     (name="ParticleGas(D=3,N=256,LJ)", mode="translate!", seed=2030, β=1.0,
     setup_fn=() -> setup_particle_gas(; N=256, L=32.0),
-    move_fn=((sys, alg) -> translate!(sys, alg, 0.20)), init_type=:random, chain=false, pre_relax_chain=false),
+    move_fn=((sys, sampler) -> translate!(sys, sampler, 0.20)), init_type=:random, chain=false, pre_relax_chain=false),
     (name="BeadSpring(D=3,6x12,LJ+FENE)", mode="translate!", seed=2031, β=1.0,
      setup_fn=() -> setup_bead_spring(; num_poly=6, length_poly=12, L=20.0, delta=0.08),
-        move_fn=((sys, alg; chain=false) -> translate!(sys, alg, 0.08; chain=chain)), init_type=:random_walk, chain=false, pre_relax_chain=false),
+        move_fn=((sys, sampler; chain=false) -> translate!(sys, sampler, 0.08; chain=chain)), init_type=:random_walk, chain=false, pre_relax_chain=false),
     (name="BeadSpring(D=3,6x12,LJ+FENE)", mode="translate! (chain)", seed=2032, β=1.0,
      setup_fn=() -> setup_bead_spring(; num_poly=6, length_poly=12, L=20.0, delta=0.05),
-        move_fn=((sys, alg; chain=false) -> translate!(sys, alg, 0.05; chain=chain)), init_type=:random_walk, chain=true, pre_relax_chain=true),
+        move_fn=((sys, sampler; chain=false) -> translate!(sys, sampler, 0.05; chain=chain)), init_type=:random_walk, chain=true, pre_relax_chain=true),
     (name="BeadSpring(D=3,6x12,LJ+FENE+bending)", mode="translate!", seed=2033, β=1.0,
      setup_fn=() -> setup_bead_spring(; num_poly=6, length_poly=12, L=20.0, delta=0.08, with_bending=true),
-        move_fn=((sys, alg; chain=false) -> translate!(sys, alg, 0.08; chain=chain)), init_type=:random_walk, chain=false, pre_relax_chain=false),
+        move_fn=((sys, sampler; chain=false) -> translate!(sys, sampler, 0.08; chain=chain)), init_type=:random_walk, chain=false, pre_relax_chain=false),
 ]
 
 for case in cases

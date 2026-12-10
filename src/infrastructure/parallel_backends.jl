@@ -32,7 +32,7 @@ struct ThreadsBackend end
 
 MPI-backed parallelism. The keyword constructor initializes MPI on first use.
 
-Parallel algorithm variants access `backend.comm` directly for MPI collective
+Parallel sampler variants access `backend.comm` directly for MPI collective
 operations (e.g. `MPI.Allreduce!`, `MPI.Bcast!`).
 """
 struct MPIBackend{C}

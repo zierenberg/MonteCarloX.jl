@@ -1,9 +1,9 @@
 # Systems and Model Packages
 MonteCarloX keeps systems external on purpose.
-The framework provides algorithms; companion packages provide concrete models.
+The framework provides samplers; companion packages provide concrete models.
 
 ## Why this split helps
-- algorithm implementations stay generic
+- samplers stay generic
 - model packages can evolve independently
 - the same sampler can be reused across many domains
 
@@ -16,10 +16,10 @@ using MCXSpins
 rng = MersenneTwister(123)
 sys = IsingSystem([16, 16]; J=1.0)          # −J Σ_{<ij>} σσ on a periodic 16×16 lattice
 init!(sys, :random, rng=rng)
-alg = MetropolisAlgorithm(rng, BoltzmannEnsemble(β=0.44))
+sampler = MetropolisSampler(rng, BoltzmannEnsemble(β=0.44))
 
 for _ in 1:100_000
-    spin_flip!(sys, alg)
+    spin_flip!(sys, sampler)
 end
 
 println("E  = ", energy(sys))
@@ -45,4 +45,4 @@ At minimum:
 3. update methods that call MonteCarloX primitives (`accept!`, etc.)
 4. initialization utilities (`init!` pattern)
 
-This is usually enough to plug your model into measurement and algorithm workflows immediately.
+This is usually enough to plug your model into measurement and sampling workflows immediately.

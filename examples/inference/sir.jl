@@ -73,9 +73,9 @@ nothing #hide
 # warm-up loop that adapts the proposal size ([`AdaptiveStep`](@ref) + [`adapt!`](@ref)),
 # then a sampling loop with the step frozen.
 
-function update!(θ, alg, Δ)
-    θ′       = θ .+ Δ .* randn(alg.rng, length(θ))
-    accepted = accept!(alg, θ => θ′)
+function update!(θ, mcmc, Δ)
+    θ′       = θ .+ Δ .* randn(mcmc.rng, length(θ))
+    accepted = accept!(mcmc, θ => θ′)
     accepted && (θ .= θ′)
     return accepted
 end
@@ -83,31 +83,31 @@ nothing #hide
 
 function metropolis(logposterior; n = 10_000, warmup = 2_000, Δ0 = [0.1, 0.04], seed = 1)
     rng  = Xoshiro(seed)
-    alg  = MetropolisHastingsAlgorithm(rng, logposterior)
+    mcmc  = MetropolisHastingsSampler(rng, logposterior)
     step = AdaptiveStep(Δ0; target = 0.234)
     θ    = [1.5, 0.5]
 
     for _ in 1:warmup                                   # warm-up: adapt the step size
-        accepted = update!(θ, alg, step_size(step))
+        accepted = update!(θ, mcmc, step_size(step))
         adapt!(step, accepted)
     end
-    reset!(alg)
+    reset!(mcmc)
 
     Δ = step_size(step)                                 # freeze the step
     samples = zeros(2, n)
     for i in 1:n                                        # sampling
-        update!(θ, alg, Δ)
+        update!(θ, mcmc, Δ)
         samples[:, i] = θ
     end
-    return samples, alg
+    return samples, mcmc
 end
 nothing #hide
 
 if rerun || !isfile(samples_file)                              # hide
-samples, alg = metropolis(logposterior)
+samples, mcmc = metropolis(logposterior)
 mkpath(datadir)                                                # hide
 writedlm(samples_file, ["beta" "gamma"; permutedims(samples)], '\t')  # hide
-writedlm(meta_file, ["acceptance"; acceptance_rate(alg)], '\t')       # hide
+writedlm(meta_file, ["acceptance"; acceptance_rate(mcmc)], '\t')       # hide
 else                                                           # hide
 println(stderr, "loaded precomputed results from $(relpath(samples_file)) (pass --rerun to recompute)")  #src
 end                                                            # hide

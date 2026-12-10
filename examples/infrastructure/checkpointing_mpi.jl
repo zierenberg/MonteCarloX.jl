@@ -14,7 +14,7 @@
 #
 # Key difference from threads: each rank checkpoints independently to its
 # own file.  The `MPI.Comm` handle is not serializable, so we checkpoint
-# the rank-local `sys` and `alg` and reconstruct the `Population` from a
+# the rank-local `sys` and `mcmc` and reconstruct the `Population` from a
 # fresh backend on restore.
 
 using Random, Test
@@ -28,9 +28,9 @@ end
 
 E(sys::System) = 1/4*(sys.x^2 - 2)^2
 
-function update!(sys::System, alg::AbstractMarkovChainMonteCarlo; δ=0.1)
-    x_new = sys.x + δ * randn(alg.rng)
-    accept!(alg, E(sys) => E(System(x_new))) && (sys.x = x_new)
+function update!(sys::System, mcmc::AbstractMarkovChainSampler; δ=0.1)
+    x_new = sys.x + δ * randn(mcmc.rng)
+    accept!(mcmc, E(sys) => E(System(x_new))) && (sys.x = x_new)
 end
 nothing #hide
 
@@ -56,20 +56,20 @@ print("Rank $(rank(backend))) with checkpoint file: $(ckpt_file)\n")
 
 # ## Reference run (uninterrupted)
 nchains  = size(backend)
-ref_algs = [MetropolisAlgorithm(Xoshiro(seed + i), BoltzmannEnsemble(β=β))
+ref_algs = [MetropolisSampler(Xoshiro(seed + i), BoltzmannEnsemble(β=β))
             for i in distribute(nchains, backend)]
 ref_sys  = [System(0.0) for _ in distribute(nchains, backend)]
 ref_pop  = Population(backend, ref_algs, ref_sys)
 ref_xs   = Vector{Float64}(undef, n_total)
 
-with_parallel(ref_pop) do i, sys, alg
+with_parallel(ref_pop) do i, sys, mcmc
     for j in 1:n_total
-        for _ in 1:n_sweep; update!(sys, alg); end
+        for _ in 1:n_sweep; update!(sys, mcmc); end
         ref_xs[j] = sys.x
     end
 end
 
-on_root(ref_pop) do i, sys, alg
+on_root(ref_pop) do i, sys, mcmc
     println("Reference run: $(nchains) ranks × $(n_total) samples")
 end
 
@@ -80,24 +80,24 @@ end
 # because MPI communicators are not serializable.
 
 # ### First half
-alg_list = [MetropolisAlgorithm(Xoshiro(seed + i), BoltzmannEnsemble(β=β))
+chains = [MetropolisSampler(Xoshiro(seed + i), BoltzmannEnsemble(β=β))
             for i in distribute(nchains, backend)]
 sys_list = [System(0.0) for _ in distribute(nchains, backend)]
-pop      = Population(backend, alg_list, sys_list)
+pop      = Population(backend, chains, sys_list)
 
-ckpt    = init_checkpoint(ckpt_file, (sys=sys_list, alg=alg_list, sample=0))
+ckpt    = init_checkpoint(ckpt_file, (sys=sys_list, mcmc=chains, sample=0))
 ckpt_xs = Vector{Float64}(undef, n_total)
 
-with_parallel(pop) do i, sys, alg
+with_parallel(pop) do i, sys, mcmc
     for j in 1:n_half
-        for _ in 1:n_sweep; update!(sys, alg); end
+        for _ in 1:n_sweep; update!(sys, mcmc); end
         ckpt_xs[j] = sys.x
     end
 end
 
 checkpoint!(ckpt; sample=n_half)
 
-on_root(pop) do i, sys, alg
+on_root(pop) do i, sys, mcmc
     println("Checkpoint written at sample $(n_half)")
 end
 
@@ -109,26 +109,26 @@ end
 # the existing backend.
 ckpt     = restore_checkpoint(ckpt_file)
 sys_list = ckpt.sys
-alg_list = ckpt.alg
+chains = ckpt.mcmc
 start    = ckpt.sample + 1
-pop      = Population(backend, alg_list, sys_list)
+pop      = Population(backend, chains, sys_list)
 
-on_root(pop) do i, sys, alg
+on_root(pop) do i, sys, mcmc
     println("Restored from checkpoint: sample=$(ckpt.sample)")
 end
 
 # ### Second half
 
-with_parallel(pop) do i, sys, alg
+with_parallel(pop) do i, sys, mcmc
     for j in start:n_total
-        for _ in 1:n_sweep; update!(sys, alg); end
+        for _ in 1:n_sweep; update!(sys, mcmc); end
         ckpt_xs[j] = sys.x
     end
 end
 
 finalize!(ckpt)
 
-on_root(pop) do i, sys, alg
+on_root(pop) do i, sys, mcmc
     println("Resumed run complete: $(nchains) ranks × $(n_total) samples")
 end
 
@@ -138,7 +138,7 @@ end
 
 @assert ckpt_xs == ref_xs "Checkpointed run must exactly match reference on rank $(rank(backend))"
 
-on_root(pop) do i, sys, alg
+on_root(pop) do i, sys, mcmc
     println("✓ Checkpointed trajectory is identical to uninterrupted reference.")
 end
 

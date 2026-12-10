@@ -68,9 +68,9 @@ iw = reweight(θs, logprior, logposterior)
 # continuous-parameter analogue of a spin flip: MonteCarloX supplies only the `accept!`
 # judgement; the proposal is the model's to define.
 
-function update!(θ, alg, Δ)
-    θ′       = θ .+ Δ .* randn(alg.rng, length(θ))
-    accepted = accept!(alg, θ => θ′)
+function update!(θ, mcmc, Δ)
+    θ′       = θ .+ Δ .* randn(mcmc.rng, length(θ))
+    accepted = accept!(mcmc, θ => θ′)
     accepted && (θ .= θ′)
     return accepted
 end
@@ -82,29 +82,29 @@ nothing #hide
 
 function metropolis(logposterior; n = 100_000, warmup = 10_000, Δ0 = 1.0, seed = 1)
     rng  = Xoshiro(seed)
-    alg  = MetropolisHastingsAlgorithm(rng, logposterior)
+    mcmc  = MetropolisHastingsSampler(rng, logposterior)
     step = AdaptiveStep(Δ0; target = 0.234)             # rough guess; self-corrects
     θ    = [mean(y), std(y)]
 
     for _ in 1:warmup                                   # warm-up: adapt the step size
-        accepted = update!(θ, alg, step_size(step))
+        accepted = update!(θ, mcmc, step_size(step))
         adapt!(step, accepted)
     end
-    reset!(alg)                                         # forget warm-up statistics
+    reset!(mcmc)                                         # forget warm-up statistics
 
     Δ = step_size(step)                                 # freeze the step
     samples = zeros(2, n)
     for i in 1:n                                        # sampling
-        update!(θ, alg, Δ)
+        update!(θ, mcmc, Δ)
         samples[:, i] = θ
     end
-    return samples, alg
+    return samples, mcmc
 end
 nothing #hide
 
-samples, alg = metropolis(logposterior)
+samples, mcmc = metropolis(logposterior)
 (; μ_mc = mean(samples[1, :]), σ_mc = mean(samples[2, :]),
-   acceptance = round(acceptance_rate(alg); digits = 2))
+   acceptance = round(acceptance_rate(mcmc); digits = 2))
 
 # ## Comparison, and where this is heading
 #

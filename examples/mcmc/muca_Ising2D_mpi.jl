@@ -38,13 +38,13 @@ nothing #hide
 # script runs unchanged over a ThreadsBackend.
 backend   = init(:MPI)
 nreplicas = size(backend)
-alg_list  = [MetropolisHastingsAlgorithm(Xoshiro(1000 + i - 1),
+chains  = [MetropolisHastingsSampler(Xoshiro(1000 + i - 1),
                                          MulticanonicalEnsemble(get_centers(exact_logdos)))
              for i in distribute(nreplicas, backend)]
-sys_list  = [init!(IsingSystem([L, L]), :random; rng = alg.rng) for alg in alg_list]
-pop       = Population(backend, alg_list, sys_list)
+sys_list  = [init!(IsingSystem([L, L]), :random; rng = mcmc.rng) for mcmc in chains]
+pop       = Population(backend, chains, sys_list)
 
-on_root(pop) do i, sys, alg
+on_root(pop) do i, sys, mcmc
     println("════════════════════════════════════════")
     println(" MPI Multicanonical Ising (L = $(L))    ")
     println(" Members = $(size(pop)), Iterations = $n_iter")
@@ -53,29 +53,29 @@ on_root(pop) do i, sys, alg
 end
 
 # One sweep = one attempted flip per site (function barrier keeps the hot loop specialized)
-sweep!(sys, alg, n_sweeps) =
-    (for _ in 1:n_sweeps, _ in 1:length(sys.spins); spin_flip!(sys, alg); end)
+sweep!(sys, mcmc, n_sweeps) =
+    (for _ in 1:n_sweeps, _ in 1:length(sys.spins); spin_flip!(sys, mcmc); end)
 
 # Main iteration loop
 mpi_lws = BinnedObject[]
 for iter in 1:n_iter
-    with_parallel(pop) do i, sys, alg
-        sweep!(sys, alg, sweeps_therm)
-        reset!(alg)
-        sweep!(sys, alg, sweeps_record ÷ size(pop))   # each member: 1/n of the sweeps
+    with_parallel(pop) do i, sys, mcmc
+        sweep!(sys, mcmc, sweeps_therm)
+        reset!(mcmc)
+        sweep!(sys, mcmc, sweeps_record ÷ size(pop))   # each member: 1/n of the sweeps
     end
 
     merge_statistics!(pop)                            # histograms -> root
 
-    on_root(pop) do i, sys, alg
-        update_logweight!(alg; mode = :simple)
-        push!(mpi_lws, deepcopy(table(alg)))
+    on_root(pop) do i, sys, mcmc
+        update_logweight!(mcmc; mode = :simple)
+        push!(mpi_lws, deepcopy(table(mcmc)))
     end
 
     distribute_logweight!(pop)                        # refined weights -> everyone
 end
 
-on_root(pop) do i, sys, alg
+on_root(pop) do i, sys, mcmc
     println("Simulation finished!")
     println("Final RMSE (vs exact Beale): $(round(rmse_exact(mpi_lws[end]), digits=4))")
 end

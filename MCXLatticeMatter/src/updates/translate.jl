@@ -1,15 +1,15 @@
 """
-    translate!(sys::LatticePolymer, alg; Δ=1)
+    translate!(sys::LatticePolymer, sampler; Δ=1)
 
 Translate an entire polymer by a random displacement where each
 component is drawn uniformly from `{-Δ, …, Δ}`.
 """
-function translate!(sys::LatticePolymer{D}, alg::AbstractMarkovChainMonteCarlo; Δ::Int=1) where {D}
-    n = rand(alg.rng, 1:num_polymers(sys))
+function translate!(sys::LatticePolymer{D}, sampler::AbstractMarkovChainSampler; Δ::Int=1) where {D}
+    n = rand(sampler.rng, 1:num_polymers(sys))
     M = polymer_length(sys, n)
     poly = sys.polymers[n]
 
-    shift = SVector{D,Int}(ntuple(_ -> rand(alg.rng, -Δ:Δ), Val(D)))
+    shift = SVector{D,Int}(ntuple(_ -> rand(sampler.rng, -Δ:Δ), Val(D)))
     all(iszero, shift) && return nothing
 
     # Old and new sites + collision check
@@ -43,7 +43,7 @@ function translate!(sys::LatticePolymer{D}, alg::AbstractMarkovChainMonteCarlo; 
 
     E_old = -sys.J_intra * intra_b - sys.J_inter * inter_b
     E_new = -sys.J_intra * intra_a - sys.J_inter * inter_a
-    if accept!(alg, E_old => E_new)
+    if accept!(sampler, E_old => E_new)
         sys.cached_intra += intra_a - intra_b
         sys.cached_inter += inter_a - inter_b
     else

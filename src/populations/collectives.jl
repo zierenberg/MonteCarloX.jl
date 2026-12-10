@@ -31,18 +31,18 @@ end
 
 function reduce_to_root!(pop::Population{ThreadsBackend}, get, op = +)
     r = first(members(pop))
-    dst = get_values(get(logweight(pop.algorithms[_local(pop, r)])))
+    dst = get_values(get(logweight(pop.samplers[_local(pop, r)])))
     for i in members(pop)
         i == r && continue
-        dst .= op.(dst, get_values(get(logweight(pop.algorithms[_local(pop, i)]))))
+        dst .= op.(dst, get_values(get(logweight(pop.samplers[_local(pop, i)]))))
     end
     return dst
 end
 
 function reduce_to_root!(pop::Population{<:MPIBackend}, get, op = +)
-    dst = get_values(get(logweight(first(pop.algorithms))))
-    for alg in Iterators.drop(pop.algorithms, 1)
-        dst .= op.(dst, get_values(get(logweight(alg))))
+    dst = get_values(get(logweight(first(pop.samplers))))
+    for sampler in Iterators.drop(pop.samplers, 1)
+        dst .= op.(dst, get_values(get(logweight(sampler))))
     end
     MPI.Reduce!(dst, op, pop.backend.comm; root=pop.backend.root)
     return dst
@@ -56,19 +56,19 @@ refined weights. Every worker must call it.
 """
 function broadcast_from_root!(pop::Population{ThreadsBackend}, get)
     r = first(members(pop))
-    src = get_values(get(logweight(pop.algorithms[_local(pop, r)])))
+    src = get_values(get(logweight(pop.samplers[_local(pop, r)])))
     for i in members(pop)
         i == r && continue
-        get_values(get(logweight(pop.algorithms[_local(pop, i)]))) .= src
+        get_values(get(logweight(pop.samplers[_local(pop, i)]))) .= src
     end
     return src
 end
 
 function broadcast_from_root!(pop::Population{<:MPIBackend}, get)
-    src = get_values(get(logweight(first(pop.algorithms))))
+    src = get_values(get(logweight(first(pop.samplers))))
     MPI.Bcast!(src, pop.backend.root, pop.backend.comm)
-    for alg in Iterators.drop(pop.algorithms, 1)
-        get_values(get(logweight(alg))) .= src
+    for sampler in Iterators.drop(pop.samplers, 1)
+        get_values(get(logweight(sampler))) .= src
     end
     return src
 end
@@ -132,8 +132,8 @@ contribute here; group those samples by ladder index first and call the array fo
 the ladder's own log-weights as sources.
 """
 function wham(pop::Population; kwargs...)
-    local_h = [histogram(alg) for alg in algorithms(pop)]
-    local_w = [logweight(alg) for alg in algorithms(pop)]
+    local_h = [histogram(sampler) for sampler in samplers(pop)]
+    local_w = [logweight(sampler) for sampler in samplers(pop)]
     hs = Vector{eltype(local_h)}(undef, size(pop))
     ws = Vector{eltype(local_w)}(undef, size(pop))
     for (k, i) in enumerate(members(pop))

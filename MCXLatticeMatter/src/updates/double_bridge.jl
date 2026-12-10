@@ -68,25 +68,25 @@ Self-inverse: calling twice restores the original state.
 end
 
 """
-    double_bridge!(sys, alg)
+    double_bridge!(sys, sampler)
 
 Exchange segments between two equal-length polymers at a randomly chosen cut.
 Requires at least 2 polymers of length >= 4.
 """
-function double_bridge!(sys::LatticePolymer{D}, alg::AbstractMarkovChainMonteCarlo) where {D}
+function double_bridge!(sys::LatticePolymer{D}, sampler::AbstractMarkovChainSampler) where {D}
     N = num_polymers(sys)
     N < 2 && return nothing
 
-    n1 = rand(alg.rng, 1:N)
+    n1 = rand(sampler.rng, 1:N)
     M = polymer_length(sys, n1)
     M < 4 && return nothing
 
-    pos = rand(alg.rng, 2:M-2)
+    pos = rand(sampler.rng, 2:M-2)
 
     partners = _find_bridge_partners(sys, n1, pos)
     isempty(partners) && return nothing
 
-    n2, sign = partners[rand(alg.rng, 1:length(partners))]
+    n2, sign = partners[rand(sampler.rng, 1:length(partners))]
 
     # Detailed balance: reverse proposal count must match
     reverse_partners = _find_bridge_partners(sys, n2, pos)
@@ -123,7 +123,7 @@ function double_bridge!(sys::LatticePolymer{D}, alg::AbstractMarkovChainMonteCar
 
     E_old = -sys.J_intra * intra_b - sys.J_inter * inter_b
     E_new = -sys.J_intra * intra_a - sys.J_inter * inter_a
-    if accept!(alg, E_old => E_new)
+    if accept!(sampler, E_old => E_new)
         sys.cached_intra += intra_a - intra_b
         sys.cached_inter += inter_a - inter_b
     else

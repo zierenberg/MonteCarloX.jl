@@ -16,24 +16,24 @@ Forward: remove first, append. Backward: remove last, prepend.
 end
 
 """
-    slither!(sys, alg)
+    slither!(sys, sampler)
 
 Reptation move: remove one end monomer and grow at the other end.
 """
-function slither!(sys::LatticePolymer{D}, alg::AbstractMarkovChainMonteCarlo) where {D}
-    n = rand(alg.rng, 1:num_polymers(sys))
+function slither!(sys::LatticePolymer{D}, sampler::AbstractMarkovChainSampler) where {D}
+    n = rand(sampler.rng, 1:num_polymers(sys))
     M = polymer_length(sys, n)
     M < 2 && return nothing
     poly = sys.polymers[n]
 
-    grow_at_end = rand(alg.rng, Bool)
+    grow_at_end = rand(sampler.rng, Bool)
     remove_idx = grow_at_end ? 1 : M
     grow_idx   = grow_at_end ? M : 1
 
     remove_site = coords_to_site(poly[remove_idx], sys.dims)
     grow_site   = coords_to_site(poly[grow_idx], sys.dims)
     nbrs = sys.neighbors[grow_site]
-    new_site = nbrs[rand(alg.rng, 1:length(nbrs))]
+    new_site = nbrs[rand(sampler.rng, 1:length(nbrs))]
 
     new_site != remove_site && sys.state[new_site] != 0 && return nothing
 
@@ -47,7 +47,7 @@ function slither!(sys::LatticePolymer{D}, alg::AbstractMarkovChainMonteCarlo) wh
     intra_a, inter_a = site_contacts(sys, new_site)
     E_old = -sys.J_intra * intra_b - sys.J_inter * inter_b
     E_new = -sys.J_intra * intra_a - sys.J_inter * inter_a
-    if accept!(alg, E_old => E_new)
+    if accept!(sampler, E_old => E_new)
         sys.cached_intra += intra_a - intra_b
         sys.cached_inter += inter_a - inter_b
     else

@@ -65,13 +65,13 @@ using Test
     end
 
     @testset "drives a kinetic Monte Carlo step" begin
-        alg = Gillespie(MersenneTwister(7))
+        sampler = Gillespie(MersenneTwister(7))
         h = EventRateTree(3)
         h[1] = 1.0; h[2] = 0.0; h[3] = 3.0
-        dt, ev = next(alg, h)
+        dt, ev = next(sampler, h)
         @test dt > 0 && isfinite(dt)
         @test ev in (1, 3)                      # event 2 has zero rate
-        t_new, _ = step!(alg, h)
-        @test t_new > 0 && alg.steps == 1
+        t_new, _ = step!(sampler, h)
+        @test t_new > 0 && sampler.steps == 1
     end
 end

@@ -10,17 +10,17 @@ function test_multicanonical_accept_and_reset()
     lw = BinnedObject(bins, 0.0)
 
     # default RNG constructor
-    alg_default = MetropolisHastingsAlgorithm(Random.default_rng(), MulticanonicalEnsemble(lw))
-    pass &= check(alg_default.rng === Random.GLOBAL_RNG, "default RNG is GLOBAL_RNG\n")
+    sampler_default = MetropolisHastingsSampler(Random.default_rng(), MulticanonicalEnsemble(lw))
+    pass &= check(sampler_default.rng === Random.GLOBAL_RNG, "default RNG is GLOBAL_RNG\n")
 
     # flat weights: acceptance rate should be 1.0
     rng = MersenneTwister(42)
-    alg = MetropolisHastingsAlgorithm(rng, MulticanonicalEnsemble(lw))
+    sampler = MetropolisHastingsSampler(rng, MulticanonicalEnsemble(lw))
 
     step = 0.1
-    function update!(x::Float64, alg::AbstractMarkovChainMonteCarlo)::Float64
-        x_new = x + randn(alg.rng) * step
-        if accept!(alg, x => x_new)
+    function update!(x::Float64, sampler::AbstractMarkovChainSampler)::Float64
+        x_new = x + randn(sampler.rng) * step
+        if accept!(sampler, x => x_new)
             return x_new
         else
             return x
@@ -29,23 +29,23 @@ function test_multicanonical_accept_and_reset()
 
     x = 2.0
     for _ in 1:10
-        x = update!(x, alg)
+        x = update!(x, sampler)
     end
-    pass &= check(acceptance_rate(alg) == 1.0, "acceptance rate == 1.0 (flat weights)\n")
+    pass &= check(acceptance_rate(sampler) == 1.0, "acceptance rate == 1.0 (flat weights)\n")
 
     # accept! records visits in histogram
-    pass &= check(sum(get_values(MonteCarloX.histogram(alg))) == alg.steps, "histogram total == steps\n")
+    pass &= check(sum(get_values(MonteCarloX.histogram(sampler))) == sampler.steps, "histogram total == steps\n")
 
     # out-of-bounds proposal throws BoundsError, state unchanged
-    steps_before = alg.steps
-    threw = try; accept!(alg, 2.0 => 10.0); false; catch err; err isa BoundsError; end
+    steps_before = sampler.steps
+    threw = try; accept!(sampler, 2.0 => 10.0); false; catch err; err isa BoundsError; end
     pass &= check(threw, "out-of-bounds throws BoundsError\n")
-    pass &= check(alg.steps == steps_before, "steps unchanged after error\n")
+    pass &= check(sampler.steps == steps_before, "steps unchanged after error\n")
 
     # reset clears counters and histogram
-    reset!(alg)
-    pass &= check(alg.accepted == 0, "accepted reset\n")
-    pass &= check(all(iszero, get_values(MonteCarloX.histogram(alg))), "histogram reset\n")
+    reset!(sampler)
+    pass &= check(sampler.accepted == 0, "accepted reset\n")
+    pass &= check(all(iszero, get_values(MonteCarloX.histogram(sampler))), "histogram reset\n")
 
     return pass
 end
@@ -56,67 +56,71 @@ function test_multicanonical_weight_update()
 
     bins = 0.0:1.0:4.0
     lw = BinnedObject(bins, 0.0)
-    alg = MetropolisHastingsAlgorithm(rng, MulticanonicalEnsemble(lw))
+    sampler = MetropolisHastingsSampler(rng, MulticanonicalEnsemble(lw))
 
     # in-place weight update from histogram
-    w_before = copy(get_values(logweight(alg)))
-    get_values(MonteCarloX.histogram(alg)) .= [0.2, 0.8, 1.1, 2.5]
-    pass &= check(update_logweight!(alg) === nothing, "update! returns nothing\n")
+    w_before = copy(get_values(logweight(sampler)))
+    get_values(MonteCarloX.histogram(sampler)) .= [0.2, 0.8, 1.1, 2.5]
+    pass &= check(update_logweight!(sampler) === nothing, "update! returns nothing\n")
 
     expected = copy(w_before)
     for i in eachindex(expected)
-        h = get_values(MonteCarloX.histogram(alg))[i]
+        h = get_values(MonteCarloX.histogram(sampler))[i]
         if h > 0
             expected[i] -= log(h)
         end
     end
-    pass &= check(all(isapprox.(get_values(logweight(alg)), expected)), "logweight updated correctly\n")
+    pass &= check(all(isapprox.(get_values(logweight(sampler)), expected)), "logweight updated correctly\n")
 
     # d_logweight should be synchronized after simple update
-    ens = logweight(alg)
+    ens = logweight(sampler)
     for k in 1:length(d_logweight(ens))
         pass &= check(d_logweight(ens)[k] ≈ get_values(logweight(ens))[k+1] - get_values(logweight(ens))[k],
                        "d_logweight synchronized after simple update (k=$k)\n")
     end
 
     # unsupported mode throws
-    threw = try; update_logweight!(alg;  mode=:notavail); false; catch err; err isa ArgumentError; end
+    threw = try; update_logweight!(sampler;  mode=:notavail); false; catch err; err isa ArgumentError; end
     pass &= check(threw, "unsupported mode throws\n")
+
+    # there is no gain to shrink: the wrong verb names the right one
+    threw = try; update_gain!(sampler); false; catch err; err isa ArgumentError; end
+    pass &= check(threw, "update_gain! on a multicanonical weight throws\n")
 
     return pass
 end
 
 function test_multicanonical_set_logweight()
     bins = 0.0:1.0:6.0
-    alg = MetropolisHastingsAlgorithm(Random.default_rng(), MulticanonicalEnsemble(bins))
+    sampler = MetropolisHastingsSampler(Random.default_rng(), MulticanonicalEnsemble(bins))
     pass = true
 
     # set! on ensemble synchronizes d_logweight
-    set_logweight!(logweight(alg), (1.0, 4.0), x -> 10.0 + x)
-    ens = logweight(alg)
+    set_logweight!(logweight(sampler), (1.0, 4.0), x -> 10.0 + x)
+    ens = logweight(sampler)
     for k in 1:length(d_logweight(ens))
         pass &= check(d_logweight(ens)[k] ≈ get_values(logweight(ens))[k+1] - get_values(logweight(ens))[k],
                        "d_logweight sync after set! on ensemble (k=$k)\n")
     end
 
     # set! on BinnedObject directly (via logweight accessor) also works
-    fill!(get_values(logweight(alg)), 0.0)
-    pass &= check(set_logweight!(logweight(alg), (1.0, 4.0), x -> 10.0 + x) === nothing, "set! returns nothing\n")
+    fill!(get_values(logweight(sampler)), 0.0)
+    pass &= check(set_logweight!(logweight(sampler), (1.0, 4.0), x -> 10.0 + x) === nothing, "set! returns nothing\n")
     expected = [0.0, 11.5, 12.5, 13.5, 0.0, 0.0]
-    pass &= check(all(isapprox.(get_values(logweight(alg)), expected)), "set! restricted range\n")
+    pass &= check(all(isapprox.(get_values(logweight(sampler)), expected)), "set! restricted range\n")
 
     # set! on full range
-    set_logweight!(logweight(alg), 0.0:1.0:6.0, x -> -x^2)
-    centers = get_centers(MonteCarloX.histogram(alg))
-    pass &= check(all(isapprox.(get_values(logweight(alg)), -centers.^2)), "set! full range values\n")
+    set_logweight!(logweight(sampler), 0.0:1.0:6.0, x -> -x^2)
+    centers = get_centers(MonteCarloX.histogram(sampler))
+    pass &= check(all(isapprox.(get_values(logweight(sampler)), -centers.^2)), "set! full range values\n")
 
     # out-of-range set! throws
-    threw = try; set_logweight!(logweight(alg), (100.0, 200.0), x -> x); false; catch err; err isa ArgumentError; end
+    threw = try; set_logweight!(logweight(sampler), (100.0, 200.0), x -> x); false; catch err; err isa ArgumentError; end
     pass &= check(threw, "out-of-range set! throws\n")
 
     # suppressed acceptance via extreme weights
-    set_logweight!(logweight(alg), (1.0, 6.0), w -> -100.0)
-    pass &= check(accept!(alg, 0.0 => 2.0) == false, "suppressed acceptance\n")
+    set_logweight!(logweight(sampler), (1.0, 6.0), w -> -100.0)
+    pass &= check(accept!(sampler, 0.0 => 2.0) == false, "suppressed acceptance\n")
 
     return pass
 end
@@ -420,33 +424,33 @@ function test_visited_range()
 
     bins = 0:1:10
     rng = MersenneTwister(42)
-    alg = MetropolisHastingsAlgorithm(rng, MulticanonicalEnsemble(bins))
-    ens = logweight(alg)
+    sampler = MetropolisHastingsSampler(rng, MulticanonicalEnsemble(bins))
+    ens = logweight(sampler)
 
     # initially empty
     vmin, vmax = visited_range(ens)
     pass &= check(vmin == Inf && vmax == -Inf, "visited_range empty before any visits\n")
 
     # simulate visits via accept!
-    accept!(alg, 3.0 => 3.0)
-    accept!(alg, 3.0 => 7.0)
+    accept!(sampler, 3.0 => 3.0)
+    accept!(sampler, 3.0 => 7.0)
     vmin, vmax = visited_range(ens)
     pass &= check(vmin ≈ 3.0, "visited_min after visits\n")
     pass &= check(vmax ≈ 7.0, "visited_max after visits\n")
 
     # reset! does NOT shrink the visited range
-    reset!(alg)
+    reset!(sampler)
     vmin, vmax = visited_range(ens)
     pass &= check(vmin ≈ 3.0, "visited_min preserved after reset!\n")
     pass &= check(vmax ≈ 7.0, "visited_max preserved after reset!\n")
 
     # new visit only expands range
-    accept!(alg, 5.0 => 5.0)
+    accept!(sampler, 5.0 => 5.0)
     vmin, vmax = visited_range(ens)
     pass &= check(vmin ≈ 3.0, "visited_min unchanged by interior visit\n")
     pass &= check(vmax ≈ 7.0, "visited_max unchanged by interior visit\n")
 
-    accept!(alg, 5.0 => 1.0)
+    accept!(sampler, 5.0 => 1.0)
     vmin, vmax = visited_range(ens)
     pass &= check(vmin ≈ 1.0, "visited_min expanded\n")
     pass &= check(vmax ≈ 7.0, "visited_max unchanged\n")

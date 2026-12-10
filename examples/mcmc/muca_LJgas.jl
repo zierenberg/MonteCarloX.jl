@@ -38,11 +38,11 @@ r0    = 1.0
 sigma = r0 / 2^(1/6)
 lj    = LennardJonesPotential(epsilon = 1.0, sigma = sigma, r_cutoff = 2.5 * sigma)
 
-function sweep!(sys, alg, dx_short, dx_long)
+function sweep!(sys, mcmc, dx_short, dx_long)
     for _ in 1:num_particles(sys)
-        translate!(sys, alg, dx_short)
+        translate!(sys, mcmc, dx_short)
     end
-    translate!(sys, alg, dx_long)
+    translate!(sys, mcmc, dx_long)
     return nothing
 end
 nothing #hide
@@ -62,8 +62,8 @@ dx_short = 0.1
 dx_long  = mean(sys.env.L) / 4
 
 E_min, E_max = e_min * N, e_max * N
-alg = MetropolisHastingsAlgorithm(Xoshiro(42), MulticanonicalEnsemble(E_min - N:dE:E_max + N; warn_overwrite = false))
-ens = logweight(alg)
+mcmc = MetropolisHastingsSampler(Xoshiro(42), MulticanonicalEnsemble(E_min - N:dE:E_max + N; warn_overwrite = false))
+ens = logweight(mcmc)
 rt  = Roundtrips(E_min, E_max)
 set_logweight!(ens, E -> -E / T_max)
 
@@ -75,11 +75,11 @@ flatness_log  = zeros(num_iter)
 roundtrip_log = zeros(num_iter)
 
 for iter in 1:num_iter
-    for _ in 1:sweeps_equil; sweep!(sys, alg, dx_short, dx_long); end
-    reset!(alg)
+    for _ in 1:sweeps_equil; sweep!(sys, mcmc, dx_short, dx_long); end
+    reset!(mcmc)
     reset!(rt)
     for _ in 1:round(Int, sweeps_measure / num_iter * iter)
-        sweep!(sys, alg, dx_short, dx_long)
+        sweep!(sys, mcmc, dx_short, dx_long)
         update!(rt, energy(sys))
     end
     update_logweight!(ens; mode = :recursive)
@@ -87,7 +87,7 @@ for iter in 1:num_iter
     extend!(ens, :low;  anchor = E_min, slope = -1 / T_min)
     H[:, iter]          = get_values(MonteCarloX.histogram(ens))
     W[:, iter]          = get_values(logweight(ens))
-    acceptrate[iter]    = acceptance_rate(alg)
+    acceptrate[iter]    = acceptance_rate(mcmc)
     flatness_log[iter]  = flatness(MonteCarloX.histogram(ens), E_min, E_max)
     roundtrip_log[iter] = rt.count
 end

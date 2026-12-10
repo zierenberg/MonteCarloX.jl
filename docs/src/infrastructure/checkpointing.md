@@ -16,7 +16,7 @@ Checkpointing distinguishes between linked objects passed as named tuples upon i
 using MonteCarloX
 
 # 1. Create session — writes an initial checkpoint 
-ckpt = init_checkpoint("ckpt.mcx", (sys=sys, alg=alg), sweep=0)
+ckpt = init_checkpoint("ckpt.mcx", (sys=sys, sampler=sampler), sweep=0)
 
 # 2. Inside the loop — write rolling checkpoints
 checkpoint!(ckpt; sweep=sweep)
@@ -44,9 +44,9 @@ mutable struct System
 end
 E(sys::System) = 1/4*(sys.x^2 - 2)^2
 
-function update!(sys::System, alg::AbstractMarkovChainMonteCarlo; delta=0.1)
-    x_new = sys.x + delta * randn(alg.rng)
-    accept!(alg, E(System(x_new)), E(sys)) && (sys.x = x_new)
+function update!(sys::System, sampler::AbstractMarkovChainSampler; delta=0.1)
+    x_new = sys.x + delta * randn(sampler.rng)
+    accept!(sampler, E(sys) => E(System(x_new))) && (sys.x = x_new)
 end
 
 # Parameters
@@ -58,11 +58,11 @@ seed    = 42
 
 # Run first half
 sys = System(0.0)
-alg = Metropolis(Xoshiro(seed); β=β)
-ckpt = init_checkpoint("ckpt.mcx", (sys=sys, alg=alg, sample=0))
+sampler = MetropolisSampler(Xoshiro(seed), BoltzmannEnsemble(β = β))
+ckpt = init_checkpoint("ckpt.mcx", (sys=sys, sampler=sampler, sample=0))
 
 for j in 1:n_half
-    for _ in 1:n_sweep; update!(sys, alg); end
+    for _ in 1:n_sweep; update!(sys, sampler); end
 end
 
 checkpoint!(ckpt; sample=n_half)
@@ -70,11 +70,11 @@ checkpoint!(ckpt; sample=n_half)
 # Restore and continue
 ckpt  = restore_checkpoint("ckpt.mcx")
 sys   = ckpt.sys
-alg   = ckpt.alg
+sampler = ckpt.sampler
 start = ckpt.sample + 1
 
 for j in start:n_total
-    for _ in 1:n_sweep; update!(sys, alg); end
+    for _ in 1:n_sweep; update!(sys, sampler); end
 end
 
 finalize!(ckpt)
@@ -90,10 +90,10 @@ using Random, MonteCarloX
 
 backend  = init(:threads)
 nchains  = 4
-alg_list = [MetropolisAlgorithm(Xoshiro(42 + i), BoltzmannEnsemble(β = 2.0))
+samplers_local = [MetropolisSampler(Xoshiro(42 + i), BoltzmannEnsemble(β = 2.0))
             for i in distribute(nchains, backend)]
 sys_list = [System(0.0) for _ in distribute(nchains, backend)]
-pop      = Population(backend, alg_list, sys_list)
+pop      = Population(backend, samplers_local, sys_list)
 
 # Create checkpoint session
 ckpt = init_checkpoint("ckpt.mcx", (sys = sys_list, pop = pop, sample = 0))
@@ -121,20 +121,20 @@ using Random, MonteCarloX, MPI
 
 backend  = init(:MPI)
 nchains  = size(backend)
-alg_list = [MetropolisAlgorithm(Xoshiro(42 + i), BoltzmannEnsemble(β = 2.0))
+samplers_local = [MetropolisSampler(Xoshiro(42 + i), BoltzmannEnsemble(β = 2.0))
             for i in distribute(nchains, backend)]
 sys_list = [System(0.0) for _ in distribute(nchains, backend)]
-pop      = Population(backend, alg_list, sys_list)
+pop      = Population(backend, samplers_local, sys_list)
 
 # Each rank writes its own file
 ckpt_file = joinpath("./", "ckpt_rank$(rank(backend)).mcx")
-ckpt = init_checkpoint(ckpt_file, (sys = sys_list, alg = alg_list, sample = 0))
+ckpt = init_checkpoint(ckpt_file, (sys = sys_list, sampler = samplers_local, sample = 0))
 
 # Restore on restart
 ckpt     = restore_checkpoint(ckpt_file)
 sys_list = ckpt.sys
-alg_list = ckpt.alg
-pop      = Population(backend, alg_list, sys_list)  # rebuild from a fresh backend
+samplers_local = ckpt.sampler
+pop      = Population(backend, samplers_local, sys_list)  # rebuild from a fresh backend
 start    = ckpt.sample + 1
 
 finalize!(ckpt)

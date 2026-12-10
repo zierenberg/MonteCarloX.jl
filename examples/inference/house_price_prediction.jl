@@ -64,26 +64,26 @@ nothing #hide
 
 function run_metropolis(logposterior; seed=2026, Δ=0.05)
     rng     = Xoshiro(seed)
-    alg     = MetropolisHastingsAlgorithm(rng, logposterior)
+    mcmc     = MetropolisHastingsSampler(rng, logposterior)
     θ       = [rand(rng, prior_β0), rand(rng, prior_β1), rand(rng, prior_logσ)]
     samples = [Float64[] for _ in 1:3]
     for _ in 1:burn_in
         θ_new = θ .+ Δ .* randn(rng, 3)
-        accept!(alg, θ => θ_new) && (θ = θ_new)
+        accept!(mcmc, θ => θ_new) && (θ = θ_new)
     end
-    reset!(alg)
+    reset!(mcmc)
     for _ in 1:n_steps
         θ_new = θ .+ Δ .* randn(rng, 3)
-        accept!(alg, θ => θ_new) && (θ = θ_new)
+        accept!(mcmc, θ => θ_new) && (θ = θ_new)
         push!.(samples, θ)
     end
-    return samples, alg
+    return samples, mcmc
 end
 
-samples, alg = run_metropolis(logposterior)
+samples, mcmc = run_metropolis(logposterior)
 
 println("Step size Δ       : 0.05 (all parameters)")
-println("Acceptance rate   : ", round(acceptance_rate(alg); digits=3))
+println("Acceptance rate   : ", round(acceptance_rate(mcmc); digits=3))
 println("Samples collected : ", length(samples[1]))
 
 # ## Back-transform to SI units

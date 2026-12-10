@@ -58,7 +58,7 @@ function exact_ising_avg_e(L, β; M=nothing)
     return sum(Es .* w) / sum(w) / N
 end
 
-run_flips!(sys, alg, n) = (for _ in 1:n; spin_flip!(sys, alg); end)
+run_flips!(sys, sampler, n) = (for _ in 1:n; spin_flip!(sys, sampler); end)
 
 #### ΔE consistency across all term combinations ####
 #
@@ -92,7 +92,7 @@ end
 
     sys = IsingSystem([8, 8]; J=1.3, h=0.4)
     init!(sys, :random, rng=rng)
-    run_flips!(sys, GlauberAlgorithm(MersenneTwister(1), BoltzmannEnsemble(β=0.5)), 5000)
+    run_flips!(sys, GlauberSampler(MersenneTwister(1), BoltzmannEnsemble(β=0.5)), 5000)
     @test cache_drift(sys) == 0                    # Int caches: exactly zero drift
 
     # Spin(3//2): parametric spin types need no new code.
@@ -146,7 +146,7 @@ end
 
     ea = EdwardsAndersonSystem([8, 8]; rng=MersenneTwister(3))
     init!(ea, :random, rng=rng)
-    run_flips!(ea, GlauberAlgorithm(MersenneTwister(6), BoltzmannEnsemble(β=1.0)), 5000)
+    run_flips!(ea, GlauberSampler(MersenneTwister(6), BoltzmannEnsemble(β=1.0)), 5000)
     @test cache_drift(ea) < 1e-9
 end
 
@@ -164,16 +164,16 @@ end
     @test MCXSpins.symmetry(nrbc.interactions.M2) isa MCXSpins.SymmetricCoupling
     @test !(MCXSpins.symmetry(nrbc.interactions.E_cone) isa MCXSpins.SymmetricCoupling)
     @test symmetric_energy(nrbc) ≈ energy(nrbc.interactions.E_pair) + energy(nrbc.interactions.M2)
-    run_flips!(nrbc, GlauberAlgorithm(MersenneTwister(7), BoltzmannEnsemble(β=0.6)), 5000)
+    run_flips!(nrbc, GlauberSampler(MersenneTwister(7), BoltzmannEnsemble(β=0.6)), 5000)
     @test cache_drift(nrbc) == 0
 
     # Directed J_ij: dynamics runs, energy refuses.
     Jdir = test_lattice_J([8, 8], MersenneTwister(41); directed=true)
     dir = IsingSystem(Jdir)
     init!(dir, :random, rng=rng)
-    alg = GlauberAlgorithm(MersenneTwister(8), BoltzmannEnsemble(β=0.5))
-    run_flips!(dir, alg, 3000)
-    @test 0 < acceptance_rate(alg) < 1
+    sampler = GlauberSampler(MersenneTwister(8), BoltzmannEnsemble(β=0.5))
+    run_flips!(dir, sampler, 3000)
+    @test 0 < acceptance_rate(sampler) < 1
     @test !is_hamiltonian(dir)
     @test_throws ErrorException energy(dir)
 end
@@ -239,11 +239,11 @@ end
 function cluster_mean_energy(scheme, seed, nwarm, nmeas)
     sys = IsingSystem([8, 8])
     init!(sys, :random, rng = MersenneTwister(seed))
-    alg = MetropolisAlgorithm(MersenneTwister(seed + 1), BoltzmannEnsemble(β = 1 / 2.269))
-    for _ in 1:nwarm; cluster_update!(sys, alg, scheme); end
+    sampler = MetropolisSampler(MersenneTwister(seed + 1), BoltzmannEnsemble(β = 1 / 2.269))
+    for _ in 1:nwarm; cluster_update!(sys, sampler, scheme); end
     e = 0.0
     for _ in 1:nmeas
-        cluster_update!(sys, alg, scheme)
+        cluster_update!(sys, sampler, scheme)
         e += energy(sys)
     end
     return e / nmeas / 64
@@ -266,34 +266,34 @@ end
 @testset "SpinSystem cluster updates conserve Blume-Capel zeros" begin
     sys = BlumeCapelSystem([8, 8]; J = 1, D = 0.5)
     init!(sys, :random, rng = MersenneTwister(28))
-    alg = MetropolisAlgorithm(MersenneTwister(29), BoltzmannEnsemble(β = 0.6))
+    sampler = MetropolisSampler(MersenneTwister(29), BoltzmannEnsemble(β = 0.6))
     nzeros = count(iszero, sys.spins)
-    for _ in 1:200; cluster_update!(sys, alg, Wolff()); end
+    for _ in 1:200; cluster_update!(sys, sampler, Wolff()); end
     @test count(iszero, sys.spins) == nzeros
 end
 
 @testset "SpinSystem cluster update gates" begin
-    alg = MetropolisAlgorithm(MersenneTwister(1), BoltzmannEnsemble(β = 0.4))
-    @test_throws ErrorException cluster_update!(IsingSystem([4, 4]; h = 0.3), alg, Wolff())
+    sampler = MetropolisSampler(MersenneTwister(1), BoltzmannEnsemble(β = 0.4))
+    @test_throws ErrorException cluster_update!(IsingSystem([4, 4]; h = 0.3), sampler, Wolff())
 
-    nonlinear = MetropolisHastingsAlgorithm(MersenneTwister(1), FunctionLogWeight(x -> -x^2))
+    nonlinear = MetropolisHastingsSampler(MersenneTwister(1), FunctionLogWeight(x -> -x^2))
     @test_throws ArgumentError cluster_update!(IsingSystem([4, 4]), nonlinear, Wolff())
     @test_throws ArgumentError cluster_update!(IsingSystem([4, 4]), nonlinear, SwendsenWang())
 end
 
-# One algorithm drives both move types: one β, one rng, and cluster moves leave the
+# One sampler drives both move types: one β, one rng, and cluster moves leave the
 # accept counters alone.
 @testset "SpinSystem hybrid cluster and local updates" begin
     sys = IsingSystem([8, 8])
     init!(sys, :random, rng = MersenneTwister(32))
-    alg = MetropolisAlgorithm(MersenneTwister(31), BoltzmannEnsemble(β = 0.5))
+    sampler = MetropolisSampler(MersenneTwister(31), BoltzmannEnsemble(β = 0.5))
     wolff = Wolff()
     for _ in 1:50
-        cluster_update!(sys, alg, wolff)
-        for i in eachindex(sys.spins); spin_flip!(sys, alg, i); end
+        cluster_update!(sys, sampler, wolff)
+        for i in eachindex(sys.spins); spin_flip!(sys, sampler, i); end
     end
     @test cluster_statistics(wolff).moves == 50
-    @test alg.steps == 50 * length(sys.spins)
+    @test sampler.steps == 50 * length(sys.spins)
 end
 
 #### Kawasaki spin exchange ####
@@ -329,14 +329,14 @@ end
     ek_exact = exact_ising_avg_e(3, βk; M=1)
     ksys = IsingSystem([3, 3])
     init!(ksys, Int8[1, 1, 1, 1, 1, -1, -1, -1, -1])          # Σσ = +1 start
-    algk = MetropolisAlgorithm(MersenneTwister(44), BoltzmannEnsemble(β=βk))
+    sampler_k = MetropolisSampler(MersenneTwister(44), BoltzmannEnsemble(β=βk))
     for _ in 1:20_000
-        spin_exchange!(ksys, algk)
+        spin_exchange!(ksys, sampler_k)
     end
     nk = 200_000
     ek = 0.0
     for _ in 1:nk
-        spin_exchange!(ksys, algk)
+        spin_exchange!(ksys, sampler_k)
         ek += energy(ksys)
     end
     @test abs(ek / nk / 9 - ek_exact) < 0.01
@@ -346,7 +346,7 @@ end
     # refuses. (Checkerboard start: every neighbor pair is unequal, so the swap is attempted.)
     nr = VisionConeIsingSystem([4, 4]; κ=0.3)
     init!(nr, Int8[(-1)^(x + y) for y in 1:4 for x in 1:4])
-    @test_throws ErrorException spin_exchange!(nr, algk)
+    @test_throws ErrorException spin_exchange!(nr, sampler_k)
 end
 
 #### n-fold way (rejection-free): SiteEvents + NFoldRates ####
@@ -357,18 +357,18 @@ end
     nsys = IsingSystem([4, 4])
     init!(nsys, :random, rng=MersenneTwister(45))
     src = SiteEvents(nsys, NFoldRates(β=βn))
-    alg = Gillespie(MersenneTwister(46))
-    advance!(alg, src, 500.0)                                               # thermalize
+    sampler = Gillespie(MersenneTwister(46))
+    advance!(sampler, src, 500.0)                                               # thermalize
     acc = zeros(2)                                                          # Σ e·Δt, t_prev
-    advance!(alg, src, 40_000.0;
+    advance!(sampler, src, 40_000.0;
              observe! = (s, event, t) -> (acc[1] += (t - acc[2]) * energy(nsys);
                                           acc[2] = t; nothing))
     @test abs(acc[1] / acc[2] / 16 - en_exact) < 0.025
-    @test alg.steps > 1000
+    @test sampler.steps > 1000
 
     # manual step!/modify! loop: interaction caches stay exact through drawn events
     for _ in 1:5_000
-        t, event = step!(alg, src)
+        t, event = step!(sampler, src)
         modify!(src, event, t)
     end
     @test energy(nsys) == energy(nsys; full=true)
@@ -384,7 +384,7 @@ end
     eh_exact = exact_ising_avg_e(4, βh)
     hsys = IsingSystem([4, 4])
     init!(hsys, :random, rng=MersenneTwister(51))
-    hb = HeatBathAlgorithm(MersenneTwister(52), BoltzmannEnsemble(β=βh))
+    hb = HeatBathSampler(MersenneTwister(52), BoltzmannEnsemble(β=βh))
     run_flips!(hsys, hb, 30_000)
     nh = 150_000
     eh = 0.0
@@ -409,12 +409,12 @@ end
                 @test result.states == (value, alternatives...)
                 @test result.logweights == map(s -> -0.5 * delta_observable(sys, Val(:E), 1, s), result.states)
             end
-            alg = GibbsAlgorithm(MersenneTwister(32), conditional)
-            run_flips!(sys, alg, 10_000)
-            @test steps(alg) == 10_000
+            sampler = GibbsSampler(MersenneTwister(32), conditional)
+            run_flips!(sys, sampler, 10_000)
+            @test steps(sampler) == 10_000
             @test energy(sys) ≈ energy(sys; full=true)
             @test magnetization(sys) == sum(sys.spins)
-            always_same = GibbsAlgorithm(MersenneTwister(33),
+            always_same = GibbsSampler(MersenneTwister(33),
                 (s, i) -> (states=(s.spins[i],), logweights=(0.0,)))
             before = copy(sys.spins)
             run_flips!(sys, always_same, 100)
@@ -429,20 +429,20 @@ end
     nbc = 400_000
     bc1 = BlumeCapelSystem([6, 6]; J=1, D=0.5)
     init!(bc1, :random, rng=MersenneTwister(53))
-    run_flips!(bc1, HeatBathAlgorithm(MersenneTwister(54), BoltzmannEnsemble(β=0.6)), 20_000)
+    run_flips!(bc1, HeatBathSampler(MersenneTwister(54), BoltzmannEnsemble(β=0.6)), 20_000)
     e1 = 0.0
-    hb2 = HeatBathAlgorithm(MersenneTwister(55), BoltzmannEnsemble(β=0.6))
+    hb2 = HeatBathSampler(MersenneTwister(55), BoltzmannEnsemble(β=0.6))
     for _ in 1:nbc
         spin_flip!(bc1, hb2)
         e1 += energy(bc1)
     end
     bc2 = BlumeCapelSystem([6, 6]; J=1, D=0.5)
     init!(bc2, :random, rng=MersenneTwister(56))
-    algm = MetropolisAlgorithm(MersenneTwister(57), BoltzmannEnsemble(β=0.6))
-    run_flips!(bc2, algm, 20_000)
+    sampler_m = MetropolisSampler(MersenneTwister(57), BoltzmannEnsemble(β=0.6))
+    run_flips!(bc2, sampler_m, 20_000)
     e2 = 0.0
     for _ in 1:nbc
-        spin_flip!(bc2, algm)
+        spin_flip!(bc2, sampler_m)
         e2 += energy(bc2)
     end
     @test abs(e1 - e2) / nbc / 36 < 0.02

@@ -192,7 +192,7 @@ binned log-weight takes directly — no bounds to snap, no grid to re-derive:
 ```julia
 spectrum = (-2L^2):4:(2L^2)
 wins = split_support(spectrum, 4, 0.8)
-algs = [WangLandauEnsemble(w; boundary = NegInfBoundary()) for w in wins]
+window_weights = [WangLandauEnsemble(w; boundary = NegInfBoundary()) for w in wins]
 ```
 
 `overlap = 0` gives pieces that merely touch. See [`support`](@ref).

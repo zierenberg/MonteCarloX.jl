@@ -12,8 +12,8 @@ function test_abstract_ensemble_constructor()
     threw = try; logweight(ens, 1.0); false; catch err; err isa MethodError; end
     pass &= check(threw, "logweight(BadEnsemble, x) is a MethodError\n")
 
-    threw = try; update_logweight!(ens); false; catch err; err isa MethodError; end
-    pass &= check(threw, "update_logweight!(BadEnsemble) throws\n")
+    threw = try; update_logweight!(ens); false; catch err; err isa ArgumentError; end
+    pass &= check(threw, "update_logweight!(BadEnsemble) is an ArgumentError naming records\n")
 
     # check default implementations of records and record!
     pass &= check(MonteCarloX.records(ens) == false, "records(BadEnsemble) returns false\n")
@@ -98,10 +98,10 @@ function test_wang_landau_ensemble_constructor()
     lw = BinnedObject(bins, 0.0)
     ens1 = WangLandauEnsemble(lw)
     pass &= check(table(ens1) === lw, "from BinnedObject\n")
-    pass &= check(isapprox(modification_factor(ens1), 1.0), "default logf=1.0\n")
+    pass &= check(isapprox(gain(ens1), 1.0), "default logf=1.0\n")
 
     ens2 = WangLandauEnsemble(lw; logf=0.5)
-    pass &= check(isapprox(modification_factor(ens2), 0.5), "custom logf\n")
+    pass &= check(isapprox(gain(ens2), 0.5), "custom logf\n")
 
     ens3 = WangLandauEnsemble(bins)
     pass &= check(table(ens3) isa BinnedObject, "from bins\n")
@@ -144,4 +144,57 @@ end
     @test test_multicanonical_ensemble_constructor()
     @test test_wang_landau_ensemble_constructor()
     @test test_function_ensemble_constructor()
+end
+
+@testset "Grand canonical ensemble" begin
+    for (ens, β, μ) in (
+        (GrandCanonicalEnsemble(β=0.4, μ=1.5), 0.4, 1.5),
+        (GrandCanonicalEnsemble(beta=2.0, mu=-3.0), 2.0, -3.0),
+        (GrandCanonicalEnsemble(T=2.0, μ=1.0), 0.5, 1.0),
+        (GrandCanonicalEnsemble(β=1000.0, μ=1.0), 1000.0, 1.0),
+    )
+        @test coef(ens, :E) == -β
+        @test coef(ens, :N) == β * μ
+    end
+
+    @test_throws ArgumentError GrandCanonicalEnsemble(β=1.0)
+    @test_throws ArgumentError GrandCanonicalEnsemble(β=1.0, μ=1.0, mu=1.0)
+    @test_throws ArgumentError GrandCanonicalEnsemble(β=1.0, T=1.0, μ=1.0)
+    @test_throws MethodError GrandCanonicalEnsemble(β=1.0, μ=1.0, V=2.0)
+
+    β, μ, V, N, ΔE = 0.4, 1.0, 2.0, 3, 1.0
+    for (dE, dN, correction) in (
+        (ΔE, 1, log(V) - log(N + 1)),
+        (-ΔE, -1, log(N + 1) - log(V)),
+    )
+        sampler = MetropolisSampler(Xoshiro(42), GrandCanonicalEnsemble(; β, μ))
+        reference = MetropolisSampler(Xoshiro(42), x -> x)
+        expected = -β * dE + β * μ * dN + correction
+        @test accept!(sampler, (E=dE, N=dN); correction) ==
+              accept_logratio!(reference, expected)
+    end
+end
+
+@testset "Full-range adaptive log-weight initialization" begin
+    for constructor in (MulticanonicalEnsemble, WangLandauEnsemble, SAMCEnsemble)
+        ens = constructor(-2.0:0.5:2.0)
+        f(x) = -0.4 * x
+        @test set_logweight!(ens, f) === nothing
+        @test get_values(ens) ≈ f.(get_centers(ens))
+        if constructor === MulticanonicalEnsemble
+            @test d_logweight(ens) ≈ diff(get_values(ens))
+        end
+        @test set_logweight!(ens, (-1.0, 1.0), x -> x^2) === nothing
+        centers = get_centers(ens)
+        expected = [(-1 <= x <= 1) ? x^2 : f(x) for x in centers]
+        @test get_values(ens) ≈ expected
+        if constructor === MulticanonicalEnsemble
+            @test d_logweight(ens) ≈ diff(expected)
+        end
+    end
+
+    weights = BinnedObject(-2.0:0.5:2.0, 0.0)
+    set!(weights, x -> x^2)
+    ens = MulticanonicalEnsemble(weights)
+    @test d_logweight(ens) ≈ diff(get_values(ens))
 end

@@ -36,7 +36,7 @@ IsingSystem([L, L]; J=1, h=0)                 # periodic lattice
 IsingSystem(graph; J=1)                       # arbitrary graph
 IsingSystem(J_sparse)                         # spin glass / directed couplings
 BlumeCapelSystem([L, L]; J=1, D=0.5, h=0)
-XYSystem([L, L]; J=1)                        # rotation width at the update: spin_flip!(sys, alg; Δθ)
+XYSystem([L, L]; J=1)                        # rotation width at the update: spin_flip!(sys, sampler; Δθ)
 HeisenbergSystem([L, L, L]; J=1)
 VisionConeIsingSystem([L, L]; κ=0.5)          # vision cone, no full Hamiltonian
 VisionConeBlumeCapelSystem([L, L]; κ=0.5, D=0.5)
@@ -55,7 +55,7 @@ rng = MersenneTwister(42)
 sys = IsingSystem([8, 8]; J=1)
 init!(sys, :random, rng=rng)
 
-alg = MetropolisAlgorithm(rng, BoltzmannEnsemble(β=0.4))
+sampler = MetropolisSampler(rng, BoltzmannEnsemble(β=0.4))
 
 measurements = Measurements([
     :energy => energy => Float64[],
@@ -63,11 +63,11 @@ measurements = Measurements([
 ], interval=10)
 
 for i in 1:10_000
-    spin_flip!(sys, alg)
+    spin_flip!(sys, sampler)
     measure!(measurements, sys, i)
 end
 
-println("Acceptance rate: ", acceptance_rate(alg))
+println("Acceptance rate: ", acceptance_rate(sampler))
 ```
 
 ## API
@@ -88,12 +88,12 @@ println("Acceptance rate: ", acceptance_rate(alg))
 - `delta_energy(sys, i, s_new)`: energy change of a proposed update
 
 ### Updates
-- `spin_flip!(sys, alg)`: local update — Metropolis/Glauber (`MetropolisAlgorithm`,
-  `GlauberAlgorithm`) or heat bath (`HeatBathAlgorithm`, generic over any discrete spin
+- `spin_flip!(sys, sampler)`: local update — Metropolis/Glauber (`MetropolisSampler`,
+  `GlauberSampler`) or heat bath (`HeatBathSampler`, generic over any discrete spin
   type)
-- `cluster_update!(sys, alg, scheme)`: `Wolff()` or `SwendsenWang()` cluster moves
+- `cluster_update!(sys, sampler, scheme)`: `Wolff()` or `SwendsenWang()` cluster moves
   (embedded-Ising reflections for XY/Heisenberg)
-- `spin_exchange!(sys, alg)`: Kawasaki two-site exchange (conserved Σσ)
+- `spin_exchange!(sys, sampler)`: Kawasaki two-site exchange (conserved Σσ)
 - rejection-free: `SiteEvents(sys, NFoldRates(β=β))` under `Gillespie` — the n-fold way
   through the core local-states interface (standard KMC `step!`/`modify!` pair, or
   `advance!` with time-weighted observation)

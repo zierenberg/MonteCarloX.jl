@@ -21,16 +21,16 @@ function recfactor(comparison, case, ref_ns, mcx_ns)
 end
 
 ns_per_flip(run, nflips; reps=3) = 1e9 * minimum(@elapsed(run()) for _ in 1:reps) / nflips
-mcx_sweep!(sys, alg, n) = (for _ in 1:n; spin_flip!(sys, alg); end)
+mcx_sweep!(sys, sampler, n) = (for _ in 1:n; spin_flip!(sys, sampler); end)
 
 function mcx_ising_em(L, β; therm=2_000, sweeps=5_000)
     sys = IsingSystem([L, L]); N = L * L
     init!(sys, :random, rng=MersenneTwister(3))
-    alg = MetropolisAlgorithm(Xoshiro(4), BoltzmannEnsemble(β=β))
-    mcx_sweep!(sys, alg, therm * N)
+    sampler = MetropolisSampler(Xoshiro(4), BoltzmannEnsemble(β=β))
+    mcx_sweep!(sys, sampler, therm * N)
     e = m = 0.0
     for _ in 1:sweeps
-        mcx_sweep!(sys, alg, N)
+        mcx_sweep!(sys, sampler, N)
         e += energy(sys) / N; m += abs(magnetization(sys)) / N
     end
     return e / sweeps, m / sweeps
@@ -39,9 +39,9 @@ end
 function mcx_ising_time(L, β; sweeps=5_000)
     sys = IsingSystem([L, L]); N = L * L
     init!(sys, :random, rng=MersenneTwister(2))
-    alg = MetropolisAlgorithm(Xoshiro(1), BoltzmannEnsemble(β=β))
-    mcx_sweep!(sys, alg, 200 * N)
-    return ns_per_flip(() -> mcx_sweep!(sys, alg, sweeps * N), sweeps * N)
+    sampler = MetropolisSampler(Xoshiro(1), BoltzmannEnsemble(β=β))
+    mcx_sweep!(sys, sampler, 200 * N)
+    return ns_per_flip(() -> mcx_sweep!(sys, sampler, sweeps * N), sweeps * N)
 end
 
 function sunny_ising_system(L; B=0.0)

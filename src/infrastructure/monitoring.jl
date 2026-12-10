@@ -12,7 +12,7 @@ parallel tempering simulations.
 ```julia
 rt = Roundtrips(-100.0, 0.0)
 for step in 1:N
-    spin_flip!(sys, alg)
+    spin_flip!(sys, sampler)
     update!(rt, energy(sys))
 end
 rt.count  # completed round trips

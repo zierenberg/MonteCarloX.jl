@@ -1,7 +1,7 @@
 # ── Cluster updates ──────────────────────────────────────────────────────────
 #
-# Built like spin_flip!: the algorithm carries the rng and the target, the system the physics,
-# the scheme the rule. One algorithm therefore drives a hybrid run, so β and rng cannot drift
+# Built like spin_flip!: the sampler carries the rng and the target, the system the physics,
+# the scheme the rule. One sampler therefore drives a hybrid run, so β and rng cannot drift
 # apart and replica exchange moves both move types at once.
 #
 # A move reflects a cluster through an involution R with
@@ -74,19 +74,19 @@ end
 function cluster_statistics end
 
 """
-    cluster_update!(sys, alg, scheme) -> Int
+    cluster_update!(sys, sampler, scheme) -> Int
 
 One collective move: grow the cluster(s) through the activated bonds and reflect them.
 Returns the scheme's size measure.
 """
-function cluster_update!(sys::SpinSystem, alg::AbstractAcceptAlgorithm,
+function cluster_update!(sys::SpinSystem, sampler::AbstractAcceptSampler,
                          scheme::AbstractClusterUpdate)
     assert_clusterable(sys.interactions)
     # the bond rule evaluates the log-weight AT a delta
-    MonteCarloX.assert_linear(logweight(alg), "cluster updates")
+    MonteCarloX.assert_linear(logweight(sampler), "cluster updates")
     spins = sys.spins
-    R = involution(scheme, alg.rng, sys)
-    n = build_cluster!(scheme, sys, alg.rng, logweight(alg), R)
+    R = involution(scheme, sampler.rng, sys)
+    n = build_cluster!(scheme, sys, sampler.rng, logweight(sampler), R)
     mask = flipmask(scheme)
     @inbounds for i in eachindex(spins)
         mask[i] && (spins[i] = reflect(R, spins[i]))

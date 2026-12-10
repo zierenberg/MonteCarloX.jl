@@ -35,7 +35,7 @@ step collapses by orders of magnitude while acceptance remains below target.
 step = AdaptiveStep(0.1; target=0.234)
 for i in 1:(warmup + n)
     θ′  = θ .+ step_size(step) .* randn(rng, length(θ))
-    acc = accept!(alg, θ => θ′)
+    acc = accept!(sampler, θ => θ′)
     acc && (θ = θ′)
     i <= warmup && adapt!(step, acc)      # adapt during warm-up only
     ...

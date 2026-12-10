@@ -32,16 +32,16 @@ checkpoint_base = get(
 checkpoint_file = checkpoint_base * ".mcx"
 
 sys = IsingSystem([L, L])
-alg = MetropolisAlgorithm(Xoshiro(2026), BoltzmannEnsemble(β=beta))
-ckpt = init_checkpoint(checkpoint_file, (sys=sys, alg=alg, sweep=0))
+mcmc = MetropolisSampler(Xoshiro(2026), BoltzmannEnsemble(β=beta))
+ckpt = init_checkpoint(checkpoint_file, (sys=sys, mcmc=mcmc, sweep=0))
 
-function run_sweeps!(sys, alg, sweep_start::Int, sweep_stop::Int;
+function run_sweeps!(sys, mcmc, sweep_start::Int, sweep_stop::Int;
                      ckpt::CheckpointSession,
                      checkpoint_interval::Int,
                      report_interval::Int)
     for sweep in sweep_start:sweep_stop
         for _ in 1:length(sys.spins)
-            spin_flip!(sys, alg)
+            spin_flip!(sys, mcmc)
         end
 
         if sweep % checkpoint_interval == 0
@@ -49,7 +49,7 @@ function run_sweeps!(sys, alg, sweep_start::Int, sweep_stop::Int;
         end
 
         if sweep % report_interval == 0 || sweep == sweep_stop
-            println("sweep=$(sweep), E=$(energy(sys)), M=$(magnetization(sys)), accepted=$(alg.accepted)")
+            println("sweep=$(sweep), E=$(energy(sys)), M=$(magnetization(sys)), accepted=$(mcmc.accepted)")
         end
     end
     return nothing
@@ -64,7 +64,7 @@ init!(sys, :random, rng=Xoshiro(2026))
 println("Phase 1: running until simulated interruption at sweep $(interrupt_after)")
 run_sweeps!(
     sys,
-    alg,
+    mcmc,
     1,
     interrupt_after;
     ckpt=ckpt,
@@ -85,13 +85,13 @@ end
 println("Phase 2: restoring and continuing to sweep $(total_sweeps)")
 ckpt = restore_checkpoint(checkpoint_file)
 sys = ckpt.sys
-alg = ckpt.alg
+mcmc = ckpt.mcmc
 start_sweep = ckpt.sweep + 1
 
 if start_sweep <= total_sweeps
     run_sweeps!(
         sys,
-        alg,
+        mcmc,
         start_sweep,
         total_sweeps;
         ckpt=ckpt,
@@ -103,5 +103,5 @@ end
 # Simulation finished successfully, checkpoint no longer needed.
 finalize!(ckpt)
 
-println("Finished at sweep=$(alg.steps), final energy=$(energy(sys))")
+println("Finished at sweep=$(mcmc.steps), final energy=$(energy(sys))")
 println("Checkpoint file removed: $(checkpoint_file)")

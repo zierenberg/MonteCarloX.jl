@@ -5,10 +5,10 @@ decision.** Replace the system and the algorithmic loop is unchanged, so every s
 template.
 
 ```julia
-alg = MetropolisAlgorithm(Xoshiro(42), BoltzmannEnsemble(β = 0.44))
+sampler = MetropolisSampler(Xoshiro(42), BoltzmannEnsemble(β = 0.44))
 for _ in 1:nsteps
     ΔE = propose_a_change(sys)          # yours
-    accept!(alg, ΔE) && commit!(sys)    # ours
+    accept!(sampler, ΔE) && commit!(sys)    # ours
 end
 ```
 
@@ -20,7 +20,7 @@ Everything in the package sits in one of four layers, each built on the one abov
 
 A log-weight scores a configuration: `logweight(lw, x)`. The target is
 ``\pi(x) \propto \exp(\mathrm{logweight}(x))`` — Boltzmann ``-\beta E`` in statistical physics,
-a log-posterior in inference. It is the only thing an algorithm needs to know about your problem.
+a log-posterior in inference. It is the only thing a sampler needs to know about your problem.
 
 | | |
 |---|---|
@@ -38,25 +38,26 @@ turns a sampler into a flat-histogram method — [`MulticanonicalEnsemble`](@ref
 [`WangLandauEnsemble`](@ref), [`SAMCEnsemble`](@ref). They keep a
 [`MonteCarloX.histogram`](@ref) and refine on [`update_logweight!`](@ref).
 
-### 2. Algorithm — *how* to move
+### 2. Sampler — *how* to move
 
-Algorithms separate independent proposal sampling from Markov-chain decisions:
+A sampler makes the draw or the decision. Samplers separate independent proposal sampling
+from Markov-chain decisions:
 
-- **Sample** ([`AbstractSampling`](@ref)) — independently draw and reweight or reject:
+- **Independent** ([`IndependentSampler`](@ref)) — draw with no memory, then reweight or reject:
   [`ImportanceSampling`](@ref), [`RejectionSampling`](@ref).
-- **Accept** ([`AbstractAcceptAlgorithm`](@ref)) — propose, then accept or reject a chain move:
-  [`MetropolisAlgorithm`](@ref), [`GlauberAlgorithm`](@ref),
-  [`MetropolisHastingsAlgorithm`](@ref).
-- **Select** ([`AbstractSelectAlgorithm`](@ref)) — choose among outcomes, never rejecting:
-  [`HeatBathAlgorithm`](@ref), [`Gillespie`](@ref).
+- **Accept** ([`AbstractAcceptSampler`](@ref)) — propose, then accept or reject a chain move:
+  [`MetropolisSampler`](@ref), [`GlauberSampler`](@ref),
+  [`MetropolisHastingsSampler`](@ref).
+- **Select** ([`AbstractSelectSampler`](@ref)) — choose among outcomes, never rejecting:
+  [`HeatBathSampler`](@ref), [`Gillespie`](@ref).
 
 [`accept!`](@ref) takes what your move can cheaply report:
 
 ```julia
-accept!(alg, ΔE)                          # a difference — needs a linear log-weight
-accept!(alg, E_old => E_new)              # endpoints — works for any log-weight
-accept!(alg, (E = ΔE, M2 = m => m_new))   # one field per observable
-accept!(alg, ΔE; correction = logq)       # asymmetric proposal
+accept!(sampler, ΔE)                          # a difference — needs a linear log-weight
+accept!(sampler, E_old => E_new)              # endpoints — works for any log-weight
+accept!(sampler, (E = ΔE, M2 = m => m_new))   # one field per observable
+accept!(sampler, ΔE; correction = logq)       # asymmetric proposal
 ```
 
 The pair reads in flow order: where the chain *is* ``\Rightarrow`` where it would *go*.
@@ -69,8 +70,8 @@ A [`Population`](@ref) drives several chains together over a backend
 [`with_parallel`](@ref) runs the per-member work.
 
 ```julia
-with_parallel(pop) do i, sys, alg
-    sweep!(sys, alg, 1)
+with_parallel(pop) do i, sys, sampler
+    sweep!(sys, sampler, 1)
 end
 exchange!(pop, energy)                    # neighbours trade log-weights
 ```
@@ -90,17 +91,19 @@ log-density from several biased runs — including windowed ones.
 
 ## Method classes
 
-- **Markov chain Monte Carlo** — [overview](algorithms/markov_chain_monte_carlo.md),
-  [Metropolis](algorithms/metropolis.md), [multicanonical](algorithms/multicanonical.md).
+A named method is a sampler plus a target, sometimes a population, and your moves — not a type
+of its own. Multicanonical sampling is the accept sampler with an adaptive log-weight; parallel
+tempering is the same sampler in a population that exchanges log-weights.
+
+- **Markov chain Monte Carlo** — [accept and select](algorithms/markov_chain_monte_carlo.md)
+  with fixed or adaptive [log-weights](algorithms/logweights.md).
 - **Kinetic Monte Carlo** — [continuous-time dynamics](algorithms/kinetic_monte_carlo.md) from a
   rate-based event source; `advance!` runs the event loop.
-- **Basic sampling** — [i.i.d. and importance sampling](algorithms/basic_sampling.md) as
-  one-line idioms over log-weights.
-- **Population Monte Carlo** — [planned](algorithms/population_monte_carlo.md): annealed IS,
-  SMC samplers, population annealing, nested sampling.
+- **Direct sampling** — [simple, importance, and rejection sampling](algorithms/direct_sampling.md).
+- **Populations** — [coordinate multiple samplers](algorithms/population_monte_carlo.md),
+  including parallel tempering.
 
-The classes combine: population MC uses MCMC as its per-particle kernel, and MCMC on the random
-numbers behind a KMC trajectory gives rare-event sampling of stochastic dynamics.
+See the [algorithm catalogue](algorithms/catalogue.md) for named methods and examples.
 
 Continuous-state stochastic dynamics (Langevin / Fokker–Planck) are out of scope; use
 [StochasticDiffEq.jl](https://github.com/SciML/StochasticDiffEq.jl).
@@ -109,7 +112,7 @@ Continuous-state stochastic dynamics (Langevin / Fokker–Planck) are out of sco
 
 The core is model-agnostic; model families live in companion packages. `MCXSpins` provides
 states, updates and observables for Ising and Blume–Capel models, so a simulation reduces to
-choosing an algorithm and running the loop. To bring your own, see
+choosing a sampler and running the loop. To bring your own, see
 [Build Your Own System](getting_started/build_your_own_system.md).
 
 ## Infrastructure

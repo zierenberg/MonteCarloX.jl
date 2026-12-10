@@ -24,11 +24,11 @@ chk(cond, msg) = (cond || (println("rank $rank FAIL: $msg"); global pass = false
 betas = [1.0, 0.5]
 backend = init(:MPI)
 mine = distribute(nranks, backend)
-algs = [MetropolisAlgorithm(MersenneTwister(100 + i - 1), BoltzmannEnsemble(β = betas[i]))
+smps = [MetropolisSampler(MersenneTwister(100 + i - 1), BoltzmannEnsemble(β = betas[i]))
         for i in mine]
 syss = [Ref(0.0) for _ in mine]
-pt   = Population(backend, algs, syss)
-alg  = first(algorithms(pt))
+pt   = Population(backend, smps, syss)
+sampler  = first(samplers(pt))
 me   = first(members(pt))
 
 chk(pt isa MonteCarloX.Population{<:MonteCarloX.MPIBackend}, "MPI Population type")
@@ -43,9 +43,9 @@ exchange!(pt, r -> r[])
 
 # After the swap the two ranks trade log-weights (β) and the permutation becomes [2, 1].
 if rank == 0
-    chk(coef(logweight(alg)) == -0.5, "rank 0 β swapped to 0.5")
+    chk(coef(logweight(sampler)) == -0.5, "rank 0 β swapped to 0.5")
 else
-    chk(coef(logweight(alg)) == -1.0, "rank 1 β swapped to 1.0")
+    chk(coef(logweight(sampler)) == -1.0, "rank 1 β swapped to 1.0")
 end
 chk(sort(indices(pt)) == collect(1:nranks), "ladder indices are a permutation")
 chk(indices(pt) == [2, 1],                  "ladder permuted to [2,1] after the swap")
@@ -75,7 +75,7 @@ end
 
 # ---- run several more sweeps; the ladder must stay a valid permutation every step ----
 for s in 1:6
-    first(systems(pt))[] = rank == 0 ? 0.0 : randn(alg.rng)
+    first(systems(pt))[] = rank == 0 ? 0.0 : randn(sampler.rng)
     exchange!(pt, r -> r[])
     chk(sort(indices(pt)) == collect(1:nranks), "indices stay a permutation (sweep $s)")
 end
@@ -117,14 +117,14 @@ chk(with_parallel((i, sys, a) -> 1, pt; combine = +) == nranks, "sum counts ever
 nmem = 2 * nranks
 betas2 = collect(range(1.0, 0.4; length=nmem))
 mine2 = distribute(nmem, backend)
-algs2 = [MetropolisAlgorithm(MersenneTwister(500 + i), BoltzmannEnsemble(β = betas2[i]))
+smps2 = [MetropolisSampler(MersenneTwister(500 + i), BoltzmannEnsemble(β = betas2[i]))
          for i in mine2]
 syss2 = [Ref(float(-i)) for i in mine2]
-pt2 = Population(backend, algs2, syss2)
+pt2 = Population(backend, smps2, syss2)
 
 chk(size(pt2) == nmem, "size(pt2) counts members, not ranks")
 chk(length(members(pt2)) == 2, "each rank owns two members")
-chk(length(algorithms(pt2)) == 2, "two local algorithms")
+chk(length(samplers(pt2)) == 2, "two local samplers")
 
 for s in 1:8
     with_parallel(pt2) do i, sys, a
@@ -144,7 +144,7 @@ end
 # gather, not a reduction.
 coefs = fill(NaN, size(pt2))
 for (k, i) in enumerate(members(pt2))
-    coefs[i] = coef(logweight(algorithms(pt2)[k]))
+    coefs[i] = coef(logweight(samplers(pt2)[k]))
 end
 allcoefs = gather_to_root(pt2, coefs)
 if MonteCarloX.is_root(pt2)

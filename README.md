@@ -6,9 +6,9 @@
 [![codecov](https://codecov.io/gh/zierenberg/MonteCarloX.jl/branch/main/graph/badge.svg?token=FUn6qFnsSN)](https://codecov.io/gh/zierenberg/MonteCarloX.jl)
 
 MonteCarloX.jl is a modular Monte Carlo framework in Julia.
-It separates the sampling algorithm from the system under study:
+It separates the sampler from the system under study:
 the user defines the system state and proposes changes; MonteCarloX provides the acceptance criterion.
-Because the algorithm is independent of the model, every simulation becomes a template — replacing the system yields a new application without modifying the algorithmic loop.
+Because the sampler is independent of the model, every simulation becomes a template — replacing the system yields a new application without modifying the loop.
 
 Companion packages can encapsulate entire model families (e.g., `MCXSpins` for Ising and Blume-Capel models), providing system definitions, update rules, and observables out of the box.
 
@@ -20,35 +20,45 @@ The user defines the state, the proposal, and the log-weight; MonteCarloX decide
 ```julia
 using Random, MonteCarloX
 
-rng = Xoshiro(42)
+# Problem-specific: proposal and target distribution
+propose(rng, x) = x + 0.5 * randn(rng)
+logtarget(x) = -0.5 * x^2
 
-# Problem-specific: state, proposal, and target distribution
-x = 0.0
-propose(x) = x + 0.5 * randn(rng)
-logweight(x) = -0.5 * x^2
-
-# Algorithm (reusable across any system with a log-weight)
-alg = Metropolis(rng, logweight)
-
-# Simulation loop
-for step in 1:100_000
-    x_new = propose(x)
-    if accept!(alg, x_new, x)    # MonteCarloX decides
-        x = x_new
+function run(n = 100_000)
+    rng = Xoshiro(42)
+    mcmc = MetropolisSampler(rng, logtarget)   # sampler: reusable for any log-weight
+    x, chain = 0.0, Float64[]
+    for _ in 1:n
+        x_new = propose(rng, x)
+        if accept!(mcmc, x => x_new)           # MonteCarloX decides
+            x = x_new
+        end
+        push!(chain, x)                        # record, accepted or not
     end
+    return chain, acceptance_rate(mcmc)
 end
 ```
 
 Replace `x` with a spin configuration, a parameter vector, or any other state —
-the algorithm and the loop remain the same.
-Swap `Metropolis` for `Multicanonical` or `WangLandau` and only the acceptance criterion changes.
+the sampler and the loop remain the same.
+Swap the target for a `MulticanonicalEnsemble` or `WangLandauEnsemble` and the same sampler
+becomes a flat-histogram method: the sampler decides, the log-weight says what to sample.
 
-## Algorithms
+## Samplers and algorithms
 
-- **Importance sampling**: `Metropolis`, `Glauber`, `HeatBath` — accept/reject based on a log-weight ratio.
-- **Flat-histogram methods**: `Multicanonical`, `WangLandau` — iteratively adapt weights for uniform sampling over an order parameter.
-- **Extended-ensemble methods**: `ParallelTempering`, `ReplicaExchange` — exchange configurations across parameters to overcome free-energy barriers.
-- **Continuous-time sampling**: `Gillespie` — exact stochastic simulation via event rates.
+A **sampler** makes the decision; an **algorithm** is a sampler combined with a target,
+sometimes a population, and your moves. Only the samplers are types.
+
+- **Samplers**: `MetropolisSampler`, `GlauberSampler` (accept/reject on a log-weight ratio),
+  `GibbsSampler`, `HeatBathSampler` (draw from a conditional), `Gillespie` (continuous time
+  from event rates), `ImportanceSampling` / `RejectionSampling` (independent draws).
+- **Targets**: fixed log-weights (`BoltzmannEnsemble`, any callable) or adaptive ones
+  (`MulticanonicalEnsemble`, `WangLandauEnsemble`, `SAMCEnsemble`) that learn a flat histogram
+  over an order parameter.
+- **Populations**: `Population` plus `exchange!` for parallel tempering, replica-exchange
+  Wang–Landau and parallel multicanonical — no separate type per method.
+- The named methods these compose into are listed in the
+  [algorithm catalogue](https://zierenberg.github.io/MonteCarloX.jl/dev/algorithms/catalogue/).
 
 ## Application domains
 

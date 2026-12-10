@@ -30,9 +30,9 @@ function run_chain(alg_ctor)
     return energies
 end
 
-e_meta = run_chain(() -> MetropolisAlgorithm(Xoshiro(seed); β=β))
-e_hb   = run_chain(() -> HeatBathAlgorithm(Xoshiro(seed); β=β))
-e_gla  = run_chain(() -> GlauberAlgorithm(Xoshiro(seed); β=β))
+e_meta = run_chain(() -> MetropolisSampler(Xoshiro(seed); β=β))
+e_hb   = run_chain(() -> HeatBathSampler(Xoshiro(seed); β=β))
+e_gla  = run_chain(() -> GlauberSampler(Xoshiro(seed); β=β))
 
 exact_logdos = logdos_exact_ising2D(L)
 exact_logdos.values .-= exact_logdos[0]

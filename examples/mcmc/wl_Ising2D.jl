@@ -7,7 +7,7 @@
 # (``f \to \sqrt{f}``), the histogram is cleared, and the next iteration refines the same
 # accumulated estimate.
 #
-# This is the on-the-fly counterpart to [multicanonical sampling](@ref), which instead
+# This is the on-the-fly counterpart to [multicanonical sampling](@ref multicanonical-ensemble), which instead
 # alternates fixed-weight production runs with batch weight updates. Both converge to the
 # same ``g(E)``, here refereed against the exact result of
 # [Beale (1996)](https://doi.org/10.1103/PhysRevLett.76.78).
@@ -25,8 +25,8 @@ nothing # hide
 
 # One sweep is one attempted flip per site; the function barrier keeps the hot loop
 # specialized.
-sweep!(sys, alg, n_sweeps) =
-    (for _ in 1:n_sweeps, _ in 1:length(sys.spins); spin_flip!(sys, alg); end)
+sweep!(sys, mcmc, n_sweeps) =
+    (for _ in 1:n_sweeps, _ in 1:length(sys.spins); spin_flip!(sys, mcmc); end)
 nothing # hide
 
 # The exact density of states supplies both the bin centers and the referee. Not every energy
@@ -43,11 +43,11 @@ nothing # hide
 # all-reachable-bins check. And a flat histogram with twenty counts per bin is flat by luck,
 # not by convergence, so a minimum occupancy is required too: the accuracy of the estimate
 # comes from the total statistics accumulated at each ``\ln f``, not from flatness alone.
-function isflat(alg, finite, E; threshold = 1.2, min_counts = 200)
-    h = get_values(MonteCarloX.histogram(alg))
+function isflat(mcmc, finite, E; threshold = 1.2, min_counts = 200)
+    h = get_values(MonteCarloX.histogram(mcmc))
     all(h[finite] .> 0) || return false
     minimum(h[finite]) >= min_counts || return false
-    return flatness(MonteCarloX.histogram(alg), first(E), last(E);
+    return flatness(MonteCarloX.histogram(mcmc), first(E), last(E);
                     criterion = :mean_over_min) <= threshold
 end
 nothing # hide
@@ -56,23 +56,23 @@ if rerun || !isfile(lw_file)                                    # hide
 sys = IsingSystem([L, L])
 init!(sys, :random, rng = Xoshiro(1000))
 lw0 = BinnedObject(E, 0.0; boundary = NegInfBoundary())
-alg = MetropolisHastingsAlgorithm(Xoshiro(1000), WangLandauEnsemble(lw0; logf = 1.0))
-ens = logweight(alg)
+mcmc = MetropolisHastingsSampler(Xoshiro(1000), WangLandauEnsemble(lw0; logf = 1.0))
+ens = logweight(mcmc)
 
 W    = zeros(length(E), n_iter)   # accumulated log-weights after each iteration
 H    = zeros(length(E), n_iter)   # histogram that triggered each reduction
 logf = zeros(n_iter)              # modification factor used during each iteration
 
 for it in 1:n_iter
-    logf[it] = modification_factor(ens)
+    logf[it] = gain(ens)
     for _ in 1:5_000
-        sweep!(sys, alg, 100)
-        isflat(alg, finite, E) && break
+        sweep!(sys, mcmc, 100)
+        isflat(mcmc, finite, E) && break
     end
     H[:, it] = get_values(MonteCarloX.histogram(ens))
-    update_logweight!(ens)        # f -> sqrt(f), and rebase the visited entries
+    update_gain!(ens)             # f -> sqrt(f), and rebase the visited entries
     W[:, it] = get_values(logweight(ens))
-    it < n_iter && reset!(alg)    # clear the histogram, keep the estimate and f
+    it < n_iter && reset!(mcmc)    # clear the histogram, keep the estimate and f
 end
 
 header = permutedims(["E"; ["iter$(it)" for it in 1:n_iter]])   # hide
