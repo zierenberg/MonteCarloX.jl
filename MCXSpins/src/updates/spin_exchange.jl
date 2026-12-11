@@ -36,7 +36,7 @@ Identity swaps (equal spins) are skipped without counting an attempt.
     return x => x + Δ
 end
 @inline exchange_deltas(lw, sys, δs) =
-    NamedTuple{observables(lw)}(map(t -> exchange_entry(t, sys, δs), terms(lw)))
+    NamedTuple{observables(lw)}(map(t -> exchange_entry(t, sys, δs), logweight_terms(lw)))
 
 @inline function spin_exchange!(sys::SpinSystem, sampler::AbstractAcceptSampler;
                                 topology::PairInteraction=first(sys.interactions))

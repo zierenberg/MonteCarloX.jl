@@ -63,7 +63,7 @@ end
 function main()
     L, Ts = 8, [1.4, 1.8, 2.269, 3.0, 3.8]
     logdos = logdos_exact_ising2D(L)
-    E = get_centers(logdos)
+    E = centers(logdos)
     e_exact = [mean(E, weights(reweight(logdos, -E ./ T))) / L^2 for T in Ts]
     e_ref = [mc_em(L, 1 / T)[1] for T in Ts]
     e_mcx = [mcx_ising_em(L, 1 / T)[1] for T in Ts]

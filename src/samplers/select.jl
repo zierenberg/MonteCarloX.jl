@@ -20,7 +20,7 @@ abstract type AbstractSelectSampler <: AbstractMarkovChainSampler end
 
 Draw a coordinate or block from a user-provided conditional. `conditional(state, i)` returns
 either an object sampleable with `rand(rng, distribution)`, or a named tuple
-`(states = ..., logweights = ...)`. In the latter form, states and log-weights are
+`(states = ..., logweight = ...)`. In the latter form, states and log-weights are
 nonempty tuples or vectors of equal length. All states must have the same concrete type,
 as must all log-weights. Vectors must have concrete element types. Log-weights must be
 finite or `-Inf`, with at least one finite value; a common additive offset does not affect
@@ -51,8 +51,8 @@ end
 
 @inline _conditional_draw(rng, distribution) = rand(rng, distribution)
 
-@inline _conditional_draw(rng, result::NamedTuple{(:states, :logweights)}) =
-    _weighted_draw(rng, result.states, result.logweights)
+@inline _conditional_draw(rng, result::NamedTuple{(:states, :logweight)}) =
+    _weighted_draw(rng, result.states, result.logweight)
 
 @inline _logweight_difference(a::Real, b::Real) = b - a
 @inline _logweight_difference(a::Signed, b::Signed) = float(widen(b) - widen(a))
@@ -60,10 +60,10 @@ end
     b >= a ? float(widen(b) - widen(a)) : -float(widen(a) - widen(b))
 
 @inline function _weighted_draw(rng, states::NTuple{2,S},
-                                logweights::NTuple{2,W}) where {S,W<:Real}
-    lw1, lw2 = logweights
+                                logweight::NTuple{2,W}) where {S,W<:Real}
+    lw1, lw2 = logweight
     isfinite(max(lw1, lw2)) ||
-        throw(ArgumentError("conditional logweights must be finite or -Inf, with at least one finite value"))
+        throw(ArgumentError("conditional logweight must be finite or -Inf, with at least one finite value"))
     difference = _logweight_difference(lw1, lw2)
     r = rand(rng)
     w = exp(difference)
@@ -77,22 +77,26 @@ end
     return first_selected ? states[1] : states[2]
 end
 
-function _weighted_draw(rng, states, logweights)
-    length(states) == length(logweights) ||
-        throw(ArgumentError("states and logweights must have equal length"))
+function _weighted_draw(rng, states, logweight)
+    length(states) == length(logweight) ||
+        throw(ArgumentError("states and logweight must have equal length"))
     isempty(states) && throw(ArgumentError("conditional must contain at least one state"))
-    largest = maximum(logweights)
+    largest = maximum(logweight)
     isfinite(largest) ||
-        throw(ArgumentError("conditional logweights must be finite or -Inf, with at least one finite value"))
-    weights = map(w -> exp(float(w) - float(largest)), logweights)
-    total = sum(weights)
+        throw(ArgumentError("conditional logweight must be finite or -Inf, with at least one finite value"))
+    total = zero(float(largest))
+    @inbounds for logweight in logweight
+        total += exp(float(logweight) - float(largest))
+    end
     r = rand(rng) * total
     cumulative = zero(total)
-    for (state, weight) in zip(states, weights)
+    @inbounds for i in 1:length(states)
+        state = states[i]
+        weight = exp(float(logweight[i]) - float(largest))
         cumulative += weight
         r < cumulative && return state
     end
-    return first(state for (state, logweight) in zip(states, logweights) if logweight == largest)
+    return first(state for (state, logweight) in zip(states, logweight) if logweight == largest)
 end
 
 reset!(sampler::GibbsSampler) = _reset!(sampler)
@@ -121,7 +125,7 @@ end
     weights = map(Δ -> logweight(lw, Δ), changes)
     current_weight = isempty(weights) ? logweight(lw, 0) : zero(first(weights))
     return (states=(local_state(sys, i), alternatives...),
-            logweights=(current_weight, weights...))
+            logweight=(current_weight, weights...))
 end
 
 """

@@ -25,7 +25,7 @@ function walk!(sampler, x, n)
     return x, samples
 end
 x, _ = walk!(sampler, 0.0, 200_000)
-frozen = BinnedLogWeight(:x, deepcopy(table(bias)))
+frozen = BinnedLogWeight(bias)
 production = MetropolisSampler(rng, target + frozen)
 x, samples = walk!(production, x, 60_000)
 
@@ -40,4 +40,4 @@ plot!(centers, reference; label = "target", linewidth = 2)
 ```
 
 The fixed adaptation length is illustrative, not a convergence test. The bounded
-table restricts production to `[-3, 3]`, so the result is conditional on that interval.
+log-weight restricts production to `[-3, 3]`, so the result is conditional on that interval.

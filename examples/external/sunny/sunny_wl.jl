@@ -81,7 +81,11 @@ end
 # Shared MCX pieces: a local sweep, the flatness test, and the ln-g readout. Notice here the energy is not normalized per site, so the histogram is binned on the integer spectrum of the 2D Ising model.
 
 sweep!(sys, mcmc, n) = (for _ in 1:n, _ in 1:L^2; spin_flip!(sys, mcmc); end)
-isflat(mcmc) = flatness(MonteCarloX.histogram(mcmc), -2L^2, 2L^2; criterion=:mean_over_min) <= 1/flatness_threshold
+# Measured over the bins reached so far, which is what `Sunny.check_flat` does — parity matters
+# here, the point of the example being a like-for-like comparison. `flatness(mcmc)` on its own
+# would count the unreachable energies of the integer Ising spectrum and never pass.
+isflat(mcmc) = flatness(Histogram(mcmc).weights[sampled(logweight(mcmc))]; criterion=:mean_over_min) <=
+               1/flatness_threshold
 
 function run_wl_bridge()
     sys = SunnyIsing(L)
@@ -91,11 +95,11 @@ function run_wl_bridge()
             sweep!(sys, mcmc, nsweeps_per_check)
             isflat(mcmc) && break
         end
-        update_gain!(mcmc)
+        adapt!(logweight(mcmc))
         it < n_iters && reset!(mcmc)
     end
-    sampled = get_values(MonteCarloX.histogram(mcmc)) .> 0
-    return get_centers(logweight(mcmc))[sampled], -get_values(logweight(mcmc))[sampled]
+    seen = sampled(logweight(mcmc))
+    return centers(logweight(mcmc))[seen], -values(logweight(mcmc))[seen]
 end
 
 # ## 3. Full MCX
@@ -112,11 +116,11 @@ function run_wl_mcx()
             sweep!(sys, mcmc, nsweeps_per_check)
             isflat(mcmc) && break
         end
-        update_gain!(mcmc)
+        adapt!(logweight(mcmc))
         it < n_iters && reset!(mcmc)
     end
-    sampled = get_values(MonteCarloX.histogram(mcmc)) .> 0
-    return get_centers(logweight(mcmc))[sampled], -get_values(logweight(mcmc))[sampled]
+    seen = sampled(logweight(mcmc))
+    return centers(logweight(mcmc))[seen], -values(logweight(mcmc))[seen]
 end
 
 # ## 4. Comparison

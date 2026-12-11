@@ -89,8 +89,8 @@ end
 # promote uniform → arbitrary
 function ArbitraryContinuousBinning(b::ContinuousBinning{T}) where T
     edges = collect(range(b.start, step=b.step, length=b.num+1))
-    centers = collect(range(b.start + b.step/2, step=b.step, length=b.num))
-    return ArbitraryContinuousBinning(edges, centers)
+    bin_centers = collect(range(b.start + b.step/2, step=b.step, length=b.num))
+    return ArbitraryContinuousBinning(edges, bin_centers)
 end
 
 
@@ -148,18 +148,21 @@ end
 #### Bin accessors ####
 
 # DiscreteBinning
-@inline get_centers(b::DiscreteBinning) = collect(b.start:b.step:b.start + b.step*(b.num-1))
-@inline get_edges(b::DiscreteBinning) = collect(b.start - b.step/2 : b.step : b.start + b.step*(b.num-1) + b.step/2)
+@inline centers(b::DiscreteBinning) = collect(b.start:b.step:b.start + b.step*(b.num-1))
+@inline edges(b::DiscreteBinning) = collect(b.start - b.step/2 : b.step : b.start + b.step*(b.num-1) + b.step/2)
+@inline domain(b::DiscreteBinning) = range(b.start, step=b.step, length=b.num)
 ==(a::DiscreteBinning, b::DiscreteBinning) = (a.start == b.start && a.step == b.step && a.num == b.num)
 
 # ContinuousBinning (uniform)
-@inline get_centers(b::ContinuousBinning) = collect(range(b.start + b.step/2, step=b.step, length=b.num))
-@inline get_edges(b::ContinuousBinning) = collect(range(b.start, step=b.step, length=b.num+1))
+@inline centers(b::ContinuousBinning) = collect(range(b.start + b.step/2, step=b.step, length=b.num))
+@inline edges(b::ContinuousBinning) = collect(range(b.start, step=b.step, length=b.num+1))
+@inline domain(b::ContinuousBinning) = range(b.start + b.step/2, step=b.step, length=b.num)
 ==(a::ContinuousBinning, b::ContinuousBinning) = (a.start == b.start && a.step == b.step && a.num == b.num)
 
 # ArbitraryContinuousBinning
-@inline get_centers(b::ArbitraryContinuousBinning) = b.centers
-@inline get_edges(b::ArbitraryContinuousBinning) = b.edges
+@inline centers(b::ArbitraryContinuousBinning) = b.centers
+@inline edges(b::ArbitraryContinuousBinning) = b.edges
+@inline domain(b::ArbitraryContinuousBinning) = b.centers
 ==(a::ArbitraryContinuousBinning, b::ArbitraryContinuousBinning) = (a.edges == b.edges && a.centers == b.centers)
 
 
@@ -196,8 +199,8 @@ end
     if all(s -> isapprox(s, steps[1]), steps)
         return ContinuousBinning(edges[1], steps[1], length(edges) - 1)
     else
-        centers = @inbounds (edges[1:end-1] .+ edges[2:end]) .* 0.5
-        return ArbitraryContinuousBinning(edges, centers)
+        bin_centers = @inbounds (edges[1:end-1] .+ edges[2:end]) .* 0.5
+        return ArbitraryContinuousBinning(edges, bin_centers)
     end
 end
 
@@ -277,35 +280,50 @@ end
 @inline Base.size(lw::BinnedObject) = size(lw.values)
 
 """
-    get_centers(bo::BinnedObject, dim::Int=1)
+    centers(bo::BinnedObject, dim::Int)
+    centers(bo::BinnedObject{1})
+    centers(bo::BinnedObject{N})
 
-Return bin centers along dimension `dim`.
-For discrete bins this returns the bin support values.
+Return bin centers along one dimension. With no dimension, a 1D object returns its center
+vector directly; an N-dimensional object returns an N-tuple of per-dimension center vectors.
+For discrete bins the centers are exactly the attainable values.
 """
-@inline get_centers(bo::BinnedObject, dim::Int=1) = get_centers(bo.bins[dim])
+@inline centers(bo::BinnedObject, dim::Int) = centers(bo.bins[dim])
+@inline centers(bo::BinnedObject{1}) = centers(bo, 1)
+@inline centers(bo::BinnedObject{N}) where {N} = ntuple(dim -> centers(bo, dim), Val(N))
 
 """
-    get_values(bo::BinnedObject)
+    values(bo::BinnedObject)
 
 Return the underlying array of bin values.
 """
-@inline get_values(bo::BinnedObject) = bo.values
+@inline Base.values(bo::BinnedObject) = bo.values
 
 """
-    support(bo::BinnedObject, dim::Int=1) -> (lo, hi)
+    domain(bo::BinnedObject, dim::Int)
+    domain(bo::BinnedObject{1})
+    domain(bo::BinnedObject{N})
 
-First and last bin centre along `dim` -- the range a binned log-weight can score. For a discrete
-binning these are exactly the grid points, so `lo <= x <= hi` is a membership test; it is also
-the window [`flatness`](@ref) measures over.
+Coordinate domain represented by the bin centres. Uniform dimensions return a range; arbitrary
+continuous dimensions return their stored center vector. N-D objects return a tuple containing
+one coordinate domain per axis.
 """
-@inline support(bo::BinnedObject, dim::Int=1) = extrema(get_centers(bo, dim))
+@inline domain(bo::BinnedObject, dim::Int) = domain(bo.bins[dim])
+@inline domain(bo::BinnedObject{1}) = domain(bo, 1)
+@inline domain(bo::BinnedObject{N}) where {N} = ntuple(dim -> domain(bo, dim), Val(N))
 
 """
-    get_edges(bo::BinnedObject, dim::Int=1)
-Return bin edges along dimension `dim`.
-For discrete bins this returns the edges between discrete values.
+    edges(bo::BinnedObject, dim::Int)
+    edges(bo::BinnedObject{1})
+    edges(bo::BinnedObject{N})
+
+Return bin edges along one dimension. With no dimension, a 1D object returns its edge vector
+directly; an N-dimensional object returns an N-tuple of per-dimension edge vectors. For
+discrete bins these are the boundaries halfway between attainable values.
 """
-@inline get_edges(bo::BinnedObject, dim::Int=1) = get_edges(bo.bins[dim])
+@inline edges(bo::BinnedObject, dim::Int) = edges(bo.bins[dim])
+@inline edges(bo::BinnedObject{1}) = edges(bo, 1)
+@inline edges(bo::BinnedObject{N}) where {N} = ntuple(dim -> edges(bo, dim), Val(N))
 
 # access via lw() syntax
 @inline function (lw::BinnedObject{1,T,B,Bnd})(x::Real) where {T,B,Bnd}
@@ -347,6 +365,25 @@ end
     return @inbounds (lw.values[idxs...] = v)
 end
 
+@inline function _update_bin!(f::F, bo::BinnedObject{1,T,B,Bnd}, x::Real) where {F,T,B,Bnd}
+    idx = _checked_binindex(bo.bins[1], x)
+    if idx === nothing
+        _oob_setindex!(Bnd())
+        return nothing
+    end
+    return @inbounds (bo.values[idx] = f(bo.values[idx]))
+end
+
+@inline function _update_bin!(f::F, bo::BinnedObject{N,T,B,Bnd},
+                              xs::Vararg{Real,N}) where {F,N,T,B,Bnd}
+    idxs = _checked_binindices(bo.bins, xs)
+    if idxs === nothing
+        _oob_setindex!(Bnd())
+        return nothing
+    end
+    return @inbounds (bo.values[idxs...] = f(bo.values[idxs...]))
+end
+
 """
     push!(bo::BinnedObject, x)
 
@@ -355,8 +392,10 @@ Record a sample at coordinate `x` by incrementing its bin (a histogram `push!`).
 samples follow the object's boundary policy (silently ignored under the default `ZeroBoundary`).
 For an `N`-dimensional object pass the coordinates as a tuple.
 """
-@inline Base.push!(bo::BinnedObject{1,T}, x::Real) where {T} = (bo[x] += one(T); bo)
-@inline Base.push!(bo::BinnedObject{N,T}, xs::NTuple{N,Real}) where {N,T} = (bo[xs...] += one(T); bo)
+@inline Base.push!(bo::BinnedObject{1,T}, x::Real) where {T} =
+    (_update_bin!(v -> v + one(T), bo, x); bo)
+@inline Base.push!(bo::BinnedObject{N,T}, xs::NTuple{N,Real}) where {N,T} =
+    (_update_bin!(v -> v + one(T), bo, xs...); bo)
 
 """
     empty!(bo::BinnedObject)
@@ -403,7 +442,7 @@ end
 end
 
 
-function set!(
+function set_values!(
     bo::BinnedObject,
     xrange::Union{Tuple{<:Real,<:Real},AbstractRange{<:Real}},
     f::Function,
@@ -411,7 +450,7 @@ function set!(
     length(size(bo.values)) == 1 ||
         throw(ArgumentError("`set!` currently supports only 1D binned log-weights"))
 
-    cs = get_centers(bo, 1)
+    cs = centers(bo, 1)
     n = length(cs)
 
     xleft, xright = if xrange isa Tuple
@@ -436,10 +475,11 @@ function set!(
 
     return nothing
 end
-@inline set!(bo::BinnedObject, f::Function) = set!(bo, (first(get_centers(bo, 1)), last(get_centers(bo, 1))), f)
+@inline set_values!(bo::BinnedObject, f::Function) =
+    set_values!(bo, (first(centers(bo, 1)), last(centers(bo, 1))), f)
 
 """
-    set!(target::BinnedObject, source::BinnedObject; rescale_bins=1.0, rescale_values=1.0)
+    set_values!(target::BinnedObject, source::BinnedObject; rescale_bins=1.0, rescale_values=1.0)
 
 Set `target` values by linearly interpolating `source` at each target bin center.
 Outside the source domain, constant extrapolation (boundary values) is used.
@@ -451,21 +491,21 @@ Only 1D binned objects are supported.
 - `rescale_values`: interpolated values are multiplied by this factor.
   Useful when the log-weight magnitude scales with system size.
 """
-function set!(target::BinnedObject, source::BinnedObject;
-              rescale_bins::Real=1.0, rescale_values::Real=1.0)
+function set_values!(target::BinnedObject, source::BinnedObject;
+                     rescale_bins::Real=1.0, rescale_values::Real=1.0)
     ndims(target.values) == 1 ||
         throw(ArgumentError("`set!` with interpolation currently supports only 1D binned objects"))
     ndims(source.values) == 1 ||
         throw(ArgumentError("`set!` with interpolation currently supports only 1D binned objects"))
 
-    src_cs = get_centers(source, 1)
+    src_cs = centers(source, 1)
     src_vs = source.values
     n_src  = length(src_cs)
     n_src >= 2 || throw(ArgumentError("source must have at least 2 bins for interpolation"))
 
     rb = Float64(rescale_bins)
     rv = Float64(rescale_values)
-    tgt_cs = get_centers(target, 1)
+    tgt_cs = centers(target, 1)
 
     @inbounds for i in eachindex(tgt_cs)
         x = tgt_cs[i]
@@ -486,5 +526,5 @@ end
 # Plotting
 @recipe function f(bo::BinnedObject{1})
     seriestype --> :path
-    get_centers(bo, 1), bo.values
+    centers(bo, 1), bo.values
 end

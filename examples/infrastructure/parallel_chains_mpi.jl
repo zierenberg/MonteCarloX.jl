@@ -53,7 +53,7 @@ n_iter    = CI_MODE ? 2 : 6
 
 backend  = init(:MPI)
 beta_ref = 10.0
-betas_pt = set_betas(size(backend), 0.1, beta_ref, :geometric)
+betas_pt = exp.(range(log(beta_ref), log(0.1); length=size(backend)))
 
 # ## Independent parallel chains
 #
@@ -163,11 +163,11 @@ pmuca_algs = [MetropolisHastingsSampler(Xoshiro(3000 + i), MulticanonicalEnsembl
 pmuca_sys  = [System(0.0) for _ in distribute(nchains, backend)]
 pmuca      = Population(backend, pmuca_algs, pmuca_sys)
 
-# Initialize logweights with low temperature so chains stay in-range and
+# Initialize logweight with low temperature so chains stay in-range and
 # the first histogram merge has non-zero counts.
 beta_bound = beta_ref * 2
 on_root(pmuca) do i, sys, mcmc
-    set_logweight!(logweight(mcmc), E -> -beta_bound * E)
+    set_values!(logweight(mcmc), E -> -beta_bound * E)
 end
 distribute_logweight!(pmuca)
 
@@ -187,8 +187,8 @@ time_iter = @elapsed for iter in 1:n_iter
     end
     merge_statistics!(pmuca)
     on_root(pmuca) do i, sys, mcmc
-        update_logweight!(mcmc;  mode=:simple)
-        set_logweight!(logweight(mcmc), (E_right, E_max),
+        adapt!(logweight(mcmc); mode=:simple)
+        set_values!(logweight(mcmc), (E_right, E_max),
              E -> logweight(mcmc)(E_right) - beta_bound * (E - E_right))
         next!(prog)
     end

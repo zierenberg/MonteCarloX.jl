@@ -3,7 +3,7 @@ module MonteCarloX
 # Dependencies (declared once here; included files must not repeat `using`)
 using Random
 using StatsBase
-import StatsBase: coef
+import StatsBase: coef, islinear
 using LinearAlgebra
 using MPI
 using Serialization
@@ -23,61 +23,47 @@ export  AbstractSystem,
 
 include("infrastructure/binned_object.jl")
 export  BinnedObject,
-        DiscreteBinning,
-        ContinuousBinning,
-        ArbitraryContinuousBinning,
         AbstractBoundary,
         ErrorBoundary,
         NegInfBoundary,
         ZeroBoundary,
-        get_centers,
-        get_edges,
-        get_values,
-        set!
+        centers,
+        edges,
+        domain
 
 include("logweights/abstractions.jl")
+export  AbstractLogWeight,
+logweight,
+islinear,
+record!,
+logweight_terms,
+set_values!,
+gain,
+set_gain!
+
 include("logweights/linear.jl")
+export  LinearLogWeight
+
 include("logweights/binned.jl")
+export  BinnedLogWeight
+
 include("logweights/function.jl")
+export  FunctionLogWeight
+
 include("logweights/composite.jl")
+export  CompositeLogWeight
+
 include("logweights/box.jl")
-include("logweights/statistics.jl")
+export  BoxLogWeight
+
 include("logweights/protocols.jl")
 include("logweights/adaptive.jl")
-export  AbstractLogWeight,
-        LinearLogWeight,
-        BinnedLogWeight,
-        FunctionLogWeight,
-        CompositeLogWeight,
-        BoxLogWeight,
-        AdaptiveLogWeight,
-        VisitHistogram,
-        Multicanonical,
-        WangLandau,
-        SAMC,
-        statistics,
-        protocol,
-        d_logweight,
-        log_cumweight,
+export  AdaptiveLogWeight,
         merge_statistics!,
-        visited_range,
+        indomain,
+        sampled,
         extend!,
-        smooth!,
-        logweight,
-        obsname,
-        observables,
-        islinear,
-        records,
-        record!,
-        terms,
-        table,
-        coef,
-        validate,
-        set_logweight!,
-        update_logweight!,
-        gain,
-        set_gain!,
-        update_gain!
+        smooth!
 
 include("ensembles/physics.jl")
 export  BoltzmannEnsemble,
@@ -85,8 +71,7 @@ export  BoltzmannEnsemble,
         GrandCanonicalEnsemble,
         MulticanonicalEnsemble,
         WangLandauEnsemble,
-        SAMCEnsemble,
-        update!
+        SAMCEnsemble
 
 include("samplers/abstract_sampler.jl")
 export  AbstractSampler,
@@ -97,11 +82,7 @@ export  AbstractSampler,
 # ── Infrastructure ──────────────────────────────────────────────────────────
 
 include("infrastructure/utils.jl")
-export  log_sum,
-        binary_search,
-        kldivergence,
-        split_support,
-        support
+export  split_domain
 
 include("infrastructure/rng.jl")
 export  MutableRandomNumbers,
@@ -113,7 +94,6 @@ export  ThreadsBackend,
         init,
         finalize!,
         rank,
-        size,
         is_root
 
 include("populations/population.jl")
@@ -139,8 +119,6 @@ export  Roundtrips,
 # ── Measurements ────────────────────────────────────────────────────────────
 
 include("measurements/measurements.jl")
-include("measurements/autocorrelations.jl")
-include("measurements/diagnostics.jl")
 export  Measurement,
         labels,
         Measurements,
@@ -148,17 +126,17 @@ export  Measurement,
         AlwaysSchedule,
         IntervalSchedule,
         TimedSchedule,
-        integrated_autocorrelation_time,
-        integrated_autocorrelation_times, #TODO: this needs to be solved in PT
-        tau_int,
-        rhat,
         times,
         data,
         measure!,
-        reset!,
         is_complete
 
-# ── Ensembles ───────────────────────────────────────────────────────────────
+include("measurements/autocorrelations.jl")
+export  tau_int
+
+include("measurements/diagnostics.jl")
+export  rhat,
+        ess
 
 # ── Reweighting ─────────────────────────────────────────────────────────────
 
@@ -166,8 +144,7 @@ include("infrastructure/reweighting.jl")
 export  ImportanceWeights,
         reweight,
         wham,
-        log_normalization,
-        ess
+        log_normalization
 
 # ── Event handlers (non-equilibrium) ────────────────────────────────────────
 
@@ -183,7 +160,6 @@ export  ListEventRateActiveMask
 
 include("event_handler/event_queue.jl")
 export  EventQueue,
-        get_time,
         set_time!,
         add!
 
@@ -193,12 +169,10 @@ include("samplers/balance.jl")
 export  BalanceFunction,
         MetropolisBalance,
         GlauberBalance,
-        acceptance_probability,
-        transition_rate
+        acceptance_probability
 
 include("samplers/markov_chain.jl")
-export  AbstractMarkovChainSampler,
-        reset!
+export  AbstractMarkovChainSampler
 
 include("samplers/accept.jl")
 export  AbstractAcceptSampler,
@@ -220,18 +194,14 @@ include("populations/collectives.jl")
 export  reduce_to_root!,
         broadcast_from_root!,
         gather_to_root,
-        merge_statistics!,
         distribute_logweight!
 
 include("populations/exchange.jl")
 export  exchange!,
-        exchange_statistics,
-        exchange_log_ratio,
-        attempt_exchange_pair!
+        exchange_statistics
 
 include("populations/ladder.jl")
-export  set_betas,
-        group_samples,
+export  group_samples,
         optimize_exchange_interval!
 
 include("infrastructure/step_size.jl")
@@ -243,11 +213,9 @@ export  AdaptiveStep,
 
 include("samplers/kinetic.jl")
 export  AbstractKineticSampler,
-        next,
         step!,
         next_time,
         next_event,
-        total_rate,
         event_source,
         observe!,
         advance!,

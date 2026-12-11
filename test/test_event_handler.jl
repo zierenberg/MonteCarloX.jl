@@ -1,4 +1,5 @@
 using MonteCarloX
+import MonteCarloX: next
 using Random
 using Test
 
@@ -70,7 +71,7 @@ function test_event_queue()
     pass &= check(popfirst!(queue) == event_3, "popfirst! returns event_3\n")
 
     queue = EventQueue{Int}(nextfloat(1.0))
-    pass &= check(get_time(queue) == nextfloat(1.0), "initial time set\n")
+    pass &= check(time(queue) == nextfloat(1.0), "initial time set\n")
     add!(queue, event_3)
     add!(queue, event_2)
     @test_throws ErrorException add!(queue, event_1)
@@ -83,7 +84,7 @@ function test_event_queue()
     dt, ev = next(sampler, queue)
     pass &= check(dt == 0.7, "dt from queue event\n")
     pass &= check(ev == 7, "event from queue\n")
-    pass &= check(get_time(queue) == 1.2, "queue time advanced\n")
+    pass &= check(time(queue) == 1.2, "queue time advanced\n")
 
     return pass
 end

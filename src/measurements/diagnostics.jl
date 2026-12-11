@@ -8,7 +8,7 @@
 
 Autocorrelation-based effective sample size of a single Markov chain:
 `length(samples) / (2 τ_int)`, where `τ_int` is the
-[`integrated_autocorrelation_time`](@ref) (Sokal convention `1/2 + Σ_{t≥1} C(t)`).
+[`tau_int`](@ref) (Sokal convention `1/2 + Σ_{t≥1} C(t)`).
 Equals `length(samples)` for an uncorrelated chain and shrinks as autocorrelation
 grows — the honest count of independent draws behind a Monte Carlo estimate.
 
@@ -16,7 +16,7 @@ grows — the honest count of independent draws behind a Monte Carlo estimate.
 [`ess(::ImportanceWeights)`](@ref), which measures weight concentration, not autocorrelation.)
 """
 ess(samples::AbstractVector{<:Real}) =
-    length(samples) / (2 * integrated_autocorrelation_time(samples))
+    length(samples) / (2 * tau_int(samples))
 
 """
     rhat(chains) -> Float64

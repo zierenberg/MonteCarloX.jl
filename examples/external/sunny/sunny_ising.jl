@@ -20,7 +20,7 @@ using Random, Statistics, Plots, Printf, DelimitedFiles, Markdown
 using StatsBase: weights, mean
 using Sunny, MonteCarloX, MCXSpins
 import MCXSpins: logdos_exact_ising2D, IsingSystem, energy, spin_flip!
-import MonteCarloX: reweight, get_centers
+import MonteCarloX: reweight, centers
 
 SEED = 42
 L, therm, prod = 20, 20_000, 500_000
@@ -29,7 +29,7 @@ Ts = [1.8, Tc, 3.0]
 nothing #hide
 
 logdos = logdos_exact_ising2D(L)
-Egrid = get_centers(logdos)
+Egrid = centers(logdos)
 e_exact = [mean(Egrid, weights(reweight(logdos, -Egrid ./ T))) / L^2 for T in Ts]
 
 # ## 1. Sunny native

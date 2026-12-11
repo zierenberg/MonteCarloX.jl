@@ -89,14 +89,14 @@ function wl_integral(f, bins; seed=3, rounds=10, steps_per_round=20_000,
                 x, y = x_new, y_new
             end
         end
-        counts = get_values(MonteCarloX.histogram(ensemble))
+        counts = Histogram(ensemble).weights
         all(>(0), counts) || error("Wang–Landau did not visit every integrand bin")
-        update_gain!(ensemble)
+        adapt!(ensemble)
         reset!(mcmc)
     end
 
     # Freeze the learned log-weight: no Wang–Landau visit updates during production.
-    frozen = BinnedLogWeight(deepcopy(table(ensemble)))
+    frozen = BinnedLogWeight(ensemble)
     mcmc_prod = MetropolisHastingsSampler(rng, frozen)
     values = Float64[]
     sizehint!(values, production)

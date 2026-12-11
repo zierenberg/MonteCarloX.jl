@@ -19,7 +19,7 @@ are the same kind of object here.
 Every log-weight is callable, so `lw(x) == logweight(lw, x)`. Adding them composes
 (`CompositeLogWeight`), which is the only composition rule: `ln w = Σ f_k(O_k)`. Two traits
 decide how a sampler may use one: [`islinear`](@ref), whether a bare difference determines the
-acceptance, and [`records`](@ref), whether it learns from what it sees.
+acceptance, and [`isadaptive`](@ref), whether it learns from what it sees.
 
 Concrete terms: [`LinearLogWeight`](@ref), [`BinnedLogWeight`](@ref), [`BoxLogWeight`](@ref),
 [`FunctionLogWeight`](@ref), [`CompositeLogWeight`](@ref), [`AdaptiveLogWeight`](@ref). Physics
@@ -60,35 +60,27 @@ determines the acceptance. Structural, never a flag.
 """
 islinear(::AbstractLogWeight) = false
 
-# A log-weight that records nothing has nothing to learn. Say so, instead of a MethodError:
+# A fixed log-weight has nothing to learn. Say so, instead of a MethodError:
 # both verbs exist on the whole layer, and only an adaptive weight answers them.
 _not_adaptive(lw, verb::AbstractString) = throw(ArgumentError(
-    "$(nameof(typeof(lw))) is not adaptive -- records(lw) is false -- so $verb has nothing to " *
+    "$(nameof(typeof(lw))) is not adaptive -- isadaptive(lw) is false -- so $verb has nothing to " *
     "act on. Flat-histogram targets come from MulticanonicalEnsemble, WangLandauEnsemble or " *
     "SAMCEnsemble."))
 
 """
-    update_logweight!(lw; kwargs...)
+    adapt!(lw; kwargs...)
 
-Reshape a learned log-weight from the statistics it has recorded. Defined for the multicanonical
-protocol; see [`MonteCarloX.boundary_verb`](@ref) for what each protocol answers to.
+Advance the adaptation schedule of an adaptive log-weight. Multicanonical reshapes its values;
+Wang-Landau advances its gain. SAMC adapts per visit and has no iteration-boundary operation.
 """
-update_logweight!(lw::AbstractLogWeight; kwargs...) = _not_adaptive(lw, "update_logweight!")
-
-"""
-    update_gain!(lw; kwargs...)
-
-Shrink the gain of a learned log-weight. Defined for the Wang-Landau protocol; see
-[`MonteCarloX.boundary_verb`](@ref) for what each protocol answers to.
-"""
-update_gain!(lw::AbstractLogWeight; kwargs...) = _not_adaptive(lw, "update_gain!")
+adapt!(lw::AbstractLogWeight; kwargs...) = _not_adaptive(lw, "adapt!")
 
 """
-    records(lw) -> Bool
+    isadaptive(lw) -> Bool
 
 Whether the log-weight accumulates visit statistics (multicanonical, Wang-Landau).
 """
-records(::AbstractLogWeight) = false
+isadaptive(::AbstractLogWeight) = false
 
 """
     logweight(lw, x) -> Real
@@ -98,11 +90,11 @@ The log weight at `x`. Unnormalized: that is what separates it from a `logpdf`.
 function logweight end
 
 """
-    terms(lw) -> Tuple
+    logweight_terms(lw) -> Tuple
 
 The log-weights a [`CompositeLogWeight`](@ref) sums; a one-tuple for anything else.
 """
-terms(lw::AbstractLogWeight) = (lw,)
+logweight_terms(lw::AbstractLogWeight) = (lw,)
 
 @inline _as_logweight(lw::AbstractLogWeight) = lw
 
@@ -124,50 +116,42 @@ assert_linear(lw, what) =
 #### Adaptive log-weights ####
 #
 # Declared here, implemented by the log-weights that learn their table (multicanonical,
-# Wang-Landau). `records` above is the trait that says whether `record!` has anything to do.
+# Wang-Landau). `isadaptive` above is the trait that says whether `record!` has anything to do.
 
 """
     record!(lw, x)
 
-Record a visit at `x`. A no-op unless [`records`](@ref) holds.
+Record a visit at `x`. A no-op unless [`isadaptive`](@ref) holds.
 """
 @inline record!(_lw, _x) = nothing
-
-"""
-    set_logweight!(lw, args...)
-
-Overwrite part of a tabulated log-weight; see the adaptive log-weights for the arguments.
-"""
-function set_logweight! end
-
-"""
-    update_logweight!(lw; kwargs...)
-
-Refine an adaptive log-weight from its recorded statistics. Multicanonical reshapes the
-weights from the histogram; Wang-Landau updates its gain with [`update_gain!`](@ref).
-"""
-function update_logweight! end
 
 """
     MonteCarloX.histogram(lw)
 
 Visit histogram of an adaptive log-weight, as a [`BinnedObject`](@ref). Cleared by `reset!`.
-Not exported: `histogram` is also Plots' plotting function.
+Not exported: `histogram` is also Plots' plotting function, and a name a user who plots cannot
+then write unqualified. The exported route is [`StatsBase.Histogram`](@ref), which wraps these counts in
+`StatsBase.Histogram` (shares the array, does not copy) and plots directly.
 """
 function histogram end
 
 """
-    MonteCarloX.visited(lw)
+    sampled(lw) -> BitArray
 
-Mask over bins, `true` where the bin was visited at any point in the run. Cumulative, unlike
-[`MonteCarloX.histogram`](@ref). Not exported.
+Mask over bins, `true` where the bin was sampled at any point in the run. Cumulative, unlike
+the counts, which [`reset!`](@ref) clears at an iteration boundary. Use it to mask an estimate
+down to the bins that carry data:
+
+```julia
+dos = values(logweight(sampler))[sampled(logweight(sampler))]
+```
 """
-function visited end
+function sampled end
 
 """
     gain(lw)
 
-Current decrement of the visited bin's log-weight. For Wang-Landau this is `log(f)`,
+Current decrement of the sampled bin's log-weight. For Wang-Landau this is `log(f)`,
 the logarithm of its multiplicative modification factor; for SAMC it is the step size `γₜ`.
 """
 function gain end
@@ -178,12 +162,3 @@ function gain end
 Set the Wang-Landau [`gain`](@ref). SAMC updates its gain automatically.
 """
 function set_gain! end
-
-"""
-    update_gain!(lw; power, rebase)
-
-Multiply the Wang-Landau gain by `power` and return the new gain. The defaults come from
-the protocol (`power=0.5`, `rebase=true`). Rebasing shifts visited log-weights to a minimum
-of zero; pass `rebase=false` to leave them unchanged.
-"""
-function update_gain! end

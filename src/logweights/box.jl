@@ -35,4 +35,4 @@ validate(::AbstractLogWeight, _x) = nothing
 validate(lw::BoxLogWeight, x) =
     isinside(lw, x) ? nothing : throw(ArgumentError(
         "the chain must start inside the box [$(lw.lo), $(lw.hi)]; got $x"))
-validate(lw::CompositeLogWeight, x) = (foreach(t -> validate(t, x), terms(lw)); nothing)
+validate(lw::CompositeLogWeight, x) = (foreach(t -> validate(t, x), logweight_terms(lw)); nothing)

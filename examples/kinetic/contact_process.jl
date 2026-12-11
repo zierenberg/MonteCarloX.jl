@@ -76,11 +76,11 @@ kmc = Gillespie(Xoshiro(42))
 measurements = Measurements((activity = (s -> sum(s.neurons)),),
     measure_times,
 )
-measure!(measurements, sys, kmc.time)
+measure!(measurements, sys, time(kmc))
 
 # Simulate and measure at discrete time points
 elapsed_time = @elapsed begin
-    while kmc.time <= T
+    while time(kmc) <= T
         t_new, event = step!(kmc, sys.rates)
         measure!(measurements, sys, t_new)
         modify!(sys, event, t_new)

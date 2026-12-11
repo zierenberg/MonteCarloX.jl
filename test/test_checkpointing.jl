@@ -41,8 +41,8 @@ function test_checkpoint_restore_ensembles()
     # Multicanonical ensemble: logweight + histogram
     muca_sampler = MetropolisHastingsSampler(MersenneTwister(2), MulticanonicalEnsemble(0:10))
     ens_muca = logweight(muca_sampler)
-    get_values(logweight(ens_muca)) .= 0:10
-    get_values(MonteCarloX.histogram(ens_muca)) .= 2 .* (0:10)
+    values(logweight(ens_muca)) .= 0:10
+    values(MonteCarloX.histogram(ens_muca)) .= 2 .* (0:10)
 
     file = _tmp_checkpoint_file("ens")
     ckpt = init_checkpoint(file, (sampler=muca_sampler, sweep=0))
@@ -53,7 +53,7 @@ function test_checkpoint_restore_ensembles()
     # WangLandau ensemble: logweight + logf
     wl_sampler = MetropolisHastingsSampler(MersenneTwister(3), WangLandauEnsemble(0:5; logf=2.0))
     ens_wl = logweight(wl_sampler)
-    get_values(logweight(ens_wl)) .= [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
+    values(logweight(ens_wl)) .= [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
     set_gain!(ens_wl, 1.5)
 
     file = _tmp_checkpoint_file("ens")
@@ -68,7 +68,7 @@ end
 function test_checkpoint_restore_kmc()
     sampler = Gillespie(MersenneTwister(5))
     sampler.steps = 42
-    sampler.time  = 3.14
+    set_time!(sampler, 3.14)
 
     file = _tmp_checkpoint_file("kmc")
     ckpt = init_checkpoint(file, (sampler=sampler, step=42))

@@ -2,6 +2,8 @@
 # the ordinary KMC loop. Reference: a non-interacting paramagnet σᵢ ∈ {−1,+1} with E = h Σσ
 # has the exact time-averaged magnetization ⟨σ⟩ = −tanh(βh).
 
+import MonteCarloX: total_rate
+
 mutable struct ToyParamagnet <: AbstractSystem
     spins::Vector{Int8}
     h::Float64
@@ -44,7 +46,7 @@ MonteCarloX.partners(::ToyParamagnet, i) = ()
         modify!(src2, event, t)
     end
     @test events_ok
-    @test abs(m_dt / sampler2.time / N - (-tanh(β * h))) < 0.05
+    @test abs(m_dt / time(sampler2) / N - (-tanh(β * h))) < 0.05
     @test sampler2.steps == 200_000
 
     # Intrinsic rate rule: a plain callable — uniform flip rate μ regardless of state gives
@@ -59,7 +61,7 @@ MonteCarloX.partners(::ToyParamagnet, i) = ()
              observe! = (s, event, t) -> (accm[1] += (t - accm[2]) * sum(Int, sys3.spins);
                                           accm[2] = t; nothing))
     @test abs(accm[1] / accm[2] / N) < 0.02
-    @test abs(sampler3.time / sampler3.steps - 1 / (μ * N)) < 0.001          # exact Poisson clock
+    @test abs(time(sampler3) / sampler3.steps - 1 / (μ * N)) < 0.001          # exact Poisson clock
 
     # Nonlinear ensembles are refused: local rates need logweight linear in ΔE.
     @test_throws ArgumentError NFoldRates(FunctionLogWeight(x -> -x^2))

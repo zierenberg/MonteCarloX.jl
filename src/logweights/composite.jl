@@ -1,7 +1,7 @@
 """
     CompositeLogWeight(lws)
 
-Sum of log-weights, `ln w = Σ fₖ(Oₖ)`, built with `+`. Observables may repeat, so `terms` is
+Sum of log-weights, `ln w = Σ fₖ(Oₖ)`, built with `+`. Observables may repeat, so `logweight_terms` is
 the accessor rather than indexing by name.
 
 Evaluating one that spans several observables needs the named deltas, which are not built yet.
@@ -22,12 +22,13 @@ function CompositeLogWeight(lws::Tuple)
     return CompositeLogWeight{names,typeof(lws)}(lws)
 end
 
-@inline terms(lw::CompositeLogWeight) = lw.terms
+@inline logweight_terms(lw::CompositeLogWeight) = lw.terms
 @inline observables(::CompositeLogWeight{names}) where {names} = names
-@inline islinear(lw::CompositeLogWeight) = all(islinear, terms(lw))
-@inline records(lw::CompositeLogWeight) = any(records, terms(lw))
+@inline islinear(lw::CompositeLogWeight) = all(islinear, logweight_terms(lw))
+@inline isadaptive(lw::CompositeLogWeight) = any(isadaptive, logweight_terms(lw))
 
-Base.:+(a::AbstractLogWeight, b::AbstractLogWeight) = CompositeLogWeight((terms(a)..., terms(b)...))
+Base.:+(a::AbstractLogWeight, b::AbstractLogWeight) =
+    CompositeLogWeight((logweight_terms(a)..., logweight_terms(b)...))
 
 # Folded with an explicit tail recursion: a Tuple keeps every term's type, so the sum inlines
 # to straight-line arithmetic with no dynamic dispatch.
@@ -41,12 +42,16 @@ Base.:+(a::AbstractLogWeight, b::AbstractLogWeight) = CompositeLogWeight((terms(
 
 @inline function logweight(lw::CompositeLogWeight, x)
     _one_observable(lw)
-    return _sum_logweight(terms(lw), x)
+    return _sum_logweight(logweight_terms(lw), x)
 end
 
-StatsBase.coef(lw::CompositeLogWeight) = (_one_observable(lw); sum(coef, terms(lw)))
+@inline function logweight(lw::CompositeLogWeight, x::NamedTuple)
+    sum(logweight(term, getproperty(x, obsname(term))) for term in logweight_terms(lw))
+end
+
+StatsBase.coef(lw::CompositeLogWeight) = (_one_observable(lw); sum(coef, logweight_terms(lw)))
 function StatsBase.coef(lw::CompositeLogWeight, obs::Symbol)
-    sel = filter(t -> obsname(t) === obs, terms(lw))
+    sel = filter(t -> obsname(t) === obs, logweight_terms(lw))
     isempty(sel) && throw(ArgumentError("no log-weight on :$obs; observables are $(observables(lw))"))
     all(islinear, sel) || throw(ArgumentError("coef(:$obs) needs every :$obs term to be linear"))
     return sum(coef, sel)

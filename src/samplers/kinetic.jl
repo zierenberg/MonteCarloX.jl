@@ -11,13 +11,27 @@ family rather than standing beside it.
 abstract type AbstractKineticSampler <: AbstractSelectSampler end
 
 """
+    time(sampler::AbstractKineticSampler) -> Float64
+
+The sampler's current simulation time.
+"""
+Base.time(sampler::AbstractKineticSampler) = sampler.time
+
+"""
+    set_time!(sampler::AbstractKineticSampler, t)
+
+Set the sampler's current simulation time to `t`.
+"""
+set_time!(sampler::AbstractKineticSampler, t::Number) = (sampler.time = Float64(t))
+
+"""
     reset!(sampler::AbstractKineticSampler)
 
 Reset kinetic Monte Carlo statistics (`steps`, `time`) to zero.
 """
 function reset!(sampler::AbstractKineticSampler)
     sampler.steps = 0
-    sampler.time = 0.0
+    set_time!(sampler, 0.0)
 end
 
 #### Waiting times ####
@@ -157,28 +171,28 @@ end
 
 function next(sampler::AbstractKineticSampler, event_handler::AbstractEventHandlerTime)
     length(event_handler) > 0 || return (Inf, nothing)
-    time, event = popfirst!(event_handler)
-    dt = time - get_time(event_handler)
-    set_time!(event_handler, time)
+    event_time, event = popfirst!(event_handler)
+    dt = event_time - time(event_handler)
+    set_time!(event_handler, event_time)
     return dt, event
 end
 
-# Time-dependent rates: `rates_at_time(sampler.time)` returns any of the sources above.
+# Time-dependent rates: `rates_at_time(time(sampler))` returns any of the sources above.
 next(sampler::AbstractKineticSampler, rates_at_time::Function) =
-    next(sampler, rates_at_time(sampler.time))
+    next(sampler, rates_at_time(time(sampler)))
 
 """
     step!(sampler::AbstractKineticSampler, event_source) -> (t_new, event)
 
-Perform one kinetic Monte Carlo step: advance `sampler.time` by the drawn waiting time and count
+Perform one kinetic Monte Carlo step: advance `time(sampler)` by the drawn waiting time and count
 the step. An exhausted source yields `(Inf, nothing)`.
 """
 @inline function step!(sampler::AbstractKineticSampler,
-                       event_source::Union{AbstractVector, AbstractEventHandler, Function})
+                       event_source::Union{Number, AbstractVector, AbstractEventHandler, Function})
     dt, event = next(sampler, event_source)
-    t_new = sampler.time + dt
+    t_new = time(sampler) + dt
     sampler.steps += 1
-    sampler.time = t_new
+    set_time!(sampler, t_new)
     isfinite(t_new) || (event = nothing)
     return t_new, event
 end
@@ -193,7 +207,7 @@ Return the event source for system `sys`. Must be implemented by the user; raw s
 """
 function event_source end
 
-event_source(sys::Union{AbstractVector, AbstractEventHandler, Function}) = sys
+event_source(sys::Union{Number,AbstractVector,AbstractEventHandler,Function}) = sys
 
 """
     observe!(sys, event, t)
@@ -233,20 +247,20 @@ function advance!(
     ckpt = nothing,
     checkpoint_interval = nothing,
 )
-    sampler.time = float(t0)
+    set_time!(sampler, t0)
     src = event_source(sys)
-    src isa AbstractEventHandlerTime && set_time!(src, sampler.time)
+    src isa AbstractEventHandlerTime && set_time!(src, time(sampler))
 
-    while sampler.time < total_time
+    while time(sampler) < total_time
         t_new, event = step!(sampler, src)
-        isnothing(event) && return sampler.time
+        isnothing(event) && return time(sampler)
         observe!(sys, event, t_new)
         modify!(sys, event, t_new)
         if !isnothing(ckpt) && !isnothing(checkpoint_interval) && sampler.steps % checkpoint_interval == 0
             checkpoint!(ckpt; step=sampler.steps)
         end
     end
-    return sampler.time
+    return time(sampler)
 end
 
 #### Gillespie: the named continuous-time sampler ####

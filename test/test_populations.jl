@@ -2,6 +2,7 @@ using MonteCarloX
 using Random
 using Test
 using MPI
+using StatsBase: coef
 
 function _ensure_mpi_init()
     MPI.Initialized() || MPI.Init()
@@ -113,21 +114,21 @@ function test_collectives_contract()
     smps = [_muca(1, bins), _muca(2, bins)]
     pop = Population(ThreadsBackend(), smps)
 
-    get_values(MonteCarloX.histogram(smps[1]))[:] = [1.0, 2.0, 3.0, 4.0]
-    get_values(MonteCarloX.histogram(smps[2]))[:] = [4.0, 3.0, 2.0, 1.0]
+    values(MonteCarloX.histogram(logweight(smps[1])))[:] = [1.0, 2.0, 3.0, 4.0]
+    values(MonteCarloX.histogram(logweight(smps[2])))[:] = [4.0, 3.0, 2.0, 1.0]
 
     returned = reduce_to_root!(pop, MonteCarloX.histogram)
-    root = get_values(MonteCarloX.histogram(smps[1]))
+    root = values(MonteCarloX.histogram(logweight(smps[1])))
     pass &= check(root == [5.0, 5.0, 5.0, 5.0], "reduce_to_root! mutates the root\n")
     pass &= check(returned === root, "reduce_to_root! returns the destination it mutated\n")
-    pass &= check(get_values(MonteCarloX.histogram(smps[2])) == [4.0, 3.0, 2.0, 1.0],
+    pass &= check(values(MonteCarloX.histogram(logweight(smps[2]))) == [4.0, 3.0, 2.0, 1.0],
                   "reduce_to_root! leaves non-root members alone\n")
 
-    get_values(logweight(smps[1]))[:] = [9.0, 9.0, 9.0, 9.0]
-    returned = broadcast_from_root!(pop, table)
-    pass &= check(get_values(logweight(smps[2])) == [9.0, 9.0, 9.0, 9.0],
+    values(logweight(smps[1]))[:] = [9.0, 9.0, 9.0, 9.0]
+    returned = broadcast_from_root!(pop, identity)
+    pass &= check(values(logweight(smps[2])) == [9.0, 9.0, 9.0, 9.0],
                   "broadcast_from_root! copies to every member\n")
-    pass &= check(returned === get_values(logweight(smps[1])), "broadcast_from_root! returns the source\n")
+    pass &= check(returned === values(logweight(smps[1])), "broadcast_from_root! returns the source\n")
 
     # the array form: shared under Threads, so it is already the answer
     tally = [3, 4, 5]
@@ -138,14 +139,13 @@ end
 function test_exchange()
     pass = true
     n = 4
-    betas = set_betas(n, 0.2, 0.8, :uniform)
+    betas = collect(range(0.8, 0.2; length=n))
     smps = [_mh(100 + i, betas[i]) for i in 1:n]
     syss = [Coord(-float(i)) for i in 1:n]
     pop = Population(ThreadsBackend(), smps, syss)
 
     pass &= check(indices(pop) == collect(1:n), "the permutation starts as the identity\n")
     pass &= check(all(iszero, exchange_statistics(pop).acceptance), "no exchange attempted yet\n")
-
     for _ in 1:50
         exchange!(pop, s -> s.x)
     end
@@ -172,26 +172,51 @@ function test_exchange()
     return pass
 end
 
-# move = :states is the other convention: configurations travel, each member keeps its weight,
+# move = :systems is the other convention: systems travel, each member keeps its weight,
 # so the ladder permutation must stay the identity.
-function test_exchange_states()
+function test_exchange_systems()
     pass = true
     n = 4
-    betas = set_betas(n, 0.2, 0.8, :uniform)
+    betas = collect(range(0.8, 0.2; length=n))
     smps = [_mh(200 + i, betas[i]) for i in 1:n]
     syss = [Coord(-float(i)) for i in 1:n]
     pop = Population(ThreadsBackend(), smps, syss)
 
     for _ in 1:20
-        exchange!(pop, s -> s.x; move=:states)
+        exchange!(pop, s -> s.x; move=:systems)
     end
-    pass &= check(indices(pop) == collect(1:n), ":states leaves the permutation alone\n")
+    pass &= check(indices(pop) == collect(1:n), ":systems leaves the permutation alone\n")
     pass &= check(sort([coef(logweight(a)) for a in samplers(pop)]) == sort([-b for b in betas]),
-                  ":states leaves each member on its own weight\n")
+                  ":systems leaves each member on its own weight\n")
     pass &= check(sort([s.x for s in systems(pop)]) == sort([-float(i) for i in 1:n]),
-                  ":states permutes the configurations\n")
-    pass &= check(sum(exchange_statistics(pop).attempts) > 0, ":states still tallies attempts\n")
+                  ":systems permutes the systems\n")
+    pass &= check(sum(exchange_statistics(pop).attempts) > 0, ":systems still tallies attempts\n")
     return pass
+end
+
+function test_exchange_systems_with_composite_logweights()
+    bins = 0.0:1.0:3.0
+    h1 = BinnedLogWeight(:H, BinnedObject(bins, 0.0))
+    h2 = BinnedLogWeight(:H, BinnedObject(bins, 0.0))
+    values(h1)[1:2] .= (1.0, 2.0)
+    values(h2)[1:2] .= (3.0, 4.0)
+    lw1 = LinearLogWeight(:E, -1.0) + h1
+    lw2 = LinearLogWeight(:E, -0.5) + h2
+    smps = [
+        MetropolisSampler(MersenneTwister(1), lw1),
+        MetropolisSampler(MersenneTwister(2), lw2),
+    ]
+    syss = [Coord(2.0), Coord(1.0)]
+    pop = Population(ThreadsBackend(), smps, syss)
+
+    @test logweight(lw1, (E=2.0, H=0.5)) == -1.0
+    exchange!(pop, c -> (E=c.x, H=0.5); move=:systems)
+
+    @test logweight(smps[1]) === lw1
+    @test logweight(smps[2]) === lw2
+    @test systems(pop)[1].x == 1.0
+    @test systems(pop)[2].x == 2.0
+    return true
 end
 
 # A measurement that belongs to a ladder position rather than to a member: record the index
@@ -253,7 +278,7 @@ function test_wham_population()
     pass = true
     spectrum = -20:2:20
     lng(e) = -0.004 * e^2
-    wins = split_support(spectrum, 3, 0.5)
+    wins = split_domain(spectrum, 3, 0.5)
     smps = [MetropolisHastingsSampler(MersenneTwister(w),
                 WangLandauEnsemble(wins[w]; boundary = NegInfBoundary())) for w in 1:3]
     pop = Population(ThreadsBackend(), smps)
@@ -261,7 +286,7 @@ function test_wham_population()
     for (w, sampler) in enumerate(smps)
         for e in wins[w]
             logweight(sampler)[e] = -lng(e)
-            MonteCarloX.histogram(sampler)[e] = 1000.0
+            MonteCarloX.histogram(logweight(sampler))[e] = 1000.0
         end
     end
 
@@ -278,7 +303,8 @@ end
     @test test_with_parallel_and_on_root()
     @test test_collectives_contract()
     @test test_exchange()
-    @test test_exchange_states()
+    @test test_exchange_systems()
+    @test test_exchange_systems_with_composite_logweights()
     @test test_trace_grouping()
     @test test_with_parallel_combine()
     @test test_wham_population()

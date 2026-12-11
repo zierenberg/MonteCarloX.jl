@@ -13,7 +13,7 @@ parallel tempering simulations.
 rt = Roundtrips(-100.0, 0.0)
 for step in 1:N
     spin_flip!(sys, sampler)
-    update!(rt, energy(sys))
+    record!(rt, energy(sys))
 end
 rt.count  # completed round trips
 ```
@@ -31,12 +31,12 @@ function Roundtrips(x_min::Real, x_max::Real)
 end
 
 """
-    update!(rt::Roundtrips, x)
+    record!(rt::Roundtrips, x)
 
 Update the round-trip counter with the current value `x`.
 Increments `rt.count` when a round trip is completed.
 """
-function update!(rt::Roundtrips, x::Real)
+function record!(rt::Roundtrips, x::Real)
     if x <= rt.x_min
         if rt.at_boundary == 1
             rt.count += 1
@@ -60,35 +60,48 @@ end
 # ── Histogram flatness ─────────────────────────────────────────────────────────
 
 """
+    flatness(counts::AbstractVector; criterion=:max_over_mean)
     flatness(histogram::BinnedObject, x_min, x_max; criterion=:max_over_mean)
 
-Compute flatness ratio of occupied bins in `[x_min, x_max]`.
-Returns a ratio >= 1.0 where 1.0 means perfectly flat.
+Flatness ratio of the counts, `>= 1`, with `1` perfectly flat. `Inf` when nothing was sampled.
+
+**An empty bin counts.** It is a bin the walker has not reached, so it makes the histogram
+unflat -- infinitely so under `:mean_over_min`, where the minimum is zero. That is what the
+measure is for: a histogram covering three bins of thirty is not flat, it is unfinished.
+
+Which bins are *expected* is the caller's to say, since only the model knows. Give a coordinate
+domain, or index the counts yourself when the expected bins are not an interval -- a spectrum
+with unreachable energies, say:
+
+```julia
+flatness(Histogram(sampler).weights[isfinite.(values(exact))])
+```
 
 # Criteria
-- `:max_over_mean` — `max(h) / mean(h)` over occupied bins
-- `:mean_over_min` — `mean(h) / min(h)` over occupied bins
+- `:max_over_mean` — `max(h) / mean(h)`; a hole lowers the mean, so the ratio grows with the
+  fraction of empty bins
+- `:mean_over_min` — `mean(h) / min(h)`; one empty bin gives `Inf`, so convergence requires every
+  expected bin to be reached
 """
 function flatness(histogram::BinnedObject, x_min::Real, x_max::Real; criterion::Symbol=:max_over_mean)
-    cs = get_centers(histogram, 1)
+    cs = centers(histogram, 1)
     n = length(cs)
     idx_left = clamp(searchsortedfirst(cs, x_min), 1, n)
     idx_right = clamp(searchsortedlast(cs, x_max), 1, n)
     idx_left <= idx_right || throw(ArgumentError("range does not overlap any bin centers"))
+    return flatness(view(histogram.values, idx_left:idx_right); criterion)
+end
 
-    occupied = Float64[]
-    @inbounds for i in idx_left:idx_right
-        h = histogram.values[i]
-        if h > 0
-            push!(occupied, h)
-        end
-    end
-    isempty(occupied) && return Inf
-
+function flatness(counts::AbstractVector; criterion::Symbol=:max_over_mean)
+    isempty(counts) && throw(ArgumentError("no bins to measure"))
+    total = sum(counts)
+    total > 0 || return Inf                      # nothing sampled yet: maximally unflat
+    average = total / length(counts)
     if criterion === :max_over_mean
-        return maximum(occupied) / mean(occupied)
+        return maximum(counts) / average
     elseif criterion === :mean_over_min
-        return mean(occupied) / minimum(occupied)
+        lo = minimum(counts)
+        return lo > 0 ? average / lo : Inf       # a bin never reached
     else
         throw(ArgumentError("unsupported criterion=$(criterion), use :max_over_mean or :mean_over_min"))
     end

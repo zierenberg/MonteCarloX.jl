@@ -14,19 +14,15 @@ A `BinnedObject` carries a binning and one value per bin; tabulated log-weights 
 visit histograms are both built on it.
 ```@docs
 BinnedObject
-DiscreteBinning
-ContinuousBinning
-ArbitraryContinuousBinning
 AbstractBoundary
 ErrorBoundary
 NegInfBoundary
 ZeroBoundary
-get_centers(bo::BinnedObject, dim::Int=1)
-get_edges
-get_values(bo::BinnedObject)
-set!
-support
-split_support
+centers
+domain
+edges
+values(bo::BinnedObject)
+split_domain
 Base.zero(lw::BinnedObject)
 ```
 
@@ -48,15 +44,11 @@ reset!(a::AdaptiveStep)
 
 ## Monitoring
 ```@docs
-flatness
 Roundtrips
-update!(rt::Roundtrips, x::Real)
+record!(rt::Roundtrips, x::Real)
 ```
 
 ## Numeric support
 ```@docs
-log_sum
-binary_search
 MonteCarloX.logistic
-kldivergence
 ```

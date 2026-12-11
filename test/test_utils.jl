@@ -1,5 +1,6 @@
 using MonteCarloX
 import MonteCarloX: logistic
+import MonteCarloX: log_sum, binary_search
 using StatsBase
 using Test
 

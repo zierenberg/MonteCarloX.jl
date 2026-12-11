@@ -17,7 +17,7 @@ samples by rung.
 ```julia
 function main(backend = init(:threads))
     nreplicas = 4
-    betas = set_betas(nreplicas, 0.3, 0.7, :uniform)
+    betas = collect(range(0.7, 0.3; length=nreplicas))
     alg_list = [MetropolisSampler(Xoshiro(i), BoltzmannEnsemble(β = betas[i]))
                 for i in distribute(nreplicas, backend)]
     sys_list = [init!(IsingSystem([8, 8]), :random; rng = alg.rng) for alg in alg_list]
@@ -48,7 +48,7 @@ on the root, and the result is distributed back to members.
 ```julia
 function main(backend = init(:threads))
     nreplicas = 2
-    bins = get_centers(logdos_exact_ising2D(8))
+    bins = centers(logdos_exact_ising2D(8))
     alg_list = [MetropolisHastingsSampler(Xoshiro(i), MulticanonicalEnsemble(bins))
                 for i in distribute(nreplicas, backend)]
     sys_list = [init!(IsingSystem([8, 8]), :random; rng = alg.rng) for alg in alg_list]
@@ -60,12 +60,12 @@ function main(backend = init(:threads))
         end
         merge_statistics!(pop)
         on_root(pop) do i, sys, alg
-            update_logweight!(alg; mode = :simple)
+            adapt!(alg; mode = :simple)
         end
         distribute_logweight!(pop)
     end
     return on_root(pop) do i, sys, alg
-        -get_values(logweight(alg))
+        -values(logweight(alg))
     end
 end
 

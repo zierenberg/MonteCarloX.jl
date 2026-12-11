@@ -1,6 +1,7 @@
 using MonteCarloX
 using Random
 using Test
+import MonteCarloX: total_rate
 
 @testset "EventRateTree (Fenwick)" begin
     @testset "construction & indexing" begin
@@ -68,10 +69,10 @@ using Test
         sampler = Gillespie(MersenneTwister(7))
         h = EventRateTree(3)
         h[1] = 1.0; h[2] = 0.0; h[3] = 3.0
-        dt, ev = next(sampler, h)
+        dt, ev = step!(sampler, h)
         @test dt > 0 && isfinite(dt)
         @test ev in (1, 3)                      # event 2 has zero rate
         t_new, _ = step!(sampler, h)
-        @test t_new > 0 && sampler.steps == 1
+        @test t_new > 0 && sampler.steps == 2
     end
 end

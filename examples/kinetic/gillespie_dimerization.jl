@@ -73,8 +73,8 @@ sys1  = ReversibleDimerModel(30, 20, 0, 0.01, 0.5)
 kmc1  = Gillespie(Xoshiro(23))
 meas1 = make_measurements()
 
-measure!(meas1, sys1, kmc1.time)        ## record initial state
-while kmc1.time <= T
+measure!(meas1, sys1, time(kmc1))        ## record initial state
+while time(kmc1) <= T
     t_new, event = step!(kmc1, t -> reaction_rates(sys1, t))
     measure!(meas1, sys1, t_new)        ## before modify!
     modify!(sys1, event, t_new)         ## fire the channel
@@ -101,8 +101,8 @@ src   = ReactionEvents(sys2, propensity)
 kmc2  = Gillespie(Xoshiro(23))
 meas2 = make_measurements()
 
-measure!(meas2, sys2, kmc2.time)
-while kmc2.time <= T
+measure!(meas2, sys2, time(kmc2))
+while time(kmc2) <= T
     t_new, event = step!(kmc2, src)
     measure!(meas2, sys2, t_new)
     modify!(src, event, t_new)

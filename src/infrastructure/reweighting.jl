@@ -74,7 +74,7 @@ reweight(args, (source, target)::Pair) = reweight(args, source, target)
     reweight(logdensity::BinnedObject, logw::AbstractVector) -> ImportanceWeights
 
 Per-bin importance weights from a binned log-density (e.g. a log-DOS) and an additional
-log-weight aligned with `get_centers(logdensity)`: `gᵢ = logdensity.values[i] + logw[i]`.
+log-weight aligned with `centers(logdensity)`: `gᵢ = logdensity.values[i] + logw[i]`.
 Bins with non-finite log-density (`NaN` or `-Inf`, marking empty or forbidden bins)
 receive zero weight.
 
@@ -83,7 +83,7 @@ log-DOS read
 
 ```julia
 logdos = logdos_exact_ising2D(L)
-E      = get_centers(logdos)
+E      = centers(logdos)
 P      = weights(reweight(logdos, -β .* E))   # P(E), sums to 1
 mean_E = mean(E, P)
 ```
@@ -172,13 +172,13 @@ function wham(histograms::AbstractVector{<:BinnedObject}, sources::AbstractVecto
     # common grid, and outside its own slice a source has no counts and `-Inf` bias, so it drops
     # out of both sums on its own. Nothing has to be padded by the caller -- the counts matrix is
     # assembled on the union of the bin centres, zero where a histogram has no bin.
-    centers = sort!(unique(reduce(vcat, (Float64.(get_centers(h)) for h in histograms))))
-    counts = zeros(Float64, length(centers), length(histograms))
+    grid = sort!(unique(reduce(vcat, (Float64.(centers(h)) for h in histograms))))
+    counts = zeros(Float64, length(grid), length(histograms))
     for (j, h) in enumerate(histograms)
-        cs = Float64.(get_centers(h))
-        lo = searchsortedfirst(centers, first(cs))
+        cs = Float64.(centers(h))
+        lo = searchsortedfirst(grid, first(cs))
         hi = lo + length(cs) - 1
-        (hi <= length(centers) && centers[lo:hi] == cs) || throw(DimensionMismatch(
+        (hi <= length(grid) && grid[lo:hi] == cs) || throw(DimensionMismatch(
             "histogram $j does not sit on the same grid as the others: its bin centres are not " *
             "a contiguous run of the shared grid"))
         counts[lo:hi, j] = Float64.(h.values)
@@ -187,7 +187,7 @@ function wham(histograms::AbstractVector{<:BinnedObject}, sources::AbstractVecto
     totals = vec(sum(counts; dims=1))
     any(iszero, totals) && throw(ArgumentError("histograms must contain at least one sample each"))
     observed = vec(sum(counts; dims=2)) .> 0
-    x = centers[observed]
+    x = grid[observed]
     counts = counts[observed, :]
     log_sources = [_as_logweight(source) for source in sources]
     log_bias = [logweight(source, xᵢ) for xᵢ in x, source in log_sources]
@@ -198,12 +198,19 @@ function wham(histograms::AbstractVector{<:BinnedObject}, sources::AbstractVecto
     Δ = Inf
     for _ in 1:(auto ? max_iters : n_iters)
         for i in eachindex(x)
-            log_g[i] = log(sum(counts[i, :])) -
-                log_sum([log(totals[j]) + log_bias[i, j] - log_z[j] for j in eachindex(sources)])
+            denominator = -Inf
+            @inbounds for j in eachindex(sources)
+                denominator = log_sum(denominator,
+                    log(totals[j]) + log_bias[i, j] - log_z[j])
+            end
+            log_g[i] = log(sum(counts[i, :])) - denominator
         end
         Δ = 0.0
         for j in eachindex(sources)
-            z = log_sum(log_g .+ log_bias[:, j])
+            z = -Inf
+            @inbounds for i in eachindex(x)
+                z = log_sum(z, log_g[i] + log_bias[i, j])
+            end
             Δ = max(Δ, abs(z - log_z[j]))
             log_z[j] = z
         end

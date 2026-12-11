@@ -150,13 +150,13 @@ end
 function test_tau_int_estimator()
     pass = true
 
-    pass &= check(integrated_autocorrelation_time(fill(1.0, 64)) == 0.5, "constant signal tau_int == 0.5\n")
+    pass &= check(tau_int(fill(1.0, 64)) == 0.5, "constant signal tau_int == 0.5\n")
     pass &= check(tau_int(fill(1.0, 64)) == 0.5, "tau_int alias works\n")
 
     rng = MersenneTwister(123)
 
     white = randn(rng, 4_000)
-    tau_white = integrated_autocorrelation_time(white)
+    tau_white = tau_int(white)
     pass &= check(0.5 <= tau_white <= 2.0, "white noise tau_int near 0.5\n")
 
     phi = 0.8
@@ -168,18 +168,18 @@ function test_tau_int_estimator()
         ar[t] = phi * ar[t - 1] + noise_scale * randn(rng)
     end
 
-    tau_ar = integrated_autocorrelation_time(ar)
+    tau_ar = tau_int(ar)
     pass &= check(2.5 <= tau_ar <= 7.0, "AR(1) tau_int in expected range\n")
 
-    tau_capped = integrated_autocorrelation_time(ar; max_lag=50)
+    tau_capped = tau_int(ar; max_lag=50)
     pass &= check(isfinite(tau_capped), "capped tau_int is finite\n")
     pass &= check(tau_capped >= 0.5, "capped tau_int >= 0.5\n")
 
-    threw = try; integrated_autocorrelation_time(randn(rng, 20); max_lag=11); false
+    threw = try; tau_int(randn(rng, 20); max_lag=11); false
     catch err; err isa ArgumentError; end
     pass &= check(threw, "excessive max_lag throws ArgumentError\n")
 
-    tau_batch = integrated_autocorrelation_times([randn(rng, 20)]; min_points=2, max_lag=0)
+    tau_batch = tau_int([randn(rng, 20)]; min_points=2, max_lag=0)
     pass &= check(length(tau_batch) == 1, "batch returns one element\n")
     pass &= check(isnan(tau_batch[1]), "skipped batch entry is NaN\n")
 

@@ -177,9 +177,9 @@ function kldivergence(P::Histogram, Q::Function)
 end
 
 """
-    split_support(bins, n, overlap) -> Vector
+    split_domain(bins, n, overlap) -> Vector
 
-Split the support `bins` into `n` contiguous pieces, consecutive pieces sharing `overlap` of
+Split the domain `bins` into `n` contiguous pieces, consecutive pieces sharing `overlap` of
 their width. The pieces cover all of `bins`, so they are a cover and not a partition.
 Every part has the same width, the first starts at `bins[1]` and the last ends at `bins[end]`.
 
@@ -191,13 +191,13 @@ binned log-weight takes directly — no bounds to snap, no grid to re-derive:
 
 ```julia
 spectrum = (-2L^2):4:(2L^2)
-wins = split_support(spectrum, 4, 0.8)
+wins = split_domain(spectrum, 4, 0.8)
 window_weights = [WangLandauEnsemble(w; boundary = NegInfBoundary()) for w in wins]
 ```
 
-`overlap = 0` gives pieces that merely touch. See [`support`](@ref).
+`overlap = 0` gives pieces that merely touch. See [`domain`](@ref).
 """
-function split_support(bins::AbstractVector, n::Integer, overlap::Real)
+function split_domain(bins::AbstractVector, n::Integer, overlap::Real)
     n >= 1 || throw(ArgumentError("need at least one piece, got n = $(n)"))
     0 <= overlap < 1 || throw(ArgumentError("overlap must lie in [0, 1), got $(overlap)"))
     m = length(bins)

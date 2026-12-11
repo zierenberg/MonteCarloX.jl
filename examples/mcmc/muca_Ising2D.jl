@@ -3,7 +3,7 @@
 # Multicanonical (muca) sampling [Berg & Neuhaus 1992] iteratively reshapes the sampling
 # weights until the energy histogram is flat, so a single chain visits the whole energy range
 # and the density of states ``g(E)`` can be read off from the converged weights. Each iteration
-# records a histogram and updates the weights — the local moves are ordinary Metropolis
+# isadaptive a histogram and updates the weights — the local moves are ordinary Metropolis
 # under the reshaped weight. Over the iterations the histogram flattens
 # and the estimate approaches the exact result of
 # [Beale (1996)](https://doi.org/10.1103/PhysRevLett.76.78). Full references are listed at the
@@ -20,7 +20,7 @@ L      = 8
 n_iter = 10
 nothing # hide
 
-# Each iteration thermalizes, records a histogram over the visited energies, and
+# Each iteration thermalizes, isadaptive a histogram over the sampled energies, and
 # refines the log-weights toward a flat histogram — keeping every iteration's
 # histogram and weights so we can watch the convergence.
 # One sweep is one attempted flip per site; the function barrier keeps the hot loop
@@ -29,7 +29,7 @@ sweep!(sys, mcmc, n_sweeps) =
     (for _ in 1:n_sweeps, _ in 1:length(sys.spins); spin_flip!(sys, mcmc); end)
 
 if rerun || !isfile(lw_file)                                    # hide
-E   = get_centers(logdos_exact_ising2D(L))
+E   = centers(logdos_exact_ising2D(L))
 sys = IsingSystem([L, L])
 init!(sys, :random, rng = Xoshiro(1000))
 mcmc = MetropolisHastingsSampler(Xoshiro(1000), MulticanonicalEnsemble(E))
@@ -40,9 +40,9 @@ for it in 1:n_iter
     sweep!(sys, mcmc, 1_000)
     reset!(mcmc)
     sweep!(sys, mcmc, 100_000)
-    update_logweight!(mcmc;  mode = :simple)
-    W[:, it] = get_values(logweight(mcmc))
-    H[:, it] = get_values(MonteCarloX.histogram(mcmc))
+    adapt!(logweight(mcmc); mode = :simple)
+    W[:, it] = values(logweight(mcmc))
+    H[:, it] = Histogram(mcmc).weights
 end
 
 header = permutedims(["E"; ["iter$(it)" for it in 1:n_iter]])   # hide
@@ -60,11 +60,11 @@ nothing # hide
 # The estimated log density of states is ``-\log W(E)`` (anchored at ``E=0``),
 # compared against the exact result; the error per iteration measures convergence.
 exact  = logdos_exact_ising2D(L)
-exact.values .-= exact[0]
-finite = isfinite.(exact.values)
+values(exact) .-= exact[0]
+finite = isfinite.(values(exact))
 i0     = findfirst(==(0.0), E)
 logg(w) = (g = -w; g .-= g[i0]; g[.!finite] .= NaN; g)
-rmse(w) = sqrt(mean((logg(w)[finite] .- exact.values[finite]) .^ 2))
+rmse(w) = sqrt(mean((logg(w)[finite] .- values(exact)[finite]) .^ 2))
 nothing # hide
 
 # Over the iterations the histograms flatten (left), the estimated log-DOS
@@ -80,7 +80,7 @@ p2 = plot(xlabel = "E", ylabel = "log g(E)", title = "estimated DOS", legend = f
 for it in 1:n_iter
     plot!(p2, E, logg(W[:, it]); lw = 2, color = cols[it])
 end
-plot!(p2, E, exact.values; lw = 2, color = :black, ls = :dash)
+plot!(p2, E, values(exact); lw = 2, color = :black, ls = :dash)
 
 p3 = scatter(1:n_iter, [rmse(W[:, it]) for it in 1:n_iter];
              xlabel = "iteration", ylabel = "RMSE", title = "convergence",
@@ -107,7 +107,7 @@ plot(p1, p2, p3; layout = (1, 3), size = (1100, 300), margin = 4Plots.mm)
 
 threads_file = joinpath(datadir, "muca_Ising2D_threads.tsv")       # hide
 tsv_header   = permutedims(["E"; ["iter$(it)" for it in 1:n_iter]]) # hide
-E_bins       = get_centers(logdos_exact_ising2D(L))                 # hide
+E_bins       = centers(logdos_exact_ising2D(L))                 # hide
 if Threads.nthreads() > 1 && (rerun || !isfile(threads_file))      # hide
 backend  = init(:threads)
 nreplicas = size(backend)                              # one replica per worker, our choice
@@ -124,8 +124,8 @@ for it in 1:n_iter
     end
     merge_statistics!(pop)                                # collect histograms on the root
     on_root(pop) do i, sys, mcmc
-        update_logweight!(mcmc; mode = :simple)
-        W_par[:, it] = get_values(logweight(mcmc))
+        adapt!(logweight(mcmc); mode = :simple)
+        W_par[:, it] = values(logweight(mcmc))
     end
     distribute_logweight!(pop)                            # broadcast refined weights back
 end
@@ -157,8 +157,8 @@ for it in 1:n_iter
     end
     merge_statistics!(pop)                                # MPI reduction to the root
     on_root(pop) do i, sys, mcmc
-        update_logweight!(mcmc; mode = :simple)
-        W_par[:, it] = get_values(logweight(mcmc))
+        adapt!(logweight(mcmc); mode = :simple)
+        W_par[:, it] = values(logweight(mcmc))
     end
     distribute_logweight!(pop)                            # MPI broadcast
 end

@@ -19,7 +19,7 @@
 
 # What a single-site flip changes, by name. The system owns the caches; the move owns the
 # delta rules, because only the move knows what it perturbs. The log-weight says which names it
-# needs (`terms`, `obsname`, `islinear`), so nothing unasked-for is computed -- all resolved at
+# needs (`logweight_terms`, `obsname`, `islinear`), so nothing unasked-for is computed -- all resolved at
 # compile time from the log-weight's type.
 #
 # `:arg` is MonteCarloX's unnamed default and means "the natural coordinate of this system",
@@ -55,7 +55,7 @@ end
 
 # Build exactly the deltas this log-weight declares, named by observable.
 @inline flip_deltas(lw, sys, site, s_new, δs) =
-    NamedTuple{observables(lw)}(map(t -> flip_entry(t, sys, site, s_new, δs), terms(lw)))
+    NamedTuple{observables(lw)}(map(t -> flip_entry(t, sys, site, s_new, δs), logweight_terms(lw)))
 
 # Apply a proposed new state at `site` through the shared hooks (delta_interactions → accept → modify!).
 @inline function _flip!(sys, sampler::AbstractAcceptSampler, site, s_new)

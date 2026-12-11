@@ -21,7 +21,7 @@ T = 10.0
 kmc = Gillespie(Xoshiro(7))
 arrivals = Float64[]
 
-while kmc.time < T
+while time(kmc) < T
     t_new, event = step!(kmc, [λ])
     push!(arrivals, t_new)
 end
@@ -40,7 +40,7 @@ println("\nBenchmark: step! interface")
 @btime begin
     kmc = Gillespie(Xoshiro(7))
     arr = Float64[]
-    while kmc.time < $T
+    while time(kmc) < $T
         t_new, _ = step!(kmc, [$λ])
         push!(arr, t_new)
     end
@@ -77,7 +77,7 @@ T      = 20.0
 counts = zeros(Int, 2)
 event_times = Float64[]
 
-while kmc.time < T
+while time(kmc) < T
     t_new, event = step!(kmc, rate_fn)
     isnothing(event) && break
     counts[event] += 1
@@ -86,7 +86,7 @@ end
 
 println("Total events    : ", kmc.steps)
 println("Channel counts  : ", counts)
-println("Final time      : ", round(kmc.time; digits=3))
+println("Final time      : ", round(time(kmc); digits=3))
 
 # ## Visualisation
 #

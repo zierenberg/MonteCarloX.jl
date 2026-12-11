@@ -22,7 +22,7 @@ the statistics gathered since the last reset are discarded.
 """
 @inline function reset!(sampler::AbstractMarkovChainSampler)
     _reset!(sampler)
-    foreach(reset!, filter(records, terms(logweight(sampler))))
+    foreach(reset!, filter(isadaptive, logweight_terms(logweight(sampler))))
     return nothing
 end
 
@@ -31,7 +31,7 @@ end
 @inline _single_observable(sampler) =
     allequal(observables(logweight(sampler))) ? nothing : throw(ArgumentError(
         "this target spans $(observables(logweight(sampler))); name the observable, " *
-        "e.g. histogram(sampler, :$(first(observables(logweight(sampler)))))"))
+        "e.g. Histogram(sampler, :$(first(observables(logweight(sampler)))))"))
 
 """
     logweight(sampler, obs::Symbol)
@@ -39,58 +39,41 @@ end
 The log-weight acting on `obs`. Errors if there is none, or more than one.
 """
 function logweight(sampler::AbstractSampler, obs::Symbol)
-    sel = filter(t -> obsname(t) === obs, terms(logweight(sampler)))
+    sel = filter(t -> obsname(t) === obs, logweight_terms(logweight(sampler)))
     isempty(sel) && throw(ArgumentError(
         "no log-weight on :$obs; observables are $(observables(logweight(sampler)))"))
     length(sel) == 1 || throw(ArgumentError(
-        "$(length(sel)) log-weights act on :$obs; reach them with terms(logweight(sampler))"))
+        "$(length(sel)) log-weights act on :$obs; reach them with logweight_terms(logweight(sampler))"))
     return only(sel)
 end
 
-_recorders(sampler::AbstractMarkovChainSampler) = filter(records, terms(logweight(sampler)))
-
-function _recorder(sampler::AbstractMarkovChainSampler)
-    _single_observable(sampler)
-    rec = _recorders(sampler)
-    isempty(rec) && throw(ArgumentError("$(typeof(sampler)) carries no adaptive log-weight"))
-    return only(rec)
+function _adaptive_logweight(sampler::AbstractMarkovChainSampler,
+                             obs::Union{Nothing,Symbol}=nothing)
+    adaptive = filter(isadaptive, logweight_terms(logweight(sampler)))
+    isempty(adaptive) && throw(ArgumentError(
+        "$(typeof(sampler)) carries no adaptive log-weight"))
+    if obs === nothing
+        _single_observable(sampler)
+        length(adaptive) == 1 ||
+            throw(ArgumentError("target carries multiple adaptive log-weights; name one"))
+        return only(adaptive)
+    end
+    selected = filter(t -> obsname(t) === obs, adaptive)
+    isempty(selected) && throw(ArgumentError(
+        ":$obs is not adaptive; it carries no statistics"))
+    length(selected) == 1 || throw(ArgumentError(
+        "$(length(selected)) adaptive log-weights act on :$obs"))
+    return only(selected)
 end
 
-function _recorder(sampler::AbstractMarkovChainSampler, obs::Symbol)
-    lw = logweight(sampler, obs)
-    records(lw) || throw(ArgumentError(":$obs is not adaptive; it carries no statistics"))
-    return lw
-end
-
-for f in (:histogram, :visited, :gain, :table, :support)
-    @eval $f(sampler::AbstractMarkovChainSampler) = $f(_recorder(sampler))
-    @eval $f(sampler::AbstractMarkovChainSampler, obs::Symbol) = $f(_recorder(sampler, obs))
-end
-
-set_gain!(sampler::AbstractMarkovChainSampler, value::Real) = set_gain!(_recorder(sampler), value)
-set_gain!(sampler::AbstractMarkovChainSampler, obs::Symbol, value::Real) =
-    set_gain!(_recorder(sampler, obs), value)
-update_gain!(sampler::AbstractMarkovChainSampler; kwargs...) =
-    update_gain!(_recorder(sampler); kwargs...)
-update_gain!(sampler::AbstractMarkovChainSampler, obs::Symbol; kwargs...) =
-    update_gain!(_recorder(sampler, obs); kwargs...)
-set_logweight!(sampler::AbstractMarkovChainSampler, args...; kwargs...) =
-    set_logweight!(_recorder(sampler), args...; kwargs...)
+StatsBase.Histogram(sampler::AbstractMarkovChainSampler) =
+    StatsBase.Histogram(_adaptive_logweight(sampler))
+StatsBase.Histogram(sampler::AbstractMarkovChainSampler, obs::Symbol) =
+    StatsBase.Histogram(_adaptive_logweight(sampler, obs))
 
 """
-    records(sampler) -> Bool
+    isadaptive(sampler) -> Bool
 
 Whether the sampler.s target carries an adaptive log-weight.
 """
-records(sampler::AbstractMarkovChainSampler) = records(logweight(sampler))
-
-"""
-    update_logweight!(sampler; kwargs...)
-    update_logweight!(sampler, obs::Symbol; kwargs...)
-
-Refine the adaptive log-weight. The unnamed form needs a single-observable target.
-"""
-update_logweight!(sampler::AbstractMarkovChainSampler; kwargs...) =
-    update_logweight!(_recorder(sampler); kwargs...)
-update_logweight!(sampler::AbstractMarkovChainSampler, obs::Symbol; kwargs...) =
-    update_logweight!(_recorder(sampler, obs); kwargs...)
+isadaptive(sampler::AbstractMarkovChainSampler) = isadaptive(logweight(sampler))

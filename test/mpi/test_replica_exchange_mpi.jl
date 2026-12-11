@@ -8,6 +8,7 @@
 # >=2 ranks and exits non-zero on any failed assertion.
 
 using MPI
+using StatsBase: coef
 using MonteCarloX
 using Random
 
@@ -149,6 +150,27 @@ end
 allcoefs = gather_to_root(pt2, coefs)
 if MonteCarloX.is_root(pt2)
     chk(sort(allcoefs) ≈ sort(-betas2), "the full set of log-weights survived the exchanges")
+end
+
+# ---- moving systems keeps weights in place, including across ranks ----
+smps3 = [MetropolisSampler(MersenneTwister(700 + i), BoltzmannEnsemble(β = betas2[i]))
+         for i in mine2]
+pt3 = Population(backend, smps3, [Ref(-float(i)) for i in mine2])
+for _ in 1:4
+    exchange!(pt3, r -> r[]; move=:systems)
+end
+chk(indices(pt3) == collect(1:nmem), "system moves leave the ladder permutation alone")
+local_coefs = [coef(logweight(a)) for a in samplers(pt3)]
+chk(all(local_coefs[k] ≈ -betas2[members(pt3)[k]] for k in eachindex(local_coefs)),
+    "system moves leave log-weights with their members")
+local_systems = fill(NaN, nmem)
+for (k, i) in enumerate(members(pt3))
+    local_systems[i] = systems(pt3)[k][]
+end
+all_systems = gather_to_root(pt3, local_systems)
+if MonteCarloX.is_root(pt3)
+    chk(sort(all_systems) ≈ sort(-float.(1:nmem)),
+        "remote system moves preserve the system multiset")
 end
 
 # ---- global pass/fail: every rank must pass ----

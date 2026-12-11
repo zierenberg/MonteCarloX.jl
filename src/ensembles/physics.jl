@@ -51,13 +51,13 @@ end
 
 #### Generalized ensembles ####
 #
-# Each is an AdaptiveLogWeight: the same table and statistics, a different protocol.
+# Each is an AdaptiveLogWeight: binned log-weights, histogram, and a protocol.
 
 """
     MulticanonicalEnsemble([obs,] bins; init=0.0, mode=:simple, smooth_window=0, warn_overwrite=true)
 
 Flat-histogram ensemble learned iteratively (Berg-Neuhaus): sample under the current weights,
-then `update_logweight!` reshapes them from the recorded histogram, and `reset!` clears it
+then `adapt!` reshapes them from the recorded histogram, and `reset!` clears it
 between iterations. The converged weights are `-ln g` up to a constant.
 """
 function MulticanonicalEnsemble(obs::Symbol, bins; init::Real = 0.0, mode::Symbol = :simple,
@@ -65,28 +65,28 @@ function MulticanonicalEnsemble(obs::Symbol, bins; init::Real = 0.0, mode::Symbo
     t = bins isa BinnedLogWeight ? bins :
         BinnedLogWeight(obs, bins isa BinnedObject ? bins :
                              BinnedObject(bins, float(init); boundary = NegInfBoundary()))
-    n = length(get_values(t))
-    return AdaptiveLogWeight(t, VisitHistogram(zero(table(t))),
+    n = length(values(t))
+    return AdaptiveLogWeight(t, zero(t.logweight),
                              Multicanonical(n; mode, smooth_window); warn_overwrite)
 end
 MulticanonicalEnsemble(bins; kwargs...) = MulticanonicalEnsemble(DEFAULT_OBSERVABLE, bins; kwargs...)
 
-# Explicit statistics buffer, e.g. to share or pre-seed it.
-function MulticanonicalEnsemble(obs::Symbol, table::BinnedObject, counts::BinnedObject;
+# Explicit histogram buffer, e.g. to share or pre-seed it.
+function MulticanonicalEnsemble(obs::Symbol, logweight::BinnedObject, histogram::BinnedObject;
                                 mode::Symbol = :simple, smooth_window::Integer = 0,
                                 warn_overwrite::Bool = true)
-    t = BinnedLogWeight(obs, table)
-    return AdaptiveLogWeight(t, VisitHistogram(counts),
-                             Multicanonical(length(get_values(t)); mode, smooth_window); warn_overwrite)
+    t = BinnedLogWeight(obs, logweight)
+    return AdaptiveLogWeight(t, histogram,
+                             Multicanonical(length(values(t)); mode, smooth_window); warn_overwrite)
 end
-MulticanonicalEnsemble(table::BinnedObject, counts::BinnedObject; kwargs...) =
-    MulticanonicalEnsemble(DEFAULT_OBSERVABLE, table, counts; kwargs...)
+MulticanonicalEnsemble(logweight::BinnedObject, histogram::BinnedObject; kwargs...) =
+    MulticanonicalEnsemble(DEFAULT_OBSERVABLE, logweight, histogram; kwargs...)
 
 """
     WangLandauEnsemble([obs,] bins; init=0.0, logf=1.0, power=0.5, rebase=true, boundary=ErrorBoundary())
 
 Flat-histogram ensemble learned on the fly (Wang-Landau 2001): every accepted visit lowers that
-bin by `logf`, and each `update_logweight!` shrinks `logf` by `power`.
+bin by `logf`, and each `adapt!` shrinks `logf` by `power`.
 """
 function WangLandauEnsemble(obs::Symbol, bins; init::Real = 0.0, logf::Real = 1.0,
                             power::Real = 0.5, rebase::Bool = true,
@@ -94,7 +94,7 @@ function WangLandauEnsemble(obs::Symbol, bins; init::Real = 0.0, logf::Real = 1.
     t = bins isa BinnedLogWeight ? bins :
         BinnedLogWeight(obs, bins isa BinnedObject ? bins :
                              BinnedObject(bins, float(init); boundary = boundary))
-    return AdaptiveLogWeight(t, VisitHistogram(zero(table(t))),
+    return AdaptiveLogWeight(t, zero(t.logweight),
                              WangLandau(; logf, power, rebase); warn_overwrite)
 end
 WangLandauEnsemble(bins; kwargs...) = WangLandauEnsemble(DEFAULT_OBSERVABLE, bins; kwargs...)
@@ -110,6 +110,6 @@ function SAMCEnsemble(obs::Symbol, bins; init::Real = 0.0, t0::Real = 1000.0, ζ
     t = bins isa BinnedLogWeight ? bins :
         BinnedLogWeight(obs, bins isa BinnedObject ? bins :
                              BinnedObject(bins, float(init); boundary = boundary))
-    return AdaptiveLogWeight(t, VisitHistogram(zero(table(t))), SAMC(; t0, ζ); warn_overwrite)
+    return AdaptiveLogWeight(t, zero(t.logweight), SAMC(; t0, ζ); warn_overwrite)
 end
 SAMCEnsemble(bins; kwargs...) = SAMCEnsemble(DEFAULT_OBSERVABLE, bins; kwargs...)

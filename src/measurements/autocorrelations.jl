@@ -1,5 +1,5 @@
 """
-    integrated_autocorrelation_time(samples; max_lag=nothing, c=5.0)
+    tau_int(samples; max_lag=nothing, c=5.0)
 
 Estimate the integrated autocorrelation time
 
@@ -25,11 +25,11 @@ Implementation notes:
 - Estimated integrated autocorrelation time as `Float64`.
 - Returns `0.5` for zero-variance input.
 """
-function integrated_autocorrelation_time(samples::AbstractVector{<:Real};
-                                         max_lag::Union{Nothing,Integer}=nothing,
-                                         c::Real=5.0)
+function tau_int(samples::AbstractVector{<:Real};
+                 max_lag::Union{Nothing,Integer}=nothing,
+                 c::Real=5.0)
     n = length(samples)
-    n >= 2 || throw(ArgumentError("integrated_autocorrelation_time requires at least 2 samples"))
+    n >= 2 || throw(ArgumentError("tau_int requires at least 2 samples"))
     c > 0 || throw(ArgumentError("c must be positive"))
 
     lag_cap_max = n ÷ 2
@@ -65,15 +65,15 @@ function integrated_autocorrelation_time(samples::AbstractVector{<:Real};
 end
 
 """
-    integrated_autocorrelation_times(traces; min_points=2, max_lag=nothing, c=5.0)
+    tau_int(traces; min_points=2, max_lag=nothing, c=5.0)
 
-Compute `integrated_autocorrelation_time` for each trace in `traces`.
+Compute `tau_int` for each trace in `traces`.
 Entries with fewer than `min_points` samples return `NaN`.
 """
-function integrated_autocorrelation_times(traces::AbstractVector{<:AbstractVector{<:Real}};
-                                          min_points::Integer=2,
-                                          max_lag::Union{Nothing,Integer}=nothing,
-                                          c::Real=5.0)
+function tau_int(traces::AbstractVector{<:AbstractVector{<:Real}};
+                 min_points::Integer=2,
+                 max_lag::Union{Nothing,Integer}=nothing,
+                 c::Real=5.0)
     min_points >= 2 || throw(ArgumentError("min_points must be >= 2"))
 
     taus = fill(NaN, length(traces))
@@ -94,17 +94,8 @@ function integrated_autocorrelation_times(traces::AbstractVector{<:AbstractVecto
             continue
         end
 
-        taus[i] = integrated_autocorrelation_time(trace; max_lag=local_max_lag, c=c)
+        taus[i] = tau_int(trace; max_lag=local_max_lag, c=c)
     end
 
     return taus
-end
-
-"""
-    tau_int(samples; kwargs...)
-
-Convenience wrapper for `integrated_autocorrelation_time`.
-"""
-function tau_int(samples::AbstractVector{<:Real}; kwargs...)
-    return integrated_autocorrelation_time(samples; kwargs...)
 end

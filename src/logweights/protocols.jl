@@ -39,7 +39,7 @@ Multicanonical(n::Integer; mode::Symbol = :simple, smooth_window::Integer = 0) =
     WangLandau(; logf = 1.0, power = 0.5, rebase = true)
 
 On-the-fly refinement: every accepted visit lowers that bin's weight by `logf`, and each
-iteration shrinks `logf` by `power`. `rebase` shifts the visited entries so their minimum is
+iteration shrinks `logf` by `power`. `rebase` shifts the sampled entries so their minimum is
 zero.
 """
 mutable struct WangLandau <: AbstractProtocol
@@ -51,7 +51,8 @@ end
 WangLandau(; logf::Real = 1.0, power::Real = 0.5, rebase::Bool = true) =
     WangLandau(Float64(logf), Float64(power), rebase)
 
-@inline onvisit!(p::WangLandau, table, x) = (table[x] -= p.logf; nothing)
+@inline onvisit!(p::WangLandau, table, x) =
+    (_update_bin!(v -> v - p.logf, table, x); nothing)
 
 """
     SAMC(; t0 = 1000.0, ζ = 1.0)
@@ -69,7 +70,8 @@ end
 SAMC(; t0::Real = 1000.0, ζ::Real = 1.0) = SAMC(Float64(t0), Float64(ζ), 0)
 
 @inline gain(p::SAMC) = p.t0 / max(p.t0, Float64(p.t)^p.ζ)
-@inline onvisit!(p::SAMC, table, x) = (p.t += 1; table[x] -= gain(p); nothing)
+@inline onvisit!(p::SAMC, table, x) =
+    (p.t += 1; _update_bin!(v -> v - gain(p), table, x); nothing)
 
 @inline gain(p::WangLandau) = p.logf
 

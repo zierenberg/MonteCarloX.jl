@@ -1,29 +1,40 @@
 """
-    BinnedLogWeight([obs,] table)
+    BinnedLogWeight([obs,] logweight)
 
-Tabulated log-weight over a [`BinnedObject`](@ref); `table` may also be bin edges. Indexing
-and `get_values` / `get_centers` reach the table, so the weights can be read and set in place.
+Tabulated log-weight over a [`BinnedObject`](@ref); `logweight` may also be bin edges. Indexing
+and `values` / `centers` reach the values, so the weights can be read and set in place.
 Nonlinear: acceptance needs both endpoints.
 """
-struct BinnedLogWeight{name,BO<:BinnedObject} <: AbstractLogWeight
-    table::BO
+abstract type AbstractBinnedLogWeight <: AbstractLogWeight end
+
+struct BinnedLogWeight{name,BO<:BinnedObject} <: AbstractBinnedLogWeight
+    logweight::BO
 end
 
-BinnedLogWeight(obs::Symbol, table::BinnedObject) = BinnedLogWeight{obs,typeof(table)}(table)
+BinnedLogWeight(obs::Symbol, logweight::BinnedObject) =
+    BinnedLogWeight{obs,typeof(logweight)}(logweight)
 BinnedLogWeight(obs::Symbol, bins; init::Real=0.0, boundary::AbstractBoundary=NegInfBoundary()) =
     BinnedLogWeight(obs, BinnedObject(bins, float(init); boundary=boundary))
-BinnedLogWeight(table::BinnedObject) = BinnedLogWeight(DEFAULT_OBSERVABLE, table)
+BinnedLogWeight(logweight::BinnedObject) = BinnedLogWeight(DEFAULT_OBSERVABLE, logweight)
 BinnedLogWeight(bins; kwargs...) = BinnedLogWeight(DEFAULT_OBSERVABLE, bins; kwargs...)
 
 @inline obsname(::BinnedLogWeight{name}) where {name} = name
 
-@inline logweight(lw::BinnedLogWeight, x) = lw.table(x)
+@inline logweight(lw::BinnedLogWeight, x) = lw.logweight(x)
+@inline _binned_object(lw::BinnedLogWeight) = lw.logweight
 
-@inline table(lw::BinnedLogWeight) = lw.table
-@inline Base.getindex(lw::BinnedLogWeight, x) = lw.table[x]
-@inline Base.setindex!(lw::BinnedLogWeight, v, x) = (lw.table[x] = v)
-@inline get_values(lw::BinnedLogWeight) = get_values(lw.table)
-@inline get_centers(lw::BinnedLogWeight, dim::Int=1) = get_centers(lw.table, dim)
-@inline get_edges(lw::BinnedLogWeight, dim::Int=1) = get_edges(lw.table, dim)
-@inline support(lw::BinnedLogWeight, dim::Int=1) = support(lw.table, dim)
-@inline set!(lw::BinnedLogWeight, args...; kwargs...) = set!(lw.table, args...; kwargs...)
+@inline Base.getindex(lw::AbstractBinnedLogWeight, xs::Vararg{Real,N}) where N =
+    getindex(_binned_object(lw), xs...)
+@inline Base.setindex!(lw::AbstractBinnedLogWeight, v, xs::Vararg{Real,N}) where N =
+    setindex!(_binned_object(lw), v, xs...)
+@inline Base.values(lw::AbstractBinnedLogWeight) = values(_binned_object(lw))
+@inline centers(lw::AbstractBinnedLogWeight) = centers(_binned_object(lw))
+@inline centers(lw::AbstractBinnedLogWeight, dim::Int) = centers(_binned_object(lw), dim)
+@inline edges(lw::AbstractBinnedLogWeight) = edges(_binned_object(lw))
+@inline edges(lw::AbstractBinnedLogWeight, dim::Int) = edges(_binned_object(lw), dim)
+@inline indomain(lw::AbstractBinnedLogWeight) = isfinite.(values(lw))
+@inline domain(lw::AbstractBinnedLogWeight) = domain(_binned_object(lw))
+@inline domain(lw::AbstractBinnedLogWeight, dim::Int) = domain(_binned_object(lw), dim)
+
+@inline set_values!(lw::BinnedLogWeight, args...; kwargs...) =
+    set_values!(lw.logweight, args...; kwargs...)

@@ -97,7 +97,7 @@ T = 100.0
 
 # Manual loop
 for _ in 1:10_000
-    t, event = step!(sampler, event_source(sys, sampler.time))
+    t, event = step!(sampler, event_source(sys, time(sampler)))
     event === nothing && break
     modify!(sys, event, t)
 end

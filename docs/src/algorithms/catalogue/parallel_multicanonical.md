@@ -28,16 +28,16 @@ for _ in 1:10
     end
     merge_statistics!(pop)
     on_root(pop) do _, _, sampler
-        update_logweight!(logweight(sampler); mode = :simple)
+        adapt!(logweight(sampler); mode = :simple)
     end
     distribute_logweight!(pop)
 end
-centers = get_centers(logweight(first(samplers(pop))))
-plot(centers, get_values(logweight(first(samplers(pop))));
+centers = centers(logweight(first(samplers(pop))))
+plot(centers, values(logweight(first(samplers(pop))));
      xlabel = "x", ylabel = "log bias", label = "learned bias")
 ```
 
 The correction adds the fixed target; the adaptive ensemble owns the bias.
 The fixed-length rounds illustrate the collective workflow, not convergence.
-Freeze the resulting table and reweight production samples as in
+Freeze the resulting log-weight and reweight production samples as in
 [multicanonical sampling](multicanonical.md).

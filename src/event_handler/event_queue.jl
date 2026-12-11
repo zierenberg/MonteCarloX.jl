@@ -8,7 +8,7 @@ Ordered time-event queue storing `(time, event)` tuples.
 - `getindex(event_handler, index)`
 - `popfirst!(event_handler)`
 - `add!(event_handler, tuple_time_event)`
-- `get_time(event_handler)`
+- `time(event_handler)`
 - `set_time!(event_handler, time)`
 """
 mutable struct EventQueue{T} <: AbstractEventHandlerTime{T}
@@ -24,13 +24,11 @@ end
 EventQueue{T}() where T = EventQueue{T}(0.0)
 
 """
-    get_time(event_handler) -> Float64
+    time(event_handler::EventQueue) -> Float64
 
-The queue's current clock: the time the last popped event fired at.
+The queue's current simulation time: the time at which the last event fired.
 """
-function get_time(event_handler::EventQueue)
-    return event_handler.time
-end
+Base.time(event_handler::EventQueue) = event_handler.time
 
 """
     set_time!(event_handler, time)
@@ -85,7 +83,7 @@ queue's own clock -- an event in the past is a modelling error, not something to
 """
 function add!(event_handler::EventQueue, tuple_time_event::Tuple{Float64,T}) where T
     time = first(tuple_time_event)
-    if time < event_handler.time
+    if time < Base.time(event_handler)
         throw(ErrorException("added event to queue with time in the past"))
     end
 

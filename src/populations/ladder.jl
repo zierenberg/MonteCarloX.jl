@@ -118,7 +118,7 @@ function optimize_exchange_interval!(pop::Population,
                     append!(merged[i], grouped[i])
                 end
             end
-            taus = integrated_autocorrelation_times(merged; min_points=min_points, max_lag=max_lag)
+            taus = tau_int(merged; min_points=min_points, max_lag=max_lag)
             _retune_exchange_sweeps!(sweeps_after_exchange, taus, base_sweeps, min_sweeps, max_sweeps)
         end
 
@@ -127,7 +127,7 @@ function optimize_exchange_interval!(pop::Population,
     end
 
     grouped = group_samples(local_samples, n)
-    taus = integrated_autocorrelation_times(grouped; min_points=min_points, max_lag=max_lag)
+    taus = tau_int(grouped; min_points=min_points, max_lag=max_lag)
     _retune_exchange_sweeps!(sweeps_after_exchange, taus, base_sweeps, min_sweeps, max_sweeps)
     return _local_intervals(pop, sweeps_after_exchange)
 end
@@ -150,31 +150,4 @@ function _retune_exchange_sweeps!(sweeps_after_exchange::AbstractVector{<:Intege
         sweeps_after_exchange[i] = clamp(target, min_sweeps, max_sweeps)
     end
     return sweeps_after_exchange
-end
-
-"""
-    set_betas(n, βmin, βmax, mode; T=Float64)
-
-Create a beta ladder of length `n` between `βmin` and `βmax`.
-
-Modes:
-- `:uniform`: linearly spaced from `βmax` to `βmin`.
-- `:geometric`: geometrically spaced from `βmax` to `βmin`.
-"""
-function set_betas(nreplicas::Integer,
-                   βmin::Real,
-                   βmax::Real,
-                   mode::Symbol;
-                   T::Type{<:Real}=Float64)
-    nreplicas >= 2 || throw(ArgumentError("nreplicas must be >= 2"))
-
-    vals = if mode == :uniform
-        range(float(βmax), float(βmin), length=Int(nreplicas))
-    elseif mode == :geometric
-        exp.(range(log(float(βmax)), log(float(βmin)), length=Int(nreplicas)))
-    else
-        throw(ArgumentError("unknown beta mode $(mode); use :uniform or :geometric"))
-    end
-
-    return Vector{T}(vals)
 end

@@ -35,19 +35,19 @@ e_hb   = run_chain(() -> HeatBathSampler(Xoshiro(seed); β=β))
 e_gla  = run_chain(() -> GlauberSampler(Xoshiro(seed); β=β))
 
 exact_logdos = logdos_exact_ising2D(L)
-exact_logdos.values .-= exact_logdos[0]
-log_dos = exact_logdos.values
-log_w   = log_dos .- β .* get_centers(exact_logdos)
+values(exact_logdos) .-= exact_logdos[0]
+log_dos = values(exact_logdos)
+log_w   = log_dos .- β .* centers(exact_logdos)
 finite  = isfinite.(log_w)
 log_Z   = reduce((a,b) -> a > b ? a + log1p(exp(b-a)) : b + log1p(exp(a-b)), log_w[finite])
-E_exact = get_centers(exact_logdos)
+E_exact = centers(exact_logdos)
 P_exact = zeros(length(log_w)); P_exact[finite] = exp.(log_w[finite] .- log_Z)
-edges   = get_edges(exact_logdos.bins[1])
+bin_edges = edges(exact_logdos)
 
 plt = plot(xlabel="E", ylabel="probability", title="2D Ising, L=8, β=0.44: three transition kernels",
            legend=:topright, size=(680, 380), margin=5Plots.mm)
 for (es, label, col) in [(e_meta,"Metropolis",:steelblue), (e_hb,"HeatBath",:seagreen), (e_gla,"Glauber",:darkorange)]
-    h = StatsBase.normalize(fit(StatsBase.Histogram, es, edges; closed=:left); mode=:probability)
+    h = StatsBase.normalize(fit(StatsBase.Histogram, es, bin_edges; closed=:left); mode=:probability)
     println(h.edges[1][1:end-1])
     plot!(plt, h.edges[1][1:end-1].+2, h.weights; label=label, lw=2, alpha=0.85, histogram=:step, color=col)
 end
@@ -74,14 +74,14 @@ for (k, it) in enumerate(show_iters)
     plot!(p1, E2, H2[:, it]; lw=2, color=cols2[k], label="iter $it")
 end
 
-exact2 = logdos_exact_ising2D(L); exact2.values .-= exact2[0]
-finite2 = isfinite.(exact2.values)
+exact2 = logdos_exact_ising2D(L); values(exact2) .-= exact2[0]
+finite2 = isfinite.(values(exact2))
 i0 = findfirst(==(0.0), E2)
 logg(w) = (g = -w; g .-= g[i0]; g[.!finite2] .= NaN; g)
 p2 = plot(; xlabel="E", ylabel="log g(E)", title="log-DOS estimate",
           legend=:topright, size=(420,230), smallfont...)
 plot!(p2, E2, logg(W2[:, end]); lw=2, color=:steelblue, label="MUCA, iter $n_iter2")
-plot!(p2, E2, exact2.values; lw=2, color=:black, ls=:dash, label="exact (Beale 1996)")
+plot!(p2, E2, values(exact2); lw=2, color=:black, ls=:dash, label="exact (Beale 1996)")
 plot(p1, p2; layout=(2,1), size=(420,460), dpi=220, margin=3Plots.mm)
 savefig(joinpath(outdir, "fig_muca_ising.png"))
 println("wrote fig_muca_ising.png")

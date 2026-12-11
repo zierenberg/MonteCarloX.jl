@@ -45,7 +45,7 @@ nothing # hide
 
 if rerun || !isfile(samples_file)                               # hide
 backend = ThreadsBackend()
-betas   = set_betas(nreplicas, inv(Tmax), inv(Tmin), :uniform)
+betas   = collect(range(inv(Tmin), inv(Tmax); length=nreplicas))
 chains = [MetropolisSampler(Xoshiro(seed + i), BoltzmannEnsemble(β = betas[i]))
             for i in distribute(nreplicas, backend)]
 sys_list = [init!(IsingSystem([L, L]), :random; rng = mcmc.rng) for mcmc in chains]
@@ -97,15 +97,15 @@ nothing # hide
 # ``\log w = \log g(E) - \beta E``, normalized by `weights`.
 
 logdos  = logdos_exact_ising2D(L)          # BinnedObject: centers, edges, values
-E_exact = get_centers(logdos)
-edges   = get_edges(logdos.bins[1])
+E_exact = centers(logdos)
+bin_edges = edges(logdos)
 plots = Any[]
 for (i, β) in enumerate(betas)
     p_i = plot(xlabel = "energy", ylabel = "probability",
                title = "β = $(round(β, digits = 3))", legend = :topright)
     samples_i = energy_samples[i]
     if !isempty(samples_i)
-        hist_i = fit(Histogram, samples_i, edges, closed = :left)
+        hist_i = fit(Histogram, samples_i, bin_edges, closed = :left)
         dist_i = StatsBase.normalize(hist_i; mode = :probability)
         plot!(p_i, dist_i; label = "PT", lw = 2, color = :steelblue)
     end
@@ -132,7 +132,7 @@ plot(plots...; layout = (2, 2), size = (950, 720), margin = 3Plots.mm)
 pt_threads_file = joinpath(datadir, "pt_Ising2D_threads.tsv")      # hide
 if Threads.nthreads() > 1 && (rerun || !isfile(pt_threads_file))   # hide
 backend = init(:threads)
-betas_p = set_betas(nreplicas, inv(Tmax), inv(Tmin), :uniform)
+betas_p = collect(range(inv(Tmin), inv(Tmax); length=nreplicas))
 chains = [MetropolisSampler(Xoshiro(seed + i), BoltzmannEnsemble(β = betas_p[i]))
             for i in distribute(nreplicas, backend)]
 sys_list = [init!(IsingSystem([L, L]), :random; rng = mcmc.rng) for mcmc in chains]
@@ -165,7 +165,7 @@ nothing # hide
 pt_mpi_file = joinpath(datadir, "pt_Ising2D_mpi.tsv")             # hide
 if get(ENV, "MCX_MPI", "0") == "1" && (rerun || !isfile(pt_mpi_file))  # hide
 backend = init(:MPI)
-betas_p = set_betas(nreplicas, inv(Tmax), inv(Tmin), :uniform)
+betas_p = collect(range(inv(Tmin), inv(Tmax); length=nreplicas))
 chains = [MetropolisSampler(Xoshiro(seed + i), BoltzmannEnsemble(β = betas_p[i]))
             for i in distribute(nreplicas, backend)]   # one entry: this rank owns one member
 sys_list = [init!(IsingSystem([L, L]), :random; rng = mcmc.rng) for mcmc in chains]

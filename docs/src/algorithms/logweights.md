@@ -1,3 +1,7 @@
+```@meta
+CurrentModule = MonteCarloX
+```
+
 # Log-weights and ensembles
 
 A log-weight scores a configuration up to an additive constant. Samplers use
@@ -78,7 +82,7 @@ accept!(sampler_grand, (E = ΔE, N = 1); correction = log(V) - log(N + 1))
 
 An adaptive ensemble combines a binned log-weight, a visit histogram, and an
 update protocol. It may be the whole target or an added bias. Adaptation changes
-the sampled distribution; freeze the table for production and reweight to recover
+the sampled distribution; freeze the learned log-weight for production and reweight to recover
 the original target.
 
 | Ensemble | Construction | Update |
@@ -104,26 +108,30 @@ nothing # hide
 
 ### [Multicanonical ensemble](@id multicanonical-ensemble)
 
-The weight stays fixed during each iteration. `update_logweight!` uses the recorded
+The weight stays fixed during each iteration. `adapt!` uses the recorded
 histogram; `:simple` subtracts the logarithm of each nonzero count. The alternative
 `:recursive` accumulates statistics for adjacent-bin weight differences.
 
 ```@example weights
 muca = MulticanonicalEnsemble(bins)
-set_logweight!(muca, x -> -0.4 * x)
+set_values!(muca, x -> -0.4 * x)
 extend!(muca, :low;  anchor = -1.0, slope = 0.0)
 extend!(muca, :high; anchor = 1.0, slope = 0.0)
 sampler_muca = MetropolisSampler(Xoshiro(44), muca)
 x = walk(sampler_muca, 0.0, 10_000)
-counts = get_values(MonteCarloX.histogram(muca))
-update_logweight!(muca; mode = :simple)
+counts = Histogram(muca).weights
+adapt!(muca; mode = :simple)
 reset!(muca)
 ```
 
-Here `set_logweight!` initializes the **entire** table with a Boltzmann-shaped
+Here `set_values!` initializes the **entire** log-weight with a Boltzmann-shaped
 log-weight; `extend!` writes linear tails within the existing bins, preserving
-the anchor value. It does not add bins. `get_centers`, `get_values`, and
-`visited_range` inspect the table and visits; `smooth!` smooths its slopes.
+the anchor value. It does not add bins. `centers`, `values`, and
+`sampled` inspect the log-weight and what was reached; `smooth!` smooths its slopes.
+`flatness` measures how even the counts are over the bins the target allows — `indomain`,
+the bins whose log-weight is finite — or over a `domain` you pass. Empty bins count, so
+`:mean_over_min` gives `Inf` until every allowed bin has been reached. A model with gaps in
+its spectrum sets those bins to `-Inf` and they drop out on their own.
 Repeat sampling and updating until suitably converged. The example is one
 iteration, not a convergence test. See the [complete example](catalogue/multicanonical.md).
 
@@ -140,7 +148,7 @@ ising_alg = MetropolisSampler(Xoshiro(49), ising_muca)
 for _ in 1:10_000
     spin_flip!(ising, ising_alg)
 end
-update_logweight!(ising_muca)
+adapt!(ising_muca)
 ```
 
 See the [full Ising multicanonical application](../generated/muca_Ising2D.md)
@@ -148,7 +156,7 @@ for repeated iterations and measurements.
 
 ### Wang–Landau ensemble
 
-Each visit decreases the visited bin's log-weight by `gain(wl) = log(f)`,
+Each visit decreases the sampled bin's log-weight by `gain(wl) = log(f)`,
 where `f` is the Wang–Landau modification factor. After sufficient coverage and
 histogram flatness, reduce the gain and reset the histogram:
 
@@ -156,20 +164,20 @@ histogram flatness, reduce the gain and reset the histogram:
 wl = WangLandauEnsemble(bins; logf = 0.1, boundary = NegInfBoundary())
 sampler_wl = MetropolisSampler(Xoshiro(45), wl)
 x_wl = walk(sampler_wl, 0.0, 10_000)
-counts_wl = get_values(MonteCarloX.histogram(wl))
-update_gain!(wl) # illustrative iteration; check coverage and flatness first
+counts_wl = Histogram(wl).weights
+adapt!(wl) # illustrative iteration; check coverage and flatness first
 reset!(wl)
 gain(wl)
 ```
 
 The default boundary is `ErrorBoundary()`; this example explicitly rejects moves
-outside the bins. `update_gain!` also rebases visited log-weights by default;
+outside the bins. `adapt!` also rebases sampled log-weights by default;
 use `rebase = false` to leave them unchanged. See the [complete example](catalogue/wang_landau.md).
 
 ### Stochastic approximation Monte Carlo
 
-SAMC updates each visited bin with a gain that decreases on its own schedule. It
-does not need histogram-flatness rounds or `update_logweight!`.
+SAMC updates each sampled bin with a gain that decreases on its own schedule. It
+does not need histogram-flatness rounds or `adapt!`.
 
 ```@example weights
 samc = SAMCEnsemble(bins; t0 = 1000, ζ = 1, boundary = NegInfBoundary())
@@ -180,15 +188,15 @@ gain(samc)
 
 ### Freezing and helpers
 
-Copy the table into a nonadaptive log-weight before production. When the adaptive
+Copy the adaptive term into a nonadaptive log-weight before production. When the adaptive
 term was added to a target, retain the target and use the frozen term as its bias.
 
 ```@example weights
-frozen = BinnedLogWeight(deepcopy(table(muca)))
+frozen = BinnedLogWeight(muca)
 production = MetropolisSampler(Xoshiro(47), frozen)
 ```
 
-`reset!` clears visit statistics, not the learned table. Use `reweight` with the
+`reset!` clears visit statistics, not the learned log-weight. Use `reweight` with the
 actual production source and desired target to remove the bias.
 
 ## API reference
@@ -224,29 +232,23 @@ islinear
 logweight
 logweight(lw::AbstractLogWeight)
 AdaptiveLogWeight
-records
+isadaptive
 record!
-table
-statistics
-protocol
+StatsBase.Histogram(lw::AdaptiveLogWeight)
 MonteCarloX.histogram
-MonteCarloX.visited
-d_logweight
-log_cumweight
+sampled
+indomain
+domain
+flatness
 MulticanonicalEnsemble
 WangLandauEnsemble
 SAMCEnsemble
-VisitHistogram
-Multicanonical
-WangLandau
-SAMC
-set_logweight!
-update_logweight!
+set_values!
+adapt!
 MonteCarloX.boundary_verb
 gain
 set_gain!
-update_gain!
-visited_range
+adapt!
 extend!
 smooth!
 ```

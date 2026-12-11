@@ -65,9 +65,9 @@ E_min, E_max = e_min * N, e_max * N
 mcmc = MetropolisHastingsSampler(Xoshiro(42), MulticanonicalEnsemble(E_min - N:dE:E_max + N; warn_overwrite = false))
 ens = logweight(mcmc)
 rt  = Roundtrips(E_min, E_max)
-set_logweight!(ens, E -> -E / T_max)
+set_values!(ens, E -> -E / T_max)
 
-E = collect(get_centers(MonteCarloX.histogram(ens)))
+E = collect(centers(ens))
 H = zeros(length(E), num_iter)
 W = zeros(length(E), num_iter)
 acceptrate    = zeros(num_iter)
@@ -80,15 +80,15 @@ for iter in 1:num_iter
     reset!(rt)
     for _ in 1:round(Int, sweeps_measure / num_iter * iter)
         sweep!(sys, mcmc, dx_short, dx_long)
-        update!(rt, energy(sys))
+        record!(rt, energy(sys))
     end
-    update_logweight!(ens; mode = :recursive)
+    adapt!(ens; mode = :recursive)
     extend!(ens, :high; anchor = E_max, slope = -1 / T_max)   # temperature ramps outside range
     extend!(ens, :low;  anchor = E_min, slope = -1 / T_min)
-    H[:, iter]          = get_values(MonteCarloX.histogram(ens))
-    W[:, iter]          = get_values(logweight(ens))
+    H[:, iter]          = Histogram(ens).weights
+    W[:, iter]          = values(logweight(ens))
     acceptrate[iter]    = acceptance_rate(mcmc)
-    flatness_log[iter]  = flatness(MonteCarloX.histogram(ens), E_min, E_max)
+    flatness_log[iter]  = flatness(ens, E_min:E_max)
     roundtrip_log[iter] = rt.count
 end
 

@@ -83,7 +83,7 @@ makedocs(;
             "Overview"          => "algorithms/index.md",
             "Direct Sampling"   => "algorithms/direct_sampling.md",
             "Markov Chain Monte Carlo" => "algorithms/markov_chain_monte_carlo.md",
-            "Log-weights and Ensembles" => "algorithms/logweights.md",
+            "Log-weights and Ensembles" => "algorithms/logweight.md",
             "Populations"       => "algorithms/population_monte_carlo.md",
             "Kinetic Monte Carlo" => "algorithms/kinetic_monte_carlo.md",
             "Event Handlers"    => "algorithms/event_handlers.md",

@@ -1,7 +1,7 @@
 using MonteCarloX
 using Random
 using StatsBase
-using StatsBase: normalize, kldivergence
+using StatsBase: normalize, kldivergence, coef
 using Distributions
 using Test
 
@@ -18,7 +18,7 @@ function test_mcmc_constructors()
     pass &= check(logweight(sampler) === sampler.logweight, "accessor reads the field\n")
     pass &= check(logweight(sampler)(2.0) == logdensity(2.0), "log-weight is callable\n")
     pass &= check(balance(sampler) === MetropolisBalance(), "default balance is Metropolis\n")
-    pass &= check(MonteCarloX.records(logweight(sampler)) == false, "no visit recording\n")
+    pass &= check(MonteCarloX.isadaptive(logweight(sampler)) == false, "no visit recording\n")
     pass &= check(MonteCarloX.record!(logweight(sampler), 1.0) === nothing, "record! is no-op\n")
 
     # MetropolisSampler convenience constructor with BoltzmannEnsemble

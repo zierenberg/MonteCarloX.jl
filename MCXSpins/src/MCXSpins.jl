@@ -52,7 +52,7 @@ using MonteCarloX: AbstractSystem,
 
 import MonteCarloX
 import MonteCarloX: modify!, init!, partners, local_states, local_alternatives, nsites
-import MonteCarloX: terms, obsname, observables
+import MonteCarloX: logweight_terms, obsname, observables
 using MonteCarloX: assert_linear
 
 # -- Abstractions ---------------------------------------------------------------

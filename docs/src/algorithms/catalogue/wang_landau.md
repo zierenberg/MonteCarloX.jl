@@ -31,7 +31,7 @@ for _ in 1:9
     global x
     reset!(bias)
     x, _ = walk!(sampler, x, 30_000)
-    update_gain!(bias)
+    adapt!(bias)
 end
 ```
 
@@ -40,7 +40,7 @@ criterion. In practice, check that all relevant bins are sufficiently visited an
 the histogram is flat before reducing the modification factor.
 
 ```@example wanglandau
-frozen = BinnedLogWeight(:x, deepcopy(table(bias)))
+frozen = BinnedLogWeight(bias)
 production = MetropolisSampler(rng, target + frozen)
 x, samples = walk!(production, x, 60_000)
 
@@ -60,7 +60,7 @@ plot!(p2, grid, reference; label = "target", linewidth = 2)
 plot(p1, p2; layout = (2, 1), size = (700, 600))
 ```
 
-The bounded table restricts the result to `[-3, 3]`. The second plot removes the
+The bounded log-weight restricts the result to `[-3, 3]`. The second plot removes the
 frozen bias and estimates the posterior conditional on that interval. See
-[log-weights](../logweights.md) for the adaptation rule and the
+[log-weights](../logweight.md) for the adaptation rule and the
 [application](../../generated/wl_Ising2D.md) for a physical model.

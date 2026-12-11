@@ -37,6 +37,6 @@ logdos_exact_ising2D(; L::Integer, format::Symbol=:binned) = logdos_exact_ising2
 # The canonical distribution at β is deliberately NOT wrapped in a function: it is plain
 # reweighting of the exact DOS, and should read as such at the call site —
 #     logdos = logdos_exact_ising2D(L)
-#     E = get_centers(logdos)
+#     E = centers(logdos)
 #     P = weights(reweight(logdos, -β .* E))   # P(E) at β, sums to 1
 #     mean(E, P)                               # ⟨E⟩ at β

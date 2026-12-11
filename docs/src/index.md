@@ -33,10 +33,11 @@ Physics presets build these: [`BoltzmannEnsemble`](@ref), [`MicrocanonicalEnsemb
 [`GrandCanonicalEnsemble`](@ref). Adding them composes:
 `BoltzmannEnsemble(:E, β = 1.0) + BinnedLogWeight(:M, bins)`.
 
-Some log-weights **adapt**: they record what they visit and rewrite themselves, which is what
+Some log-weights **adapt**: they record what they sample and rewrite themselves, which is what
 turns a sampler into a flat-histogram method — [`MulticanonicalEnsemble`](@ref),
-[`WangLandauEnsemble`](@ref), [`SAMCEnsemble`](@ref). They keep a
-[`MonteCarloX.histogram`](@ref) and refine on [`update_logweight!`](@ref).
+[`WangLandauEnsemble`](@ref), [`SAMCEnsemble`](@ref). They keep a histogram of what they
+sampled — `Histogram(sampler)`, a `StatsBase.Histogram` you can plot directly — and refine on
+[`adapt!`](@ref).
 
 ### 2. Sampler — *how* to move
 
@@ -84,7 +85,7 @@ log-weight — there is no separate type for each.
 
 ### 4. Measurement and analysis
 
-[`Measurements`](@ref) records named observables on a schedule; [`labels`](@ref) tags each tick
+[`Measurements`](@ref) isadaptive named observables on a schedule; [`labels`](@ref) tags each tick
 with its source so [`group_samples`](@ref) can regroup afterwards.
 [`reweight`](@ref) moves samples between log-weights, and [`wham`](@ref) solves for one
 log-density from several biased runs — including windowed ones.
@@ -96,7 +97,7 @@ of its own. Multicanonical sampling is the accept sampler with an adaptive log-w
 tempering is the same sampler in a population that exchanges log-weights.
 
 - **Markov chain Monte Carlo** — [accept and select](algorithms/markov_chain_monte_carlo.md)
-  with fixed or adaptive [log-weights](algorithms/logweights.md).
+  with fixed or adaptive [log-weights](algorithms/logweight.md).
 - **Kinetic Monte Carlo** — [continuous-time dynamics](algorithms/kinetic_monte_carlo.md) from a
   rate-based event source; `advance!` runs the event loop.
 - **Direct sampling** — [simple, importance, and rejection sampling](algorithms/direct_sampling.md).

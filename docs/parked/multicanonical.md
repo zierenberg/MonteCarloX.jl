@@ -46,7 +46,7 @@ The `Multicanonical(rng, bins)` constructor wraps a `MulticanonicalEnsemble` in 
 
 ## Weight refinement
 
-`update_logweight!(ens::MulticanonicalEnsemble; mode)` refines the tabulated weights from the accumulated histogram. Two modes:
+`adapt!(ens::MulticanonicalEnsemble; mode)` refines the tabulated weights from the accumulated histogram. Two modes:
 
 ### `:simple` — Berg-Neuhaus
 
@@ -95,7 +95,7 @@ for iter in 1:n_iter
         # propose a move; compute arg_new and arg_old (the ensemble argument, e.g. reaction coordinate), then:
         accept!(alg, arg_new, arg_old) && commit!(...)
     end
-    update_logweight!(logweight(alg); mode = iter <= 5 ? :simple : :recursive)
+    adapt!(logweight(alg); mode = iter <= 5 ? :simple : :recursive)
     reset!(alg)                     # zero histogram + accept counters
 end
 
@@ -127,7 +127,7 @@ for iter in 1:n_iter
     end
     merge_statistics!(pop)                       # histograms -> root
     on_root(pop) do i, sys, alg
-        update_logweight!(alg; mode = :recursive)
+        adapt!(alg; mode = :recursive)
     end
     distribute_logweight!(pop)                   # refined weights -> everyone
     with_parallel(pop) do i, sys, alg; reset!(alg); end
@@ -172,7 +172,7 @@ for iter in 1:30
             spins[i] = !spins[i]        # revert
         end
     end
-    update_logweight!(logweight(alg); mode = iter <= 3 ? :simple : :recursive)
+    adapt!(logweight(alg); mode = iter <= 3 ? :simple : :recursive)
     reset!(alg)
 end
 
@@ -201,7 +201,7 @@ for iter in 1:40
     for _ in 1:200_000
         spin_flip!(sys, alg)
     end
-    update_logweight!(logweight(alg); mode = iter <= 5 ? :simple : :recursive)
+    adapt!(logweight(alg); mode = iter <= 5 ? :simple : :recursive)
     reset!(alg)
 end
 ```
@@ -239,7 +239,7 @@ alg = MetropolisHastingsSampler(rng, ens)
 
 # accept! receives a tuple of sub-energies; only the muca piece is refined later
 accept!(alg, (H_pair_new, H_spin2_new), (H_pair_old, H_spin2_old))
-update_logweight!(ens.spin2; mode = :recursive)
+adapt!(ens.spin2; mode = :recursive)
 ```
 
 The composite ensemble pattern generalizes: any number of ensembles can be combined, the state passed to `accept!` is a tuple matching the components' inputs, and each component is refined independently.

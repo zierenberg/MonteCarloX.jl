@@ -82,7 +82,7 @@ function run_trajectory(rng, R0, k, mu, threshold; T_max=100_000.0)
     total = 1
     while true
         t, event = step!(mcmc, sys.rates)
-        mcmc.time > T_max && return sys.I == 0
+        time(mcmc) > T_max && return sys.I == 0
         modify!(sys, event, t)
         event == 2 && (total += 1)
         total >= threshold && return false

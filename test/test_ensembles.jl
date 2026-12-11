@@ -1,5 +1,7 @@
 using MonteCarloX
 using Test
+using StatsBase: coef
+import MonteCarloX: d_logweight
 
 struct BadEnsemble <: AbstractLogWeight end
 
@@ -12,11 +14,11 @@ function test_abstract_ensemble_constructor()
     threw = try; logweight(ens, 1.0); false; catch err; err isa MethodError; end
     pass &= check(threw, "logweight(BadEnsemble, x) is a MethodError\n")
 
-    threw = try; update_logweight!(ens); false; catch err; err isa ArgumentError; end
-    pass &= check(threw, "update_logweight!(BadEnsemble) is an ArgumentError naming records\n")
+    threw = try; adapt!(ens); false; catch err; err isa ArgumentError; end
+    pass &= check(threw, "adapt!(BadEnsemble) is an ArgumentError naming isadaptive\n")
 
-    # check default implementations of records and record!
-    pass &= check(MonteCarloX.records(ens) == false, "records(BadEnsemble) returns false\n")
+    # check default implementations of isadaptive and record!
+    pass &= check(MonteCarloX.isadaptive(ens) == false, "isadaptive(BadEnsemble) returns false\n")
     pass &= check(MonteCarloX.record!(ens, 1.0) === nothing, "record!(BadEnsemble, x) is no-op\n")
 
     return pass
@@ -65,19 +67,19 @@ function test_multicanonical_ensemble_constructor()
     bins = 0.0:1.0:4.0
     lw = BinnedObject(bins, 0.0)
     ens1 = MulticanonicalEnsemble(lw)
-    pass &= check(table(ens1) === lw, "from BinnedObject\n")
+    pass &= check(values(ens1) === values(lw), "from BinnedObject\n")
     pass &= check(MonteCarloX.histogram(ens1) isa BinnedObject, "histogram created\n")
-    pass &= check(all(iszero, get_values(MonteCarloX.histogram(ens1))), "histogram zeroed\n")
+    pass &= check(all(iszero, values(MonteCarloX.histogram(ens1))), "histogram zeroed\n")
 
     hist = BinnedObject(bins, 0.0)
     ens2 = MulticanonicalEnsemble(lw, hist)
-    pass &= check(table(ens2) === lw, "explicit logweight\n")
+    pass &= check(values(ens2) === values(lw), "explicit logweight\n")
     pass &= check(MonteCarloX.histogram(ens2) === hist, "explicit histogram\n")
 
     ens3 = MulticanonicalEnsemble(bins; init=-1.0)
-    pass &= check(records(ens3), "an adaptive log-weight always records\n")
-    pass &= check(table(ens3) isa BinnedObject, "from bins\n")
-    pass &= check(all(w -> isapprox(w, -1.0), get_values(logweight(ens3))), "from bins with init\n")
+    pass &= check(MonteCarloX.isadaptive(ens3), "an adaptive log-weight is adaptive\n")
+    pass &= check(values(ens3) isa AbstractArray, "from bins\n")
+    pass &= check(all(w -> isapprox(w, -1.0), values(logweight(ens3))), "from bins with init\n")
 
     # mismatched domains
     other_lw = BinnedObject(0.0:1.0:5.0, 0.0)
@@ -97,18 +99,18 @@ function test_wang_landau_ensemble_constructor()
     bins = 0.0:1.0:4.0
     lw = BinnedObject(bins, 0.0)
     ens1 = WangLandauEnsemble(lw)
-    pass &= check(table(ens1) === lw, "from BinnedObject\n")
+    pass &= check(values(ens1) === values(lw), "from BinnedObject\n")
     pass &= check(isapprox(gain(ens1), 1.0), "default logf=1.0\n")
 
     ens2 = WangLandauEnsemble(lw; logf=0.5)
     pass &= check(isapprox(gain(ens2), 0.5), "custom logf\n")
 
     ens3 = WangLandauEnsemble(bins)
-    pass &= check(table(ens3) isa BinnedObject, "from bins\n")
-    pass &= check(all(iszero, get_values(logweight(ens3))), "logweight zeroed\n")
+    pass &= check(values(ens3) isa AbstractArray, "from bins\n")
+    pass &= check(all(iszero, values(logweight(ens3))), "logweight zeroed\n")
 
     ens4 = WangLandauEnsemble(bins; init=-1.0)
-    pass &= check(all(w -> isapprox(w, -1.0), get_values(logweight(ens4))), "from bins with init\n")
+    pass &= check(all(w -> isapprox(w, -1.0), values(logweight(ens4))), "from bins with init\n")
 
     ens5 = WangLandauEnsemble(bins; boundary=NegInfBoundary())
     pass &= check(isinf(logweight(ens5)(10.0)) && logweight(ens5)(10.0) < 0,
@@ -179,22 +181,22 @@ end
     for constructor in (MulticanonicalEnsemble, WangLandauEnsemble, SAMCEnsemble)
         ens = constructor(-2.0:0.5:2.0)
         f(x) = -0.4 * x
-        @test set_logweight!(ens, f) === nothing
-        @test get_values(ens) ≈ f.(get_centers(ens))
+        @test set_values!(ens, f) === nothing
+        @test values(ens) ≈ f.(centers(ens))
         if constructor === MulticanonicalEnsemble
-            @test d_logweight(ens) ≈ diff(get_values(ens))
+            @test d_logweight(ens) ≈ diff(values(ens))
         end
-        @test set_logweight!(ens, (-1.0, 1.0), x -> x^2) === nothing
-        centers = get_centers(ens)
-        expected = [(-1 <= x <= 1) ? x^2 : f(x) for x in centers]
-        @test get_values(ens) ≈ expected
+        @test set_values!(ens, (-1.0, 1.0), x -> x^2) === nothing
+        bin_centers = centers(ens)
+        expected = [(-1 <= x <= 1) ? x^2 : f(x) for x in bin_centers]
+        @test values(ens) ≈ expected
         if constructor === MulticanonicalEnsemble
             @test d_logweight(ens) ≈ diff(expected)
         end
     end
 
     weights = BinnedObject(-2.0:0.5:2.0, 0.0)
-    set!(weights, x -> x^2)
+    MonteCarloX.set_values!(weights, x -> x^2)
     ens = MulticanonicalEnsemble(weights)
-    @test d_logweight(ens) ≈ diff(get_values(ens))
+    @test d_logweight(ens) ≈ diff(values(ens))
 end

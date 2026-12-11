@@ -220,7 +220,7 @@ A log-weight defines relative target probabilities; its normalization is unneces
 sampling. Canonical sampling uses ``-\beta E``; Bayesian sampling uses a log-posterior. Fixed
 or learned weights use the same sampler.
 
-See [Log-weights and ensembles](logweights.md) for fixed and adaptive targets.
+See [Log-weights and ensembles](logweight.md) for fixed and adaptive targets.
 Model-given rates need not
 define an equilibrium target: a driven process may be stationary without satisfying detailed
 balance.
@@ -264,7 +264,7 @@ accepted
 
 [Direct sampling](direct_sampling.md) ·
 [Markov Chain Monte Carlo](markov_chain_monte_carlo.md) ·
-[Log-weights](logweights.md) ·
+[Log-weights](logweight.md) ·
 [Populations](population_monte_carlo.md) ·
 [Kinetic Monte Carlo](kinetic_monte_carlo.md) ·
 [Event handlers](event_handlers.md) ·

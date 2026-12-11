@@ -407,7 +407,7 @@ end
                 @test delta_observable(sys, Val(:E), 1, value) == 0
                 result = conditional(sys, 1)
                 @test result.states == (value, alternatives...)
-                @test result.logweights == map(s -> -0.5 * delta_observable(sys, Val(:E), 1, s), result.states)
+                @test result.logweight == map(s -> -0.5 * delta_observable(sys, Val(:E), 1, s), result.states)
             end
             sampler = GibbsSampler(MersenneTwister(32), conditional)
             run_flips!(sys, sampler, 10_000)
@@ -415,7 +415,7 @@ end
             @test energy(sys) ≈ energy(sys; full=true)
             @test magnetization(sys) == sum(sys.spins)
             always_same = GibbsSampler(MersenneTwister(33),
-                (s, i) -> (states=(s.spins[i],), logweights=(0.0,)))
+                (s, i) -> (states=(s.spins[i],), logweight=(0.0,)))
             before = copy(sys.spins)
             run_flips!(sys, always_same, 100)
             @test sys.spins == before

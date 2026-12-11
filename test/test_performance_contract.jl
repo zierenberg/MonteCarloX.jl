@@ -16,7 +16,7 @@ function test_terms_are_a_tuple()
                BoxLogWeight(0.0, 1.0), MulticanonicalEnsemble(0:1.0:4),
                WangLandauEnsemble(0:1.0:4), SAMCEnsemble(0:1.0:4),
                BoltzmannEnsemble(:E; β = 0.5) + MulticanonicalEnsemble(:M, 0:1.0:4))
-        pass &= check(terms(lw) isa Tuple, "terms($(nameof(typeof(lw)))) is a Tuple\n")
+        pass &= check(logweight_terms(lw) isa Tuple, "logweight_terms($(nameof(typeof(lw)))) is a Tuple\n")
     end
 
     # A Vector of log-weights must not be constructible: it would reintroduce dynamic dispatch.
@@ -61,7 +61,7 @@ end
 @testset "Performance contract" begin
     @test test_terms_are_a_tuple()
     @test test_accept_is_allocation_free()
-    conditional(s, i) = (states=(-1, 1), logweights=(-0.44 * s[i], 0.44 * s[i]))
+    conditional(s, i) = (states=(-1, 1), logweight=(-0.44 * s[i], 0.44 * s[i]))
     gibbs = GibbsSampler(Xoshiro(1), conditional)
     @test allocs(select!, gibbs, [1, -1], 1) == 0
 end

@@ -52,7 +52,7 @@ T   = 100.0
 measurements = Measurements((population = (s -> s.N),),
     collect(0.0:0.5:T),
 )
-measure!(measurements, sys, kmc.time)
+measure!(measurements, sys, time(kmc))
 
 advance!(kmc, sys, T;
     observe! = (sys, event, t) -> measure!(measurements, sys, t),
@@ -79,7 +79,7 @@ function run_birth_death(N0, λ, μ, T; seed=1)
     meas = Measurements((N = (s -> s.N),),
         collect(0.0:0.5:T),
     )
-    measure!(meas, sys, kmc.time)
+    measure!(meas, sys, time(kmc))
     advance!(kmc, sys, T;
         observe! = (sys, event, t) -> measure!(meas, sys, t),
     )

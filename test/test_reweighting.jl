@@ -109,12 +109,12 @@ function test_reweight_binned_logdos()
     pass = true
 
     logdos = BinnedObject(-1:1, 0.0)
-    logdos.values .= log.([1.0, 2.0, 4.0])
+    values(logdos) .= log.([1.0, 2.0, 4.0])
     β = 0.5
-    E = get_centers(logdos)
+    E = centers(logdos)
     P = weights(reweight(logdos, -β .* E))
 
-    wlin = exp.(logdos.values .- β .* E)
+    wlin = exp.(values(logdos) .- β .* E)
     expected = wlin ./ sum(wlin)
     pass &= check(isapprox(sum(P), 1.0; atol = 1e-12), "binned: normalized\n")
     pass &= check(all(isapprox.(P, expected; atol = 1e-12)), "binned: values match naive\n")
@@ -122,8 +122,8 @@ function test_reweight_binned_logdos()
 
     # NaN and -Inf mark empty/forbidden bins: zero weight, normalization over the rest.
     masked = BinnedObject(-1:2, 0.0)
-    masked.values .= [0.0, NaN, -Inf, log(3.0)]
-    Pm = weights(reweight(masked, zero(get_centers(masked))))
+    values(masked) .= [0.0, NaN, -Inf, log(3.0)]
+    Pm = weights(reweight(masked, zero(centers(masked))))
     pass &= check(Pm[2] == 0.0 && Pm[3] == 0.0, "binned: non-finite bins get zero weight\n")
     pass &= check(isapprox(sum(Pm), 1.0; atol = 1e-12), "binned: masked normalized\n")
     pass &= check(isapprox(Pm[1], 0.25; atol = 1e-12) && isapprox(Pm[4], 0.75; atol = 1e-12), "binned: masked values\n")
@@ -152,8 +152,8 @@ function test_wham_general_sources()
     bins = -1:1
     h1 = BinnedObject(bins, 0.0; boundary=ZeroBoundary())
     h2 = BinnedObject(bins, 0.0; boundary=ZeroBoundary())
-    h1.values .= [10.0, 20.0, 40.0]
-    h2.values .= [10.0, 20.0, 80.0]
+    values(h1) .= [10.0, 20.0, 40.0]
+    values(h2) .= [10.0, 20.0, 80.0]
 
     x, log_g = wham([h1, h2], [x -> 0.0, x -> (x == 1 ? log(2.0) : 0.0)])
     expected = log.([1.0, 2.0, 4.0])
@@ -176,7 +176,7 @@ function test_wham_auto_iters()
     hists = map(kT) do t
         h = BinnedObject(bins, 0.0; boundary=ZeroBoundary())
         lnp = log_g .- collect(bins) ./ t
-        h.values .= 1e6 .* exp.(lnp .- MonteCarloX.log_sum(lnp))
+        values(h) .= 1e6 .* exp.(lnp .- MonteCarloX.log_sum(lnp))
         h
     end
     x, lg_auto = wham(hists, kT; n_iters=:auto, tol=1e-12)
@@ -232,7 +232,7 @@ end
     lng(e) = -0.004 * e^2                      # the truth, up to an additive constant
     for (n_wins, overlap) in ((2, 0.5), (3, 0.4), (4, 0.6))
         hists, sources = BinnedObject[], Any[]
-        for w in split_support(spectrum, n_wins, overlap)
+        for w in split_domain(spectrum, n_wins, overlap)
             lw = BinnedLogWeight(BinnedObject(w; boundary = NegInfBoundary()))
             for e in w; lw[e] = -lng(e); end   # flat-histogram sampling inside the window
             h = BinnedObject(w)

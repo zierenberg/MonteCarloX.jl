@@ -12,6 +12,7 @@
 # (append `--rerun` to overwrite the cached results instead of reloading them)
 
 using Random, Statistics, Plots, Printf, DelimitedFiles, Markdown
+using StatsBase: Histogram
 using Sunny, MonteCarloX, MCXSpins
 import MCXSpins: logdos_exact_ising2D
 
@@ -62,7 +63,7 @@ end
 
 # ## 2. Full MCX
 #
-# Each replica owns one energy window. `split_support` slices the model's own integer energy
+# Each replica owns one energy window. `split_domain` slices the model's own integer energy
 # spectrum into overlapping windows, which a `WangLandauEnsemble` takes as its bins directly;
 # the run is three visible stages (drive into the window, sample, join); and
 # `wham(pop)` solves for the single log-density consistent with every member's histogram.
@@ -77,29 +78,21 @@ end
 # of the integer spectrum and `wham` matches their overlaps exactly on it.
 
 function run_rewl_mcx(backend = init(:threads))
-    spectrum = (-2 * L^2):4:(2 * L^2)                  # every energy the model can take
-    wins = split_support(spectrum, n_wins, win_overlap)
-
-    # One member per window. The factory builds member `w` from its GLOBAL index, so this line
-    # is the same under Threads and MPI and with any number of members per worker.
+    # Stage 0 - build the population (samplers, systems) with one member per subdomain.
+    domain = (-2 * L^2):4:(2 * L^2)
+    subdomains = split_domain(domain, n_wins, win_overlap)
     pop = Population(backend, n_wins) do w
         mcmc = MetropolisHastingsSampler(Xoshiro(SEED + w),
-                                          WangLandauEnsemble(wins[w]; boundary = NegInfBoundary()))
+                                          WangLandauEnsemble(subdomains[w]; boundary = NegInfBoundary()))
         (mcmc, init!(IsingSystem([L, L]), :random; rng = mcmc.rng))
     end
 
-    # ### Stage 1 — drive each replica into its window
-    #
-    # Wang-Landau cannot start until a configuration lies inside its window's support. A plain
-    # quench/heat does it: β = 0 lets the energy rise, a large β drives it down. It is a visible
-    # loop rather than a hidden helper, and it is the same thing the Sunny reference does, which
-    # keeps the comparison honest.
-    #
-    # Seeding from a proper parallel-tempering run instead -- weight exchange, the timeseries
-    # sorted by ladder index afterwards, final configurations stored by index -- belongs in its
-    # own advanced example: exchanging states is expensive, so PT should not be made to move them.
+    sweep!(sys, mcmc, n) =
+        (for _ in 1:n, _ in 1:MonteCarloX.nsites(sys); spin_flip!(sys, mcmc); end)
+
+    # Stage 1 — drive each replica into its window
     with_parallel(pop) do m, sys, mcmc
-        lo, hi = support(mcmc)
+        lo, hi = extrema(domain(logweight(mcmc)))
         heat = MetropolisSampler(mcmc.rng, BoltzmannEnsemble(β = 0.0))
         cool = MetropolisSampler(mcmc.rng, BoltzmannEnsemble(β = 100.0))
         for _ in 1:max_drive_sweeps
@@ -109,12 +102,7 @@ function run_rewl_mcx(backend = init(:threads))
         lo <= MCXSpins.energy(sys) <= hi || error("member $m never reached its window [$lo, $hi]")
     end
 
-    # ### Stage 2 — Wang-Landau with exchanges
-    #
-    # Nothing is measured here, deliberately. Wang-Landau is non-equilibrium while it runs: the
-    # weights are still being refined, so the chain has no stationary distribution and a time
-    # average over it estimates nothing. What the method produces is the density of states, and
-    # that lives in the converged weight table, read out in stage 3.
+    # Stage 2 — Wang-Landau with exchanges
     sweeps = 0                                         # one running count for the whole run
     for iter in 1:n_iters
         for _ in 1:max_hchecks_per_iter
@@ -123,28 +111,24 @@ function run_rewl_mcx(backend = init(:threads))
                 with_parallel(pop) do m, sys, mcmc
                     sweep!(sys, mcmc, 1)
                 end
-                sweeps % exch_interval == 0 && exchange!(pop, MCXSpins.energy)
+                sweeps % exch_interval == 0 &&
+                    exchange!(pop, MCXSpins.energy; move=:systems)
             end
             # `combine` reduces over every worker: local flatness is not flatness.
             with_parallel(pop; combine = &) do m, sys, mcmc
-                h = MonteCarloX.histogram(mcmc)
-                maximum(get_values(h)) > 0 &&
-                    flatness(h, support(mcmc)...; criterion = :mean_over_min) <= 1 / flatness_p
+                lw = logweight(mcmc)
+                seen = sampled(lw)
+                flatness(Histogram(mcmc).weights[seen]; criterion=:mean_over_min) <=
+                    1 / flatness_p
             end && break
         end
         with_parallel(pop) do m, sys, mcmc
-            update_gain!(mcmc)                          # halve ln f
+            adapt!(logweight(mcmc))                # halve ln f
             iter < n_iters && reset!(mcmc)              # fresh histogram for the next iteration
         end
     end
 
-    # ### Stage 3 — join the windows
-    #
-    # Every member contributes the histogram of what it visited and the log-weight it sampled
-    # under, and `wham` solves for the one log-density consistent with all of them.
-    # `exchange!` moved the tables between members, but that does not matter here: a table is
-    # paired with its own histogram, and a window's identity is carried by its own bins.
-    #
+    # Stage 3 — join the windows
     x, log_g = wham(pop)
     return round.(Int, x), log_g
 end

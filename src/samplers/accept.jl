@@ -119,9 +119,7 @@ way as `reweight`'s `source => target`. See the difference form for `correction`
     old, new = p
     logR = logweight(lw, new) - logweight(lw, old)
     accepted = accept_logratio!(sampler, iszero(correction) ? logR : logR + correction)
-    if records(lw)
-        record!(lw, accepted ? new : old)
-    end
+    _record_terms!(logweight_terms(lw), accepted ? new : old)
     return accepted
 end
 
@@ -148,9 +146,9 @@ so the lookup resolves at compile time.
 """
 @inline function accept!(sampler::MetropolisHastingsSampler, deltas::NamedTuple; correction::Real=0)
     lw = logweight(sampler)
-    logR = _deltas_logratio(terms(lw), deltas)
+    logR = _deltas_logratio(logweight_terms(lw), deltas)
     accepted = accept_logratio!(sampler, iszero(correction) ? logR : logR + correction)
-    _record_deltas!(terms(lw), deltas, accepted)
+    _record_deltas!(logweight_terms(lw), deltas, accepted)
     return accepted
 end
 
@@ -183,11 +181,21 @@ end
 
 @inline function _record_deltas!(ts::Tuple, deltas, accepted)
     t = first(ts)
-    records(t) && _record_term!(t, _field(t, deltas), accepted)
+    isadaptive(t) && _record_term!(t, _field(t, deltas), accepted)
     _record_deltas!(Base.tail(ts), deltas, accepted)
     return nothing
 end
 @inline _record_deltas!(::Tuple{}, _deltas, _accepted) = nothing
+
+@inline _coordinate(t, x::NamedTuple) = getproperty(x, obsname(t))
+@inline _coordinate(_t, x) = x
+@inline function _record_terms!(ts::Tuple, x)
+    t = first(ts)
+    isadaptive(t) && record!(t, _coordinate(t, x))
+    _record_terms!(Base.tail(ts), x)
+    return nothing
+end
+@inline _record_terms!(::Tuple{}, _x) = nothing
 
 # A positional Tuple was the old protocol: position-coupled, so a reordered target silently
 # mis-routes. The named form is the replacement.

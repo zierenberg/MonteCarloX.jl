@@ -15,7 +15,7 @@ logtarget(x, r) = logpdf(prior, x) + r * loglikelihood(x)
 function annealed_draws(n = 10_000)
     rng = Xoshiro(42)
     rs = range(0.0, 1.0; length = 21)
-    samples, logweights = Float64[], Float64[]
+    samples, logweight = Float64[], Float64[]
     for _ in 1:n
         x = rand(rng, prior)
         logw = 0.0
@@ -28,12 +28,12 @@ function annealed_draws(n = 10_000)
             end
         end
         push!(samples, x)
-        push!(logweights, logw)
+        push!(logweight, logw)
     end
-    return samples, logweights
+    return samples, logweight
 end
-samples, logweights = annealed_draws()
-iw = weights(exp.(logweights .- maximum(logweights)))
+samples, logweight = annealed_draws()
+iw = weights(exp.(logweight .- maximum(logweight)))
 edges = -2.0:0.1:2.0
 centers = collect(edges[1:end-1] .+ step(edges) / 2)
 h = StatsBase.normalize(fit(Histogram, samples, iw, edges); mode = :pdf)

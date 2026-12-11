@@ -43,7 +43,7 @@ existed.
 ```julia
 # MCXSpins/src/updates/spin_flip.jl
 flip_payload(lw, sys, site, s_new, δs) =
-    NamedTuple{observables(lw)}(map(t -> flip_entry(t, sys, site, s_new, δs), terms(lw)))
+    NamedTuple{observables(lw)}(map(t -> flip_entry(t, sys, site, s_new, δs), logweight_terms(lw)))
 ```
 
 **Interactions are named**, auto-named from the type, with two of a kind a loud error telling
@@ -93,10 +93,12 @@ every write including cluster moves and full recomputes.
 ### 2. Ladders vs schedules — naming unsettled
 
 PT and population annealing both consume a parameter-indexed family of log-weights. Today
-`set_betas(n, βmin, βmax, mode)` returns a bare `Vector{Float64}` and the caller builds
-ensembles from it. Open: whether that becomes a type, what it is called, and whether the same
-object serves PT (fixed ladder, members exchange along it) and annealing (one schedule the whole
-population walks). Also the principled fix for `sunny_rewl`'s β-ladder-vs-uniform-window coverage
+Recipes build parameter ladders directly with Julia's `range`, or with
+`exp.(range(log(hi), log(lo); length=n))` for geometric spacing. Julia 1.12+ callers can use
+`logrange(hi, lo; length=n)` for that latter expression, without requiring a package helper or
+raising the package's Julia 1.10 compatibility floor. Open: whether a ladder type is needed and
+whether the same object serves PT (fixed ladder, members exchange along it) and annealing (one
+schedule the whole population walks). Also the principled fix for `sunny_rewl`'s β-ladder-vs-uniform-window coverage
 mismatch, currently a loud error.
 
 ### 3. Remaining algorithm surface
@@ -135,7 +137,7 @@ To build:
 **Rejected, with reasons** (so they are not re-proposed):
 
 - *Tail extrapolation as a protocol or `tails =` keyword.* Both scripts re-apply `extend!` after
-  every `update_logweight!`, which argued for folding it in. The explicit
+  every `adapt!`, which argued for folding it in. The explicit
   `extend!(lw, :low; anchor, slope)` **is** the readable part of the loop; automating it hides
   the physics.
 - *`refine_logweight!(f, pop)`* wrapping merge → root refine → distribute (five occurrences
@@ -145,12 +147,13 @@ To build:
 
 ### 5. Population measurements for REWL
 
-`examples/external/sunny/sunny_rewl.jl` is a design draft, not runnable. It needs the columnar
-`group_samples` (landed) and nothing else from src — this REWL moves the WL **tables**, which is
-`exchange!`'s default.
+`examples/external/sunny/sunny_rewl.jl` assembles REWL from `Population`, windowed adaptive
+log-weights, `exchange!` and `wham`. It uses `move=:systems` to match Sunny's reference; the
+`move=:logweights` alternative remains available when configurations are larger or otherwise
+more expensive to exchange.
 
 Deferred to its own advanced example: **REWL seeded from parallel tempering** — PT with weight
-exchange, timeseries sorted by ladder index, final configurations stored by index. `move = :states`
+exchange, timeseries sorted by ladder index, final configurations stored by index. `move = :systems`
 would line member `m` up with window `m` for free, but exchanging states is expensive, so PT
 should not be made to move them.
 
@@ -188,9 +191,10 @@ Naming is settled and implemented — the five names, `Population`, the log-weig
   Terms capture their parameters by value, so each step must be a cheap rebuild or a mutation
   that preserves the type. Related: the type-preserving `set_parameter!(pop, …)` the population
   layer still lacks.
-- **REWL needs `windows` / `all_flat` / `merge_windows`** over a `Population` of windowed
-  log-weights. `split_support` and `exchange!`'s table move exist; the convergence and merge
-  steps are hand-rolled in `examples/external/sunny/sunny_rewl.jl`, which is a draft, not runnable.
+- **REWL convenience policy is still recipe-level by design.** `split_domain`, explicit
+  `move=:systems|:logweights`, population-wide flatness via `with_parallel(combine=...)`, and
+  `wham(pop)` are general primitives. A named `REWL` driver would only hide the window, exchange,
+  stopping and merge choices that differ between calculations.
 - **Out of scope, on purpose**, so it is not re-proposed: SDE/MD integrators (the meeting point is
   an HMC/Langevin *proposal*, not an integrator), variable population size (DMC branching),
   signed or complex weights, and a Bayesian modelling DSL — borrow `LogDensityProblems` +
@@ -199,6 +203,24 @@ Naming is settled and implemented — the five names, `Population`, the log-weig
   sketches for Suwa-Todo, cluster updates, HMC/NUTS, population annealing, SMC, nested sampling,
   metadynamics/TMMC and event-chain MC were target-notation drafts, superseded by
   `docs/src/algorithms/catalogue.md`, whose **TODO** entries are the live list.
+
+### 7a. AbstractSystem boundary and sparse domains *(open design review)*
+
+The current `AbstractSystem` interface mixes universally useful concepts with an optional
+site-based model protocol. `init!`, perhaps a state container contract, and move/model-owned
+operations are general; `nsites`, `local_state(s)`, `local_alternatives`, `partners`, and
+`delta_observable` specifically describe discrete indexed systems and power the site/rate-event
+infrastructure. Open question: split the core system interface from an optional site-system
+protocol, or keep these as capability methods used only by samplers that require them.
+
+Related binning question: distinguish storage coordinates from target availability.
+`domain(BinnedObject)` is the represented coordinate grid (range/vector per axis). `centers`
+provides the aligned coordinates, while `indomain` is currently the mask of finite tabulated
+log-weight values. For the Ising spectrum, retain the regular grid and mark absent energies
+`-Inf`; this preserves O(1) indexing. A genuinely irregular sparse discrete domain would require
+an explicit discrete binning type, not reinterpretation as continuous bins. The name `indomain`
+may later become `allowed` because function log-weights cannot define this mask without external
+coordinates.
 
 ### 8. From the docs pass  *(2026-12-10 — found while renaming `alg` → `sampler`)*
 
@@ -221,12 +243,12 @@ are among the nine that carry **unexecuted** code.
   interior nodes are `AbstractMarkovChainSampler` and `AbstractKineticSampler`. Defensible
   — they name a *class* of method rather than the slot — but it should be a decision, not a
   leftover. Alternative: `AbstractChainSampler` / `AbstractKineticSampler`.
-- **`update_logweight!` on a SAMC weight is a silent no-op** (`_update!(::SAMC, …) = nothing`),
-  while the same verb on Wang-Landau and `update_gain!` on multicanonical/SAMC now raise an
+- **`adapt!` on a SAMC weight is a silent no-op** (`_update!(::SAMC, …) = nothing`),
+  while the same verb on Wang-Landau and `adapt!` on multicanonical/SAMC now raise an
   `ArgumentError` naming the right verb. The remaining silent path is the inconsistent one.
 - **173 exported names**, many of them words a user is likely to have their own version of:
   `init`, `next`, `set!`, `add!`, `data`, `times`, `support`, `terms`, `table`, `coef`, `gain`,
-  `size`, `rank`, `records`, `protocol`, `statistics`, `samplers`, `systems`, `indices`. The
+  `size`, `rank`, `isadaptive`, `protocol`, `statistics`, `samplers`, `systems`, `indices`. The
   stated principle is a minimal public surface; this wants an audit of export vs
   `MonteCarloX.x`. Note the precedent already set by `MonteCarloX.histogram` /
   `MonteCarloX.visited`, left unexported because of the `Plots` clash — which is itself worth
@@ -255,14 +277,26 @@ exactly one method (`update!(::Roundtrips, x)`), and `examples/mcmc/muca_OU.jl:9
 our round-trip counter's function. It works by luck, and every user writing their own `update!`
 hits it.
 
-Proposed: drop 20, add 2 (173 → 155) — three foreign bindings (`coef`, `kldivergence`, `size`,
-all StatsBase's or Base's own), eight adaptive-layer internals, three binning types, two numeric
-helpers, two exchange extension points, and `update!` / `next`. Plus the `histogram` fix: export
-**`visits`** (counts, today the unexported `MonteCarloX.histogram`) and **`visited`** (mask, also
-unexported today) — 24 places in examples and docs currently read `MonteCarloX.histogram(...)` in
-teaching code. `visits` is free of both the `Plots` and the `StatsBase` clash. A tier 2 takes
-eight more, including the **three exported names for one concept**
-(`integrated_autocorrelation_time`, `…_times`, `tau_int`).
+**Resolved while implementing the histogram fix:** two exports clashed with other packages'
+bindings. `islinear` is **fixed** — StatsAPI owns it (interface-only, zero methods), StatsBase
+re-exports it and is already a hard dependency, so our methods now join their function:
+`MonteCarloX.islinear === StatsBase.islinear`. A model can be linear and a log-weight can be
+linear; one question, two argument types.
+
+`support` cannot be joined the same way: Distributions owns it, Distributions is a *weak*
+dependency, and their contract returns a `RealInterval` where ours returns the `(lo, hi)` tuple
+`_window` and `split_domain` consume. It is nevertheless the right word — the support is where
+the target has mass, exactly their meaning — so the proposal is to **unexport** it and keep
+`MonteCarloX.support`, as with `histogram`. Cost: one line, `sunny_rewl.jl:102` being the only
+caller left now that adaptive flatness operates directly on its selected log-weight. It is then
+the last clashing export.
+
+Export cleanup is implemented: foreign-owned bindings, adaptive-layer internals, binning
+implementation types, numeric helpers, exchange extension points, `update!`, and `next` are no
+longer exported. The `histogram` part is also done: `Histogram(sampler)`,
+`sampled(lw)`, `flatness(lw[, min:max])`, with `Histogram(sampler[, obs])` as the sampler
+convenience. A tier 2 takes
+`tau_int` for one trace or a vector of traces.
 
 ### 10. Test suite audit  *(proposal in `dev/test_audit.md`)*
 

@@ -11,21 +11,21 @@ sweep!(sys, alg, n = 1) = (for _ in 1:n, _ in 1:length(sys.spins); spin_flip!(sy
 
 ## Multicanonical
 
-The adaptive weight records visits and is refined between sampling rounds.
+The adaptive weight isadaptive visits and is refined between sampling rounds.
 
 ```julia
 function main()
-    bins = get_centers(logdos_exact_ising2D(8))
+    bins = centers(logdos_exact_ising2D(8))
     sys = IsingSystem([8, 8])
     init!(sys, :random; rng = Xoshiro(1))
     alg = MetropolisHastingsSampler(Xoshiro(1), MulticanonicalEnsemble(bins))
 
     for _ in 1:10
         sweep!(sys, alg, 200)
-        update_logweight!(alg; mode = :simple)
+        adapt!(alg; mode = :simple)
         reset!(alg)
     end
-    return -get_values(logweight(alg))
+    return -values(logweight(alg))
 end
 
 main()
@@ -37,7 +37,7 @@ The same chain structure uses Wang–Landau's refinement protocol.
 
 ```julia
 function main()
-    bins = get_centers(logdos_exact_ising2D(8))
+    bins = centers(logdos_exact_ising2D(8))
     sys = IsingSystem([8, 8])
     init!(sys, :random; rng = Xoshiro(1))
     alg = MetropolisHastingsSampler(Xoshiro(1), WangLandauEnsemble(bins))
@@ -46,7 +46,7 @@ function main()
         while flatness(MonteCarloX.histogram(alg), support(alg)...) > 1 / 0.8
             sweep!(sys, alg, 100)
         end
-        update_gain!(alg)
+        adapt!(alg)
         reset!(alg)
     end
     return gain(alg)

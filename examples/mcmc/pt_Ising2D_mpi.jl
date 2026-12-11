@@ -44,7 +44,7 @@ nranks >= 2 || throw(ArgumentError("MPI PT requires at least 2 ranks"))
 
 # One replica per rank. `distribute` says which members this rank owns, so the same script runs
 # unchanged over a ThreadsBackend.
-betas    = set_betas(nranks, inv(Tmax), inv(Tmin), :uniform)
+betas    = collect(range(inv(Tmin), inv(Tmax); length=nranks))
 chains = [MetropolisSampler(Xoshiro(seed + i), BoltzmannEnsemble(β = betas[i]))
             for i in distribute(nranks, backend)]
 sys_list = [init!(IsingSystem([L, L]), :random; rng = mcmc.rng) for mcmc in chains]
@@ -100,7 +100,7 @@ on_root(pt) do i, sys, mcmc
     println("\nMean energy comparison:")
     energy_samples = group_samples(rungs, Es, size(pt))
     logdos = logdos_exact_ising2D(L)
-    E_exact = get_centers(logdos)
+    E_exact = centers(logdos)
     for (i, β) in enumerate(betas)
         samples = energy_samples[i]
         mean_exact = mean(E_exact, weights(reweight(logdos, -β .* E_exact)))

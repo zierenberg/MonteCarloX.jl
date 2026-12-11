@@ -43,7 +43,7 @@ nothing # hide
 
 # ## Multicanonical iteration
 #
-# Each iteration thermalizes, records a histogram, and updates weights using the
+# Each iteration thermalizes, isadaptive a histogram, and updates weights using the
 # recursive scheme (Berg, 1996; Janke, 1998), which accumulates statistics across
 # iterations for more stable convergence than the trivial ``W -= \log H`` rule. We
 # smooth the weights, and track acceptance, histogram flatness, and round trips
@@ -73,7 +73,7 @@ mcmc = MetropolisHastingsSampler(Xoshiro(seed), lw)
 
 roundtrips = Roundtrips(s2_min + 0.01 * N_sites, s2_max - 0.01 * N_sites)
 
-s2 = collect(get_centers(MonteCarloX.histogram(mcmc, :M2)))
+s2 = collect(centers(logweight(mcmc, :M2)))
 H  = zeros(length(s2), num_iter)      # recorded histogram of each iteration
 W  = zeros(length(s2), num_iter)      # log-weights after each iteration
 acceptrate    = zeros(num_iter)
@@ -85,12 +85,13 @@ for iter in 1:num_iter
     reset!(mcmc)
     reset!(roundtrips)
     sweep!(sys, mcmc, roundtrips, recording_sweeps)
-    update_logweight!(mcmc, :M2; mode = :recursive)
+    lw_m2 = logweight(mcmc, :M2)
+    adapt!(lw_m2; mode = :recursive)
     smooth!(logweight(mcmc, :M2), (s2_min, s2_max); window = 3)
-    H[:, iter]       = get_values(MonteCarloX.histogram(mcmc, :M2))
-    W[:, iter]       = get_values(logweight(mcmc, :M2))
+    H[:, iter]       = Histogram(mcmc, :M2).weights
+    W[:, iter]       = values(logweight(mcmc, :M2))
     acceptrate[iter]    = acceptance_rate(mcmc)
-    flatness_log[iter]  = flatness(MonteCarloX.histogram(mcmc, :M2), s2_min, s2_max)
+    flatness_log[iter]  = flatness(lw_m2, s2_min:s2_max)
     roundtrip_log[iter] = roundtrips.count
 end
 

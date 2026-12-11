@@ -54,7 +54,7 @@ for _ in 1:100
     isnothing(reaction) && break
     modify!(source, reaction, t)
 end
-(a = sys.a, b = sys.b, time = kmc.time)
+(a = sys.a, b = sys.b, time = time(kmc))
 ```
 
 ## Site events
@@ -85,10 +85,10 @@ NFoldRates
 ReactionEvents
 EventRateTree
 nreactions
-total_rate
+MonteCarloX.total_rate
 event_source
 observe!
 add!
-get_time
+time
 set_time!
 ```

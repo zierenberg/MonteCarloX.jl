@@ -25,12 +25,12 @@ sweeps_record = 100_000
 
 # Validation and visualization
 exact_logdos          = logdos_exact_ising2D(L)
-exact_logdos.values .-= exact_logdos[0]
-mask                  = .!isnan.(exact_logdos.values)
+values(exact_logdos) .-= exact_logdos[0]
+mask                  = .!isnan.(values(exact_logdos))
 
 function rmse_exact(lw)
-    est = -deepcopy(get_values(lw)) .+ lw[0]
-    return sqrt(mean((est[mask] .- exact_logdos.values[mask]).^2))
+    est = -deepcopy(values(lw)) .+ lw[0]
+    return sqrt(mean((est[mask] .- values(exact_logdos)[mask]).^2))
 end
 nothing #hide
 
@@ -39,7 +39,7 @@ nothing #hide
 backend   = init(:MPI)
 nreplicas = size(backend)
 chains  = [MetropolisHastingsSampler(Xoshiro(1000 + i - 1),
-                                         MulticanonicalEnsemble(get_centers(exact_logdos)))
+                                         MulticanonicalEnsemble(centers(exact_logdos)))
              for i in distribute(nreplicas, backend)]
 sys_list  = [init!(IsingSystem([L, L]), :random; rng = mcmc.rng) for mcmc in chains]
 pop       = Population(backend, chains, sys_list)
@@ -57,7 +57,7 @@ sweep!(sys, mcmc, n_sweeps) =
     (for _ in 1:n_sweeps, _ in 1:length(sys.spins); spin_flip!(sys, mcmc); end)
 
 # Main iteration loop
-mpi_lws = BinnedObject[]
+mpi_lws = BinnedLogWeight[]
 for iter in 1:n_iter
     with_parallel(pop) do i, sys, mcmc
         sweep!(sys, mcmc, sweeps_therm)
@@ -68,8 +68,8 @@ for iter in 1:n_iter
     merge_statistics!(pop)                            # histograms -> root
 
     on_root(pop) do i, sys, mcmc
-        update_logweight!(mcmc; mode = :simple)
-        push!(mpi_lws, deepcopy(table(mcmc)))
+        adapt!(logweight(mcmc); mode = :simple)
+        push!(mpi_lws, BinnedLogWeight(mcmc))
     end
 
     distribute_logweight!(pop)                        # refined weights -> everyone

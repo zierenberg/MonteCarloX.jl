@@ -63,7 +63,7 @@ function main()
     nreplicas = size(backend)
     nreplicas >= 2 || throw(ArgumentError("MPI PT requires at least 2 ranks"))
 
-    betas    = set_betas(nreplicas, inv(Tmax), inv(Tmin), :uniform)
+    betas    = collect(range(inv(Tmin), inv(Tmax); length=nreplicas))
     chains = [MetropolisSampler(Xoshiro(seed + i), BoltzmannEnsemble(β = betas[i]))
                 for i in distribute(nreplicas, backend)]
     sys_list = [init!(IsingSystem([L, L]), :random; rng = mcmc.rng) for mcmc in chains]
@@ -127,7 +127,7 @@ function main()
 
     on_root(pt) do i, sys, mcmc
         energy_samples = merge_samples_by_index(all_samples, nreplicas)
-        taus_final = integrated_autocorrelation_times(energy_samples;
+        taus_final = tau_int(energy_samples;
                                                       min_points=tau_min_points,
                                                       max_lag=tau_lag_cap)
 
@@ -152,7 +152,7 @@ function main()
 
         println("\nMean energy comparison (measured vs exact):")
         logdos = logdos_exact_ising2D(L)
-        E_exact = get_centers(logdos)
+        E_exact = centers(logdos)
         for (i, β) in enumerate(betas)
             samples = energy_samples[i]
             mean_exact = mean(E_exact, weights(reweight(logdos, -β .* E_exact)))

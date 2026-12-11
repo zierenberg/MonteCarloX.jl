@@ -32,9 +32,9 @@ type, catalogued in `docs/src/algorithms/catalogue.md`.
 ## Key API patterns
 
 - Acceptance logic is centralized through `accept!` and shared counters (`steps`, `accepted`, `acceptance_rate`).
-- Histogram/tabulated generalized-ensemble methods use `AdaptiveLogWeight` over a
-  `BinnedLogWeight`; multicanonical reshapes the table with `update_logweight!`, Wang-Landau and
-  SAMC shrink a gain (`update_gain!`, `gain`).
+- Histogram/tabulated generalized-ensemble methods use `AdaptiveLogWeight` with binned
+  log-weight values; multicanonical reshapes them with `adapt!`, while Wang-Landau advances
+  its gain through `adapt!` and exposes its state with `gain`.
 - Multicanonical uses one compact general setter:
 	- `set_logweight!(alg, range, f)` where `f` is evaluated on bin centers in the selected range.
 	- Use this primitive for analytic reference initialization and boundary-tail shaping.

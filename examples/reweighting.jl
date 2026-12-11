@@ -44,13 +44,13 @@ muca_iter    = 10
 muca_sweeps  = 100_000
 
 exact_logdos          = logdos_exact_ising2D(L)
-exact_logdos.values .-= exact_logdos[0]
-Es    = get_centers(exact_logdos)
-edges = get_edges(exact_logdos.bins[1])
+values(exact_logdos) .-= exact_logdos[0]
+Es    = centers(exact_logdos)
+bin_edges = edges(exact_logdos)
 
-finite = isfinite.(exact_logdos.values)
+finite = isfinite.(values(exact_logdos))
 Es_f   = Es[finite]
-logg_f = exact_logdos.values[finite]
+logg_f = values(exact_logdos)[finite]
 
 # exact canonical energy per spin from the exact density of states
 function exact_avgE(β)
@@ -70,7 +70,7 @@ writetsv("reweighting_exact_avgE.tsv", ("beta", "avgE_exact"),
          hcat(βdense, exact_avgE.(βdense)))
 
 # %% 1. Single-histogram (Metropolis) reweighting
-# A canonical chain at β0 records energies; reweighting reaches nearby β, but the
+# A canonical chain at β0 isadaptive energies; reweighting reaches nearby β, but the
 # effective sample size collapses away from β0.
 
 sweep!(sys, mcmc, n_sweeps) =
@@ -116,7 +116,7 @@ for _ in 1:muca_iter
     sweep!(sys_m, mcmc_m, sweeps_therm)
     reset!(mcmc_m)
     sweep!(sys_m, mcmc_m, muca_sweeps)
-    update_logweight!(mcmc_m;  mode = :simple)
+    adapt!(logweight(mcmc_m); mode = :simple)
 end
 reset!(mcmc_m)
 meas_m = Measurements((E = energy,))
@@ -127,7 +127,7 @@ source_m = logweight(mcmc_m)
 # thinned muca energies + the converged multicanonical log-weights W(E), so the
 # docs page can reconstruct the muca source and reweight live
 writetsv("reweighting_energies_muca.tsv", ("E",), reshape(thin(energies_m), :, 1))
-writetsv("reweighting_muca_logweight.tsv", ("E", "logW"), hcat(Es, get_values(logweight(source_m))))
+writetsv("reweighting_muca_logweight.tsv", ("E", "logW"), hcat(Es, values(logweight(source_m))))
 βscan    = collect(range(0.10, 0.60; length = 51))
 E_muca   = [avgE(energies_m, source_m, β) for β in βscan]
 writetsv("reweighting_muca_avgE.tsv", ("beta", "avgE_reweight"), hcat(βscan, E_muca))
@@ -141,16 +141,16 @@ scatter!(p2, βscan, E_muca; ms = 3, color = 3, label = "muca reweighted")
 # energy histogram proportional to g(E) — the density of states.
 
 iw_dos   = reweight(energies_m, source_m)
-hist_dos = fit(Histogram, energies_m, weights(iw_dos), edges)
+hist_dos = fit(Histogram, energies_m, weights(iw_dos), bin_edges)
 i0       = findfirst(==(0.0), Es)
 nz       = hist_dos.weights .> 0
 logg_est = fill(NaN, length(Es))
 logg_est[nz]  = log.(hist_dos.weights[nz])
 logg_est[nz] .-= logg_est[i0]
 writetsv("reweighting_dos.tsv", ("E", "logg_est", "logg_exact"),
-         hcat(Es[nz], logg_est[nz], exact_logdos.values[nz]))
+         hcat(Es[nz], logg_est[nz], values(exact_logdos)[nz]))
 
-p3 = plot(Es, exact_logdos.values; lw = 3, color = :black, label = "exact log g(E)",
+p3 = plot(Es, values(exact_logdos); lw = 3, color = :black, label = "exact log g(E)",
           xlabel = "E", ylabel = "log g(E)", title = "muca → density of states")
 scatter!(p3, Es[nz], logg_est[nz]; ms = 3, color = 4, label = "reweighted")
 

@@ -17,7 +17,7 @@ U(x) = x^2 / 2 + (x^2 - 1)^2 / 2
 xs = collect(-2.0:0.1:2.0)
 function conditional(state, i)
     if i == 1
-        return (states = xs, logweights = [-U(x) - (state[2] - x)^2 / 2 for x in xs])
+        return (states = xs, logweight = [-U(x) - (state[2] - x)^2 / 2 for x in xs])
     end
     return Normal(state[1], 1)
 end

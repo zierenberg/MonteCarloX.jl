@@ -2,6 +2,7 @@ using MonteCarloX
 using Random
 using StatsBase
 using Test
+import MonteCarloX: total_rate, next
 
 mutable struct ExplicitSourceTestSystem
     N::Int
@@ -17,7 +18,7 @@ function test_gillespie_constructors()
     pass = true
     pass &= check(sampler.rng === rng, "rng stored\n")
     pass &= check(sampler.steps == 0, "steps == 0\n")
-    pass &= check(sampler.time == 0.0, "time == 0.0\n")
+    pass &= check(time(sampler) == 0.0, "time == 0.0\n")
     pass &= check(sampler_default.rng === Random.GLOBAL_RNG, "default RNG\n")
 
     return pass
@@ -110,12 +111,17 @@ function test_kmc_single_rate()
 
     pass = true
     for _ in 1:n_samples
-        dt, event = next(sampler, [rate])
+        dt, event = next(sampler, rate)
         dt_ref = randexp(rng_naive) / rate
         pass &= dt == dt_ref
         pass &= event == 1
     end
     pass = check(pass, "single-rate matches naive randexp/rate\n")
+
+    sampler = Gillespie(MersenneTwister(seed))
+    t_new, event = step!(sampler, rate)
+    pass &= check(t_new > 0 && event == 1, "step! accepts a scalar rate\n")
+    pass &= check(event_source(rate) === rate, "scalar event source passes through\n")
 
     return pass
 end
@@ -135,11 +141,11 @@ function test_kmc_advance_and_statistics()
     pass = true
     pass &= check(t_final > 10.0, "t_final > 10.0\n")
     pass &= check(callback_count[] == sampler.steps, "callback count == steps\n")
-    pass &= check(sampler.time == t_final, "sampler.time == t_final\n")
+    pass &= check(time(sampler) == t_final, "time(sampler) == t_final\n")
 
     reset!(sampler)
     pass &= check(sampler.steps == 0, "steps reset\n")
-    pass &= check(sampler.time == 0.0, "time reset\n")
+    pass &= check(time(sampler) == 0.0, "time reset\n")
 
     dt, event = next(sampler, [0.0])
     pass &= check(dt == Inf, "zero rate dt == Inf\n")
@@ -157,7 +163,7 @@ function test_advance_time_event_queue_empty()
 
     pass = true
     pass &= check(t_final == Inf, "empty queue t_final == Inf\n")
-    pass &= check(sampler.time == Inf, "empty queue sampler.time == Inf\n")
+    pass &= check(time(sampler) == Inf, "empty queue time(sampler) == Inf\n")
     pass &= check(sampler.steps == 1, "empty queue steps == 1\n")
 
     return pass
@@ -175,7 +181,7 @@ function test_advance_time_event_queue_progress()
 
     pass = true
     pass &= check(t_final == Inf, "queue t_final == Inf\n")
-    pass &= check(sampler.time == Inf, "queue sampler.time == Inf\n")
+    pass &= check(time(sampler) == Inf, "queue time(sampler) == Inf\n")
     pass &= check(sampler.steps == 3, "queue steps == 3\n")
     pass &= check(seen == [1, 2], "events seen in order\n")
 
@@ -213,7 +219,7 @@ function test_kmc_advance_with_explicit_rates_callback()
     pass &= check(length(measured_N) == length(modified_N_before), "measure and modify counts match\n")
     pass &= check(measured_N == modified_N_before, "measure before modify ordering\n")
     pass &= check(sampler.steps == length(measured_N), "steps == measure count\n")
-    pass &= check(sampler.time == t_final, "sampler.time == t_final\n")
+    pass &= check(time(sampler) == t_final, "time(sampler) == t_final\n")
 
     return pass
 end
@@ -228,7 +234,7 @@ function test_step_helper_rates_callback()
     pass &= check(t_new > 0.0, "t_new > 0.0\n")
     pass &= check(event in (1, 2), "event in (1, 2)\n")
     pass &= check(sampler.steps == 1, "steps == 1\n")
-    pass &= check(sampler.time == t_new, "sampler.time == t_new\n")
+    pass &= check(time(sampler) == t_new, "time(sampler) == t_new\n")
 
     return pass
 end
@@ -317,19 +323,19 @@ function test_kmc_time_event_handler_paths()
     t1, e1 = step!(sampler, queue)
     pass &= check(isapprox(t1, 0.3; atol = 1e-12), "first step t == 0.3\n")
     pass &= check(e1 == 11, "first step event == 11\n")
-    pass &= check(isapprox(sampler.time, 0.3; atol = 1e-12), "first step sampler.time\n")
+    pass &= check(isapprox(time(sampler), 0.3; atol = 1e-12), "first step time(sampler)\n")
     pass &= check(sampler.steps == 1, "first step steps == 1\n")
 
     t2, e2 = step!(sampler, queue)
     pass &= check(isapprox(t2, 0.9; atol = 1e-12), "second step t == 0.9\n")
     pass &= check(e2 == 22, "second step event == 22\n")
-    pass &= check(isapprox(sampler.time, 0.9; atol = 1e-12), "second step sampler.time\n")
+    pass &= check(isapprox(time(sampler), 0.9; atol = 1e-12), "second step time(sampler)\n")
     pass &= check(sampler.steps == 2, "second step steps == 2\n")
 
     t3, e3 = step!(sampler, queue)
     pass &= check(t3 == Inf, "third step (empty) t == Inf\n")
     pass &= check(e3 === nothing, "third step (empty) event == nothing\n")
-    pass &= check(isapprox(sampler.time, Inf; atol = 1e-12), "third step sampler.time == Inf\n")
+    pass &= check(isapprox(time(sampler), Inf; atol = 1e-12), "third step time(sampler) == Inf\n")
     pass &= check(sampler.steps == 3, "third step steps == 3\n")
 
     queue2 = EventQueue{Int}(0.0)
@@ -343,7 +349,7 @@ function test_kmc_time_event_handler_paths()
     pass &= check(length(observed) == 1, "advance queue one event observed\n")
     pass &= check(observed[1][1] == 7, "advance queue event == 7\n")
     pass &= check(isapprox(observed[1][2], 1.2; atol = 1e-12), "advance queue event time\n")
-    pass &= check(isapprox(get_time(queue2), 1.2; atol = 1e-12), "advance queue final time\n")
+    pass &= check(isapprox(time(queue2), 1.2; atol = 1e-12), "advance queue final time\n")
 
     return pass
 end

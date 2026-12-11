@@ -1,91 +1,184 @@
-#### Adaptive log-weights ####
-#
-# A log-weight that is learned from the simulation's own statistics, rather than given. Three
-# parts, matching the three things that vary across the flat-histogram family:
-#
-#     table     the weights themselves (a BinnedLogWeight)
-#     stats     what is recorded      (src/logweights/statistics.jl)
-#     protocol  how stats become weights (src/logweights/protocols.jl)
-#
-# `AdaptiveStep` tunes a proposal width from acceptance feedback; this tunes a weight table from
-# visit feedback. The physics names — MulticanonicalEnsemble, WangLandauEnsemble, SAMCEnsemble —
-# are constructors over this one type (src/ensembles/physics.jl).
-
 """
-    AdaptiveLogWeight(table, stats, protocol; warn_overwrite=true)
+    AdaptiveLogWeight(logweight, histogram, protocol; warn_overwrite=true)
 
 A log-weight learned from the run's own statistics instead of given up front. Three parts, one
-per thing that varies across the flat-histogram family: the weight `table` (a
-[`BinnedLogWeight`](@ref)), the `stats` it records, and the `protocol` that turns statistics
+per thing that varies across the flat-histogram family: the `logweight` (a
+[`BinnedLogWeight`](@ref)), the `histogram` it records, and the `protocol` that turns them
 into weights. The physics names -- [`MulticanonicalEnsemble`](@ref),
 [`WangLandauEnsemble`](@ref), [`SAMCEnsemble`](@ref) -- are constructors over this one type, so
 switching scheme never changes the sampler.
 
-[`record!`](@ref) takes one accepted visit; [`update_logweight!`](@ref) (multicanonical) or
-[`update_gain!`](@ref) (Wang-Landau) acts at an iteration boundary; [`reset!`](@ref) clears the
+[`record!`](@ref) takes one accepted visit; [`adapt!`](@ref) (multicanonical) or
+[`adapt!`](@ref) (Wang-Landau) acts at an iteration boundary; [`reset!`](@ref) clears the
 statistics and keeps the learned table.
 """
-mutable struct AdaptiveLogWeight{name,BO<:BinnedObject,S<:AbstractStatistics,P<:AbstractProtocol} <: AbstractLogWeight
-    table          :: BinnedLogWeight{name,BO}
-    stats          :: S
-    protocol       :: P
+mutable struct AdaptiveLogWeight{
+    name,
+    BO<:BinnedObject,
+    HBO<:BinnedObject,
+    P<:AbstractProtocol,
+} <: AbstractBinnedLogWeight
+    logweight    :: BO
+    histogram     :: HBO
+    sampled       :: BitArray
+    protocol      :: P
     warn_overwrite :: Bool
 end
 
-function AdaptiveLogWeight(table::BinnedLogWeight{name,BO}, stats::AbstractStatistics,
-                           protocol::AbstractProtocol; warn_overwrite::Bool = true) where {name,BO}
-    _assert_same_domain(table.table, histogram(stats))
-    lw = AdaptiveLogWeight{name,BO,typeof(stats),typeof(protocol)}(table, stats, protocol, warn_overwrite)
+function AdaptiveLogWeight(binned_lw::BinnedLogWeight{name,BO}, histogram::HBO,
+                           protocol::P; warn_overwrite::Bool = true) where {name,BO,HBO<:BinnedObject,P<:AbstractProtocol}
+    logweight = binned_lw.logweight
+    _assert_same_domain(logweight, histogram)
+    sampled = values(histogram) .> 0
+    lw = AdaptiveLogWeight{name,BO,HBO,P}(logweight, histogram, sampled, protocol, warn_overwrite)
     protocol isa Multicanonical && _differentiate!(lw)
     return lw
 end
 
 @inline obsname(::AdaptiveLogWeight{name}) where {name} = name
-@inline records(::AdaptiveLogWeight) = true
-@inline logweight(lw::AdaptiveLogWeight, x) = logweight(lw.table, x)
-
-#### the weight table ####
+@inline isadaptive(::AdaptiveLogWeight) = true
+@inline logweight(lw::AdaptiveLogWeight, x) = lw.logweight(x)
 
 """
-    table(lw) -> BinnedObject
+    BinnedLogWeight(lw::AdaptiveLogWeight)
 
-The weight table itself. Deep-copy it to freeze a learned weight for a production run:
-`BinnedLogWeight(deepcopy(table(lw)))` no longer records.
+Freeze an adaptive log-weight as a fixed binned term. The bins and values are deep-copied, so
+later learning of `lw` cannot change the returned log-weight.
 """
-@inline table(lw::AdaptiveLogWeight) = table(lw.table)
-@inline Base.getindex(lw::AdaptiveLogWeight, x) = lw.table[x]
-@inline Base.setindex!(lw::AdaptiveLogWeight, v, x) = (lw.table[x] = v)
-@inline get_values(lw::AdaptiveLogWeight) = get_values(lw.table)
-@inline get_centers(lw::AdaptiveLogWeight, dim::Int = 1) = get_centers(lw.table, dim)
-@inline get_edges(lw::AdaptiveLogWeight, dim::Int = 1) = get_edges(lw.table, dim)
-@inline support(lw::AdaptiveLogWeight, dim::Int = 1) = support(lw.table, dim)
-@inline set!(lw::AdaptiveLogWeight, args...; kwargs...) = set_logweight!(lw, args...; kwargs...)
+BinnedLogWeight(lw::AdaptiveLogWeight) =
+    BinnedLogWeight(obsname(lw), deepcopy(lw.logweight))
 
-#### the recorded statistics ####
+#### the log-weight values ####
+
+@inline _binned_object(lw::AdaptiveLogWeight) = lw.logweight
+
+#### the recorded histogram ####
+
+@inline histogram(lw::AdaptiveLogWeight) = lw.histogram
 
 """
-    statistics(lw) -> AbstractStatistics
+    sampled(lw) -> BitArray
 
-What the log-weight records -- a [`VisitHistogram`](@ref), say. Reached directly to share or
-pre-seed a buffer; the usual accessors are [`MonteCarloX.histogram`](@ref) and
-[`MonteCarloX.visited`](@ref).
+Mask over bins sampled in the current or any previous iteration.
 """
-@inline statistics(lw::AdaptiveLogWeight) = lw.stats
-@inline histogram(lw::AdaptiveLogWeight) = histogram(lw.stats)
-@inline visited(lw::AdaptiveLogWeight) = visited(lw.stats)
-@inline visited_range(lw::AdaptiveLogWeight) = visited_range(lw.stats)
-@inline merge_statistics!(dst::AdaptiveLogWeight, src::AdaptiveLogWeight) =
-    (merge_statistics!(dst.stats, src.stats); dst)
+sampled(lw::AdaptiveLogWeight) = lw.sampled .| (values(lw.histogram) .> 0)
+
+"""
+    StatsBase.Histogram(lw)
+    StatsBase.Histogram(sampler[, obs])
+
+The recorded counts as a `StatsBase.Histogram` -- the ecosystem's type, so
+`plot(Histogram(sampler))` works through its existing recipe and `.weights` / `.edges` read the
+counts and bin edges. **Shares** the counts array rather than copying it, so the histogram stays
+live while sampling continues; `copy` it to freeze a snapshot.
+
+This is the exported route to the counts: a function named `histogram` would collide with
+`Plots.histogram` for anyone who plots, which is everyone who uses this package.
+"""
+function StatsBase.Histogram(lw::AdaptiveLogWeight)
+    counts = histogram(lw)
+    table_values = values(counts)
+    bin_edges = ntuple(d -> edges(counts, d), ndims(table_values))
+    return StatsBase.Histogram(bin_edges, table_values, :left, false)
+end
+
+#### The domain the target allows ####
+#
+# `domain` is the interval the table covers -- every bin, whatever its weight. What the target
+# actually permits is narrower: a bin at `-Inf` carries no weight, so the walker can never be
+# there and no amount of sampling will fill it. That is one declaration, in the weight, which
+# both the sampler and every diagnostic then honour -- rather than a mask the caller has to
+# remember to pass.
+
+"""
+    indomain(lw) -> BitArray
+    indomain(sampler[, obs]) -> BitArray
+
+Mask over bins, `true` where the target allows the bin -- that is, where its log-weight is
+finite. A spin model whose spectrum has gaps (no state has `E = 2L^2 - 4`) says so by setting
+those bins to `-Inf`, and they then drop out of [`flatness`](@ref) and of anything else that
+asks what was expected.
+
+This is what to index with when reading the counts out, since centres and counts must be
+indexed together:
+
+```julia
+m = indomain(sampler)
+lw = logweight(sampler)
+plot(centers(lw)[indomain(lw)], Histogram(sampler).weights[indomain(lw)])
+```
+
+Not to be confused with [`sampled`](@ref), which says where the walker *has been*; this says
+where it is *allowed*.
+"""
+#### Flatness ####
+
+# `(lo, hi)` from whatever the caller used to say "this part of the coordinate": a range, so
+# `flatness(lw, -2L^2:2L^2)` reads like the spectrum it names, or the storage `domain`
+# already returns, so the two compose.
+@inline _window(w::AbstractRange) = (first(w), last(w))
+@inline _window(w::Tuple{Real,Real}) = w
+_window(w) = throw(ArgumentError(
+    "a flatness domain is a range (`min:max`) or a pair `(min, max)`; got $(typeof(w)). " *
+    "For expected bins that are not an interval, index the counts: flatness(Histogram(x).weights[m])"))
+
+"""
+    flatness(lw[, window]; criterion = :max_over_mean)
+
+How flat the recorded counts are, `>= 1`, with `1` perfectly flat. Measured over the bins the
+target allows ([`indomain`](@ref)), so a bin the model forbids is not held against the run --
+but **an empty bin that is allowed counts**: under `:mean_over_min` one unreached bin gives
+`Inf`, so convergence means every expected bin has been reached, not merely that the reached
+ones are even.
+
+Pass a `window` -- a range `min:max` or a `(min, max)` pair -- to measure part of the
+coordinate instead:
+
+```julia
+flatness(lw; criterion = :mean_over_min) <= 1.2 && break       # the convergence check
+flatness(lw, -2L^2:0)                                          # the low-energy half only
+```
+
+When the expected bins are not an interval -- a spectrum with unreachable energies -- say so in
+the weight by setting those bins to `-Inf`, and they drop out here on their own. Failing that,
+index the counts yourself and measure those: `flatness(Histogram(sampler).weights[mask])`.
+"""
+flatness(lw::AdaptiveLogWeight; kwargs...) =
+    flatness(view(values(histogram(lw)), indomain(lw)); kwargs...)
+
+function flatness(lw::AdaptiveLogWeight, window; kwargs...)
+    lo, hi = _window(window)
+    cs = centers(lw)
+    selected = indomain(lw) .& (lo .<= cs) .& (cs .<= hi)
+    any(selected) || throw(ArgumentError(
+        "no bin the target allows lies in [$lo, $hi]"))
+    return flatness(view(values(histogram(lw)), selected); kwargs...)
+end
+function merge_statistics!(dst::AdaptiveLogWeight, src::AdaptiveLogWeight)
+    _assert_same_domain(dst.histogram, src.histogram)
+    values(dst.histogram) .+= values(src.histogram)
+    dst.sampled .|= src.sampled
+    return dst
+end
 
 # One accepted visit: record it, then let the protocol touch the table (Wang-Landau and SAMC
-# decrement the visited bin; multicanonical waits for the iteration boundary).
+# decrement the sampled bin; multicanonical waits for the iteration boundary).
 @inline function record!(lw::AdaptiveLogWeight, x)
-    record!(lw.stats, x)
-    onvisit!(lw.protocol, lw.table, x)
+    _update_bin!(v -> v + one(eltype(values(lw.histogram))), lw.histogram, x)
+    onvisit!(lw.protocol, lw.logweight, x)
     return nothing
 end
 
-reset!(lw::AdaptiveLogWeight) = reset!(lw.stats)
+@inline function mark_sampled!(lw::AdaptiveLogWeight)
+    lw.sampled .|= values(lw.histogram) .> 0
+    return nothing
+end
+
+function reset!(lw::AdaptiveLogWeight)
+    mark_sampled!(lw)
+    empty!(lw.histogram)
+    return nothing
+end
 
 #### the protocol ####
 
@@ -113,7 +206,10 @@ Cumulative statistical weight behind each entry of [`d_logweight`](@ref).
 @inline gain(lw::AdaptiveLogWeight) = gain(lw.protocol)
 @inline set_gain!(lw::AdaptiveLogWeight, value::Real) =
     (set_gain!(lw.protocol, value); lw)
-@inline update_gain!(lw::AdaptiveLogWeight; kwargs...) = _update_gain!(lw.protocol, lw; kwargs...)
+@inline function adapt!(lw::AdaptiveLogWeight; kwargs...)
+    _adapt!(lw.protocol, lw; kwargs...)
+    return nothing
+end
 
 #### d_logweight ↔ logweight synchronization ####
 
@@ -122,7 +218,7 @@ Cumulative statistical weight behind each entry of [`d_logweight`](@ref).
 @inline _differentiate!(::AbstractProtocol, ::AdaptiveLogWeight) = nothing
 
 function _differentiate!(::Multicanonical, e::AdaptiveLogWeight)
-    log_w = get_values(e)
+    log_w = values(e)
     @inbounds for k in 1:length(e.protocol.d_logweight)
         e.protocol.d_logweight[k] = log_w[k+1] - log_w[k]
     end
@@ -134,7 +230,7 @@ end
 # of d_logweight before integration. This smooths the logweight used for sampling
 # while preserving the raw statistical d_logweight values.
 function _integrate!(e::AdaptiveLogWeight)
-    log_w = get_values(e)
+    log_w = values(e)
     d_lw = e.protocol.d_logweight
     n_dlw = length(d_lw)
 
@@ -158,14 +254,14 @@ function _integrate!(e::AdaptiveLogWeight)
 end
 
 """
-    set_logweight!(ens::AdaptiveLogWeight, args...)
+    set_values!(ens::AdaptiveLogWeight, args...)
 
-Set logweight values and synchronize `d_logweight` for multicanonical weights.
-Accepts the same arguments as `set!(::BinnedObject, ...)`.
-`set_logweight!(ens, f)` applies `f` to every bin center.
+Set log-weight values and synchronize `d_logweight` for multicanonical weights.
+Accepts the same arguments as `set_values!(::BinnedObject, ...)`.
+`set_values!(ens, f)` applies `f` to every bin center.
 """
-function set_logweight!(ens::AdaptiveLogWeight, args...; kwargs...)
-    set!(ens.table, args...; kwargs...)
+function set_values!(ens::AdaptiveLogWeight, args...; kwargs...)
+    set_values!(ens.logweight, args...; kwargs...)
     _differentiate!(ens)
     return nothing
 end
@@ -187,9 +283,9 @@ end
 #### Weight update ####
 
 """
-    update_logweight!(e::AdaptiveLogWeight; mode=:simple)
+    adapt!(e::AdaptiveLogWeight; mode=:simple)
 
-Update logweights from the current histogram.
+Update logweight from the current histogram.
 
 # Modes
 - `:simple` — trivial update: `\\log W_k = \\log\\frac{W_k}{H_k}` (Berg & Neuhaus, 1992).
@@ -221,9 +317,7 @@ Update logweights from the current histogram.
   The estimate ``\\Delta_k^{\\mathrm{est}}`` uses the actual ``logweight`` to
   correctly account for this.
 """
-update_logweight!(lw::AdaptiveLogWeight; kwargs...) = _update!(lw.protocol, lw; kwargs...)
-
-function _update!(p::Multicanonical, e::AdaptiveLogWeight; mode::Symbol = p.mode)
+function _adapt!(p::Multicanonical, e::AdaptiveLogWeight; mode::Symbol = p.mode)
     if mode === :simple
         _update_simple!(e)
     elseif mode === :recursive
@@ -236,11 +330,9 @@ end
 
 #### The iteration boundary ####
 #
-# A protocol answers to exactly one boundary verb, or to none: it opts in by defining `_update!`
-# (reshape the table from the recorded statistics) or `_update_gain!` (shrink the gain), and
-# declares which with `boundary_verb`. The two fallbacks below turn the other verb into a
-# message naming the right one, so a new protocol gets that for free -- and so that no verb is
-# ever a silent no-op.
+# A protocol opts into iteration-boundary adaptation by defining `_adapt!`, or has no boundary
+# operation when adaptation is continuous (SAMC). `boundary_verb` describes the public call in
+# protocol-specific errors.
 
 """
     boundary_verb(protocol) -> String or nothing
@@ -250,37 +342,38 @@ boundary (SAMC: the gain decays on its own schedule). Declared by every protocol
 build the error when the other verb is called.
 """
 boundary_verb(::AbstractProtocol) = nothing
-boundary_verb(::Multicanonical) = "update_logweight!(lw; mode = :simple | :recursive)"
-boundary_verb(::WangLandau) = "update_gain!(lw)"
+boundary_verb(::Multicanonical) = "adapt!(lw; mode = :simple | :recursive)"
+boundary_verb(::WangLandau) = "adapt!(lw; gain_factor, rebase)"
 
 function _wrong_verb(p::AbstractProtocol, called::AbstractString)
     right = boundary_verb(p)
     name = nameof(typeof(p))
     throw(ArgumentError(right === nothing ?
-        "$name has no iteration boundary, so $called has nothing to act on: its gain decays on " *
-        "its own schedule. Read it with gain(lw)." :
-        "$name does not answer to $called; on an iteration boundary it takes $right."))
+        "$name has no iteration boundary, so $called has nothing to act on: its gain adapts " *
+        "continuously. Read it with gain(lw)." :
+        "$name adapts at an iteration boundary with $right."))
 end
 
-_update!(p::AbstractProtocol, ::AdaptiveLogWeight; kwargs...) = _wrong_verb(p, "update_logweight!")
-_update_gain!(p::AbstractProtocol, ::AdaptiveLogWeight; kwargs...) = _wrong_verb(p, "update_gain!")
+_adapt!(p::AbstractProtocol, ::AdaptiveLogWeight; kwargs...) =
+    _wrong_verb(p, "adapt!")
 
-function _update_gain!(p::WangLandau, e::AdaptiveLogWeight; power::Real = p.power, rebase::Bool = p.rebase)
-    p.logf *= power
-    mark_visited!(e.stats)
-    seen = visited(e)
+function _adapt!(p::WangLandau, e::AdaptiveLogWeight;
+                 gain_factor::Real = p.power, rebase::Bool = p.rebase)
+    p.logf *= gain_factor
+    mark_sampled!(e)
+    seen = sampled(e)
     if rebase && any(seen)
-        w = get_values(e)
+        w = values(e)
         w[seen] .-= minimum(w[seen])
     end
-    return p.logf
+    return nothing
 end
 
 function _update_simple!(e::AdaptiveLogWeight)
-    @inbounds for idx in eachindex(get_values(histogram(e)))
-        h = get_values(histogram(e))[idx]
+    @inbounds for idx in eachindex(values(histogram(e)))
+        h = values(histogram(e))[idx]
         logh = h > 0 ? log(h) : 0.0
-        get_values(e)[idx] -= logh
+        values(e)[idx] -= logh
     end
     _differentiate!(e)
 end
@@ -289,13 +382,13 @@ end
 # Janke, Physica A 254, 164, 1998;
 # Zierenberg, Dissertation, Universität Leipzig, 2016, §5.4.2).
 function _update_recursive!(e::AdaptiveLogWeight)
-    n = length(get_values(e))
+    n = length(values(e))
     n >= 2 || return
 
-    log_w    = get_values(e)
+    log_w    = values(e)
     d_lw     = e.protocol.d_logweight
     log_cumw = e.protocol.log_cumweight
-    hist     = get_values(histogram(e))
+    hist     = values(histogram(e))
 
     @inbounds for k in 1:n-1
         hist[k] > 0 && hist[k+1] > 0 || continue
@@ -331,7 +424,7 @@ end
 """
     extend!(e::AdaptiveLogWeight, direction::Symbol; anchor::Real, slope::Real, limit::Real=NaN)
 
-Extend logweights by setting a constant d_logweight (slope) from `anchor`
+Extend logweight by setting a constant d_logweight (slope) from `anchor`
 toward the domain boundary (or up to `limit`).
 
 - `direction = :low`  — fill from `limit` (or domain start) up to `anchor`
@@ -345,7 +438,7 @@ Common slopes:
 - From neighbors: `slope = (logweight(b) - logweight(a)) / (b - a)`
 """
 function extend!(e::AdaptiveLogWeight, direction::Symbol; anchor::Real, slope::Real, limit::Real=NaN)
-    cs = get_centers(e.table, 1)
+    cs = centers(e.logweight, 1)
     n = length(cs)
     if direction === :low
         idx_anchor = clamp(searchsortedlast(cs, Float64(anchor)), 1, n)
@@ -368,7 +461,7 @@ function extend!(e::AdaptiveLogWeight, direction::Symbol; anchor::Real, slope::R
     _warn_overwrite_overwrite(e, k_first:k_last)
 
     # Set d_logweight[k] = slope * dx for each transition in range
-    log_w = get_values(e)
+    log_w = values(e)
     @inbounds for k in k_first:k_last
         dx = cs[k+1] - cs[k]
         e.protocol.d_logweight[k] = slope * dx
@@ -400,7 +493,7 @@ set `smooth_window` on the ensemble instead.
 """
 function smooth!(e::AdaptiveLogWeight, x_range::Tuple{Real,Real}; window::Int=3)
     window >= 1 || throw(ArgumentError("window must be >= 1"))
-    cs = get_centers(e.table, 1)
+    cs = centers(e.logweight, 1)
     n = length(cs)
     n_dlw = n - 1
     x_lo, x_hi = minmax(x_range[1], x_range[2])

@@ -1,5 +1,6 @@
 using MonteCarloX
 using MonteCarloX: _sample_accept
+import MonteCarloX: transition_rate
 using Random
 using Test
 

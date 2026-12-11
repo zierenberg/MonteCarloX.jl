@@ -59,7 +59,7 @@ See the [Ising application](../generated/mcmc_Ising2D.md).
 ## Select
 
 Gibbs draws a coordinate from its conditional given the rest of the state. The conditional
-can return a sampleable distribution or `(states = ..., logweights = ...)`:
+can return a sampleable distribution or `(states = ..., logweight = ...)`:
 
 ```julia
 using Random, Distributions, MonteCarloX
@@ -94,7 +94,7 @@ steps(heatbath)
 
 ## Combining components
 
-The same accept sampler can use a fixed or adaptive [log-weight](logweights.md).
+The same accept sampler can use a fixed or adaptive [log-weight](logweight.md).
 [Populations](population_monte_carlo.md) coordinate several samplers. For familiar
 algorithm names and complete applications, see the [catalogue](catalogue.md).
 
@@ -110,7 +110,7 @@ BalanceFunction
 MetropolisBalance
 GlauberBalance
 acceptance_probability
-transition_rate
+MonteCarloX.transition_rate
 balance
 accept!
 accept_logratio!

@@ -20,7 +20,7 @@ function main()
     obs = Measurements((n = (s -> float(s.n)),), collect(0.0:0.5:10.0))
 
     advance!(alg, sys, 10.0; observe! = (s, event, t) -> measure!(obs, s, t))
-    return alg.time, sys.n, length(data(obs, :n))
+    return time(alg), sys.n, length(data(obs, :n))
 end
 
 main()

@@ -24,7 +24,7 @@ measurements = Measurements([
 # measure!(measurements, sys, step)
 ```
 
-This records every 10 loop steps.
+This isadaptive every 10 loop steps.
 
 ## Time-based measurements (common in Gillespie loops)
 ```julia
@@ -55,7 +55,7 @@ integrated autocorrelation-time estimate:
 using MonteCarloX
 
 energies = data(measurements, :energy)
-tauE = integrated_autocorrelation_time(energies)
+tauE = tau_int(energies)
 # convenience alias:
 # tauE = tau_int(energies)
 ```
@@ -82,8 +82,6 @@ measure!
 reset!(measurement::Measurement)
 reset!(schedule::AlwaysSchedule)
 reset!(measurements::Measurements)
-integrated_autocorrelation_time
-integrated_autocorrelation_times
 tau_int
 rhat
 labels

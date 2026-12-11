@@ -11,6 +11,6 @@ docstrings these pages used to host were moved to live pages, so the build resol
 
 | File | Replaces / replaced by |
 |---|---|
-| `multicanonical.md` | the long multicanonical theory page; the built text is now split between `algorithms/logweights.md` and the short recipe in `algorithms/catalogue/multicanonical.md`. The theory has no built home yet. |
-| `weights.md` | superseded by `algorithms/logweights.md`. |
+| `multicanonical.md` | the long multicanonical theory page; the built text is now split between `algorithms/logweight.md` and the short recipe in `algorithms/catalogue/multicanonical.md`. The theory has no built home yet. |
+| `weights.md` | superseded by `algorithms/logweight.md`. |
 | `templates/` | the seven algorithm-template pages, superseded by `algorithms/index.md` plus `algorithms/catalogue/`. |

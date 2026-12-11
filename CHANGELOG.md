@@ -18,7 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   is deleted (a log-posterior is just the weight object).
 - Flat-histogram weights keep their learning state but are log-weights too:
   `MulticanonicalLogWeight` / `WangLandauLogWeight` wrap a `BinnedLogWeight` and add
-  `record!` / `update_logweight!` / `merge_state!`, with `records` as a trait.
+  `record!` / `adapt!` / `merge_state!`, with `isadaptive` as a trait.
 - Four `accept!` shapes: a `Real` delta, a tracked `Ref` plus delta, an `old => new` pair, or
   a `NamedTuple` over several observables — replacing `accept!(alg, new, old)`, whose removal
   is a hard error rather than a deprecation (the argument order inverts).
@@ -39,7 +39,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   physics columns, and advisory timings. `--record` captures the reference under
   `benchmarks/regression/`.
 - Accessors replacing direct field access on flat-histogram ensembles:
-  `gain` / `set_gain!` / `update_gain!` (exported), and
+  `gain` / `set_gain!` / `adapt!` (exported), and
   `MonteCarloX.histogram` / `MonteCarloX.visited` (defined but **not** exported, since
   `histogram` collides with Plots).
 
@@ -58,22 +58,95 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `ImportanceSampling` / `RejectionSampling` keep their names — they select a *mode* of that one
   sampler, they are not samplers of their own. `src/samplers/sample.jl` → `independent.jl`,
   `test/test_sampling.jl` → `test_independent.jl`.
+- **The recorded counts are a `StatsBase.Histogram` now, not a function called `histogram`.**
+  `Histogram(sampler)` / `Histogram(sampler, :obs)` / `Histogram(lw)` returns the ecosystem's
+  type, so `plot(Histogram(sampler))` works through its existing recipe and `.weights` /
+  `.edges` read counts and bin edges. It **shares** the counts array, so it stays live while
+  sampling continues. This needs no export of ours at all — `Plots` exports `histogram` but not
+  `Histogram` — which is why `MonteCarloX.histogram` was unexported in the first place and why
+  24 places in examples and docs had to write it out in full.
+- **`islinear` joins `StatsAPI.islinear` instead of shadowing it.** StatsAPI owns the name as an
+  interface-only function with no methods, StatsBase re-exports it and is already a hard
+  dependency, so `import StatsBase: coef, islinear` makes our methods methods of theirs —
+  `MonteCarloX.islinear === StatsBase.islinear`. A statistical model can be linear and a
+  log-weight can be linear: one question, two argument types. Removes the ambiguity for anyone
+  loading both. `support` is now the only clashing export left.
+- **Accessors follow Julia noun conventions.** `get_centers` / `get_edges` become `centers` /
+  `edges`; a 1D object returns one vector, an N-D object returns an N-tuple of per-axis vectors,
+  and `centers(x, dim)` / `edges(x, dim)` select one axis. `domain(x)` preserves the coordinate
+  representation: a range for regular binning, a vector for arbitrary binning, and a tuple of
+  those per axis in N-D. `get_values` becomes
+  `Base.values(x)` so the live backing array uses Julia's existing interface. `get_time`
+  becomes `Base.time(x)` for `EventQueue` and kinetic samplers, while `set_time!` remains the
+  mutating half. `get_domain_elements` is removed in favor of
+  `centers(x)[indomain(x)]`; `set_betas` is removed in favor of `range` (or the 1.12+
+  `logrange` recipe); and the BinnedObject-only `set!` becomes unexported `set_values!`.
+  Examples and tests now use these accessors instead of reading package-owned fields directly.
+  `AdaptiveLogWeight.reset!` preserves its cumulative sampled mask while clearing histogram
+  counts through `empty!`.
+- **The export surface is simplified.** `record!` replaces the package-owned generic
+  `update!(::Roundtrips, ...)`; `tau_int` is the single autocorrelation API for one trace or a
+  vector of traces. Binning implementations, adaptive protocols, internal rate/derivative
+  helpers, numeric utilities, exchange internals, `next`, and foreign-owned bindings are kept
+  module-qualified instead of entering the user's namespace.
+- **`visited` → `sampled`, now exported**, and it no longer lags: it was the cumulative mask
+  alone, which is only folded in at an iteration boundary, so reading it mid-run answered
+  `false` everywhere. It now unions in the current counts, and is still cumulative across
+  `reset!`.
+- **`visited_range` is removed**, with the `min`/`max` fields it needed and the tracking they
+  cost on every recorded visit. It is derivable — `centers(lw)[sampled(lw)]` — and
+  nothing but its own test used it. The exact sample extremes it stored were finer than the
+  per-bin table they describe, so the bin-resolution answer is the honest one.
+- **`support` → `domain`, and `split_support` → `split_domain`.** A correctness fix, not a
+  namespace dodge: `domain` returns all bin-coordinate values regardless of weight — a range for
+  regular bins, a vector for arbitrary bins, and a tuple of these per axis in N-D. The support is
+  the part
+  where the target has mass, and that is narrower. The rename happens to clear the last export
+  that clashed with another package (`Distributions.support`), which we could not have joined
+  anyway: Distributions is a weak dependency and their contract returns a `RealInterval` where
+  ours returns the `(lo, hi)` pair that windows are built from.
+- **`indomain(logweight)`** — the bins the *target* allows, returned as a mask. A bin at `-Inf`
+  carries no weight, so the walker can never be there and no amount of sampling will fill it;
+  saying that once in the weight is one declaration the sampler and every diagnostic then honour.
+  `indomain` is the mask to index with when reading counts out, since centres and counts must be
+  indexed together:
+  `plot(centers(logweight(s))[m], Histogram(s).weights[m])`. Not to be confused with
+  [`sampled`](@ref): that says where the walker *has been*, this says where it is *allowed*.
+- **`flatness` counts empty bins now.** It used to measure only occupied ones, so a histogram
+  covering three bins of thirty read as perfectly flat — `wl_Ising2D.jl` carried an
+  `all(h[reachable] .> 0)` guard precisely to patch that, with a comment calling it easy to
+  forget. An unreached bin is now unflat: `:mean_over_min` gives `Inf` (its minimum is zero) and
+  `:max_over_mean` grows with the empty fraction. `Inf`, not `NaN`, when nothing was sampled.
+  Which bins are *expected* comes from the weight: forbidden bins (`-Inf`) drop out via
+  `indomain`, allowed-but-empty bins count. `flatness(counts::AbstractVector)` is the escape
+  hatch for anything the weight cannot express.
+  **Three cached outputs move with this.** `muca_BlumeCapel` and `muca_LJgas` log flatness per
+  iteration, so their `*_diagnostics.tsv` are regenerated — sampling untouched, the iteration,
+  acceptance and round-trip columns byte-identical, only the flatness column changed (BlumeCapel
+  iteration 1: 3.91 → 28.2, still falling monotonically). `wl_Ising2D_logweight.tsv` changes in
+  exactly two rows, `E = ±(2L² - 4)`, from `0.0` to `-Inf` now that the example declares those
+  energies forbidden; every other row and column, and the whole histogram cache, are identical,
+  so the trajectory is unchanged.
+- **`flatness(lw[, window])`** — an adaptive log-weight knows its expected bins, while the
+  sampler exposes only the convenient `Histogram(sampler[, obs])` view. The window is optional
+  and takes a range or a pair: `flatness(lw)`, `flatness(lw, -2L^2:0)`.
+  `extend!`, `smooth!`, `centers` and `edges` now forward from the sampler too.
 - `AbstractMarkovChainMonteCarlo` → **`AbstractMarkovChainSampler`** and
   `AbstractKineticMonteCarlo` → **`AbstractKineticSampler`**, so every node of the tree carries
   the same suffix; it is all Monte Carlo either way. Files follow:
   `src/samplers/markov_chain.jl`, `kinetic.jl`, and the matching test files.
 - **No boundary verb is a silent no-op any more.** A protocol declares which iteration-boundary
   call it answers to (`MonteCarloX.boundary_verb`) and defines it; generic fallbacks turn the
-  other verb into an `ArgumentError` that names the right one. So `update_logweight!` on a
-  Wang-Landau weight, `update_gain!` on a multicanonical one, and *both* on a SAMC weight (whose
-  gain decays on its own schedule) now explain themselves — `update_logweight!` on SAMC used to
+  other verb into an `ArgumentError` that names the right one. So `adapt!` on a
+  Wang-Landau weight, `adapt!` on a multicanonical one, and *both* on a SAMC weight (whose
+  gain decays on its own schedule) now explain themselves — `adapt!` on SAMC used to
   return `nothing` and do nothing. Both verbs also exist on `AbstractLogWeight`, so calling
-  either on a non-adaptive target says `records(lw)` is false instead of raising a `MethodError`.
+  either on a non-adaptive target says `isadaptive(lw)` is false instead of raising a `MethodError`.
 - **`alg` → `sampler` in every signature, docstring and reference page**, so the code matches
   what the documentation calls it. Examples use the class instead — `mcmc`, `kmc` — or the method
   (`metro`, `gibbs`, `glauber`, `hmc`, `chains` for a ladder) where several samplers appear in
   one script.
-- `update_logweight!` on a Wang-Landau log-weight, and `update_gain!` on a multicanonical or SAMC
+- `adapt!` on a Wang-Landau log-weight, and `adapt!` on a multicanonical or SAMC
   one, now raise an `ArgumentError` naming the verb that fits that protocol, instead of failing
   with a bare `MethodError`.
 - `accept!(alg, (E = ΔE, M2 = M2 => M2_new))` — a NamedTuple payload over several observables,
@@ -81,7 +154,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   that observable's log-weights are linear. Extra fields are ignored; a positional tuple is an
   error.
 - Accessors follow one rule: the unnamed form is defined only for a single-observable target,
-  otherwise name the observable — `histogram(alg, :M2)`, `update_logweight!(alg, :M2)`,
+  otherwise name the observable — `histogram(alg, :M2)`, `adapt!(alg, :M2)`,
   `logweight(alg, :M2)`.
 - `accept!(alg, new, old)` → **`accept!(alg, old => new)`** — the endpoints are now a `Pair` in
   flow order, matching `reweight`'s `source => target`. The old three-argument form raises an
@@ -89,12 +162,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   distribution silently.
 - `accept!(alg, Δ)` states its requirement where it is read: an explicit linearity check that
   names the offending log-weight and points at the pair form.
-- Flat-histogram log-weights unified into one `AdaptiveLogWeight{name,BO,S,P}` — a weight
-  table, the statistics it records (`VisitHistogram`), and the protocol that turns one into
-  the other (`Multicanonical`, `WangLandau`, `SAMC`). `MulticanonicalEnsemble`,
+- Flat-histogram log-weights unified into one `AdaptiveLogWeight{name,BO,HBO,P}` — a weight
+  table, its current visit histogram and cumulative sampled mask, and the protocol that turns
+  those counts into weights (`Multicanonical`, `WangLandau`, `SAMC`). `MulticanonicalEnsemble`,
   `WangLandauEnsemble` and `SAMCEnsemble` are constructors over it, and they now carry an
   observable name, so they compose: `BoltzmannEnsemble(:E_pair; β) + MulticanonicalEnsemble(:M2, bins)`.
-- `record_visits` is gone (the `records` trait); `merge_statistics!` pools recorded statistics;
+- `record_visits` is gone (the `isadaptive` trait); `merge_statistics!` pools recorded statistics;
   `smooth!`, `extend!` and `visited_range` moved to the log-weight layer.
 - Samplers are classified by how they sample. `IndependentSampler` (independent draws, in
   importance or rejection mode) sits beside `AbstractMarkovChainSampler`, which splits into two
@@ -128,14 +201,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **All deprecation shims** — 0.4 is a breaking release, so old names are gone rather than
   forwarding: `Metropolis`, `Glauber`, `HeatBath`, `MetropolisHastings` (use the `…Algorithm`
   names), `AbstractEnsemble`, `linear_logweight` (use `islinear`), `assert_linear_ensemble`
-  (use `assert_linear`), `should_record_visit` (use the `records` trait), `record_visit!`
+  (use `assert_linear`), `should_record_visit` (use the `isadaptive` trait), `record_visit!`
   (use `record!`), and the deprecated `update!`/`set!` methods on ensembles (use
-  `update_logweight!` / `set_logweight!`).
+  `adapt!` / `set_values!`).
 - `ensemble(alg)` — renamed to `logweight(alg)`, with no alias. The struct field is
   `logweight` too, and `logweight(lw) === lw` holds for every log-weight, so
-  `logweight(alg)` is both the target object and its own partial application. The tabulated
-  weights of an adaptive log-weight are reached with `table(lw)`, and `getindex` /
-  `get_values` / `get_centers` forward to it.
+  `logweight(alg)` is both the target object and its own partial application. `getindex`,
+  `values` and `centers` forward to binned log-weight values. `BinnedLogWeight(lw)` creates an
+  independent fixed snapshot of an adaptive log-weight.
 - `FunctionEnsemble`, `ConstantEnsemble`, `BoltzmannEnsemble` as a *type* (now a constructor).
 
 - The deprecated bindings `Multicanonical` and `WangLandau` (aliases of

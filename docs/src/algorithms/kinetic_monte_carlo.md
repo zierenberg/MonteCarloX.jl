@@ -19,7 +19,7 @@ for _ in 1:100
     t, event = step!(kmc, fixed_rates)
     counts[event] += 1
 end
-(time = kmc.time, counts = counts)
+(time = time(kmc), counts = counts)
 ```
 
 ## State-dependent rates
@@ -40,7 +40,7 @@ while any(sys.unflipped)
     t, event = step!(kmc, rates(sys))
     sys.unflipped[event] = false
 end
-kmc.time
+time(kmc)
 ```
 
 The rates change **at events**, but are constant between them. A rate that changes
@@ -87,7 +87,7 @@ for _ in 1:1_000
     isnothing(event) && break
     modify!(source, event, t)
 end
-ising_alg.time
+time(ising_alg)
 ```
 
 The rates come from a balance rule and change after each spin flip. See

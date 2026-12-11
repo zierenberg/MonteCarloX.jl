@@ -88,7 +88,7 @@ nothing #hide
 # **Direct sampling** draws independent sums as a reference. **Importance sampling**
 # tilts the target by ``e^{\beta S_N}`` to reach the tails. **Multicanonical**
 # sampling learns flat weights so the whole support — including rare tails — is
-# visited uniformly, either from scratch or from known/iterated weights.
+# sampled uniformly, either from scratch or from known/iterated weights.
 
 if rerun || !isfile(dist_file)                                 # hide
 ## direct sampling
@@ -115,28 +115,28 @@ mcmc_muca0 = MetropolisHastingsSampler(Xoshiro(100), MulticanonicalEnsemble(bins
 sweep!(sys_muca0, mcmc_muca0, n_therm)
 reset!(mcmc_muca0)
 sweep!(sys_muca0, mcmc_muca0, n_muca)
-dist_flat = density(get_values(MonteCarloX.histogram(mcmc_muca0)))
+dist_flat = density(Histogram(mcmc_muca0).weights)
 
 ## multicanonical initialised with the known log-PDF plus linear boundary tails
 sys_known = SumGaussianRVs(Xoshiro(42), N; μ = μ, σ = σ)
 mcmc_known = MetropolisHastingsSampler(Xoshiro(42), MulticanonicalEnsemble(bins_sum))
 lw        = logweight(mcmc_known)
-cs        = get_centers(lw)
-set!(lw, (first(cs), last(cs)), x -> -logpdf(pdf_sum, x))
+cs        = centers(lw)
+set_values!(lw, (first(cs), last(cs)), x -> -logpdf(pdf_sum, x))
 x_left, x_right = -3 * std_sum, +3 * std_sum
-set!(lw, (first(cs), x_left),  x -> lw(x_left)  + (x - x_left)  * 2.0)
-set!(lw, (x_right,  last(cs)), x -> lw(x_right) - (x - x_right) * 2.0)
-lw_init = copy(get_values(lw))
+set_values!(lw, (first(cs), x_left),  x -> lw(x_left)  + (x - x_left)  * 2.0)
+set_values!(lw, (x_right,  last(cs)), x -> lw(x_right) - (x - x_right) * 2.0)
+lw_init = copy(values(lw))
 sweep!(sys_known, mcmc_known, n_therm; δ = 0.1)
 reset!(mcmc_known)
 sweep!(sys_known, mcmc_known, n_muca_known; δ = 0.1)
-dist_known = density(get_values(MonteCarloX.histogram(mcmc_known)))
+dist_known = density(Histogram(mcmc_known).weights)
 
 ## multicanonical iteration from flat weights
 sys_iter = SumGaussianRVs(Xoshiro(42), N; μ = μ, σ = σ)
 mcmc_iter = MetropolisHastingsSampler(Xoshiro(42), MulticanonicalEnsemble(bins_sum))
 lw_iter  = logweight(mcmc_iter)
-cs_iter  = get_centers(lw_iter)
+cs_iter  = centers(lw_iter)
 i_left   = searchsortedfirst(cs_iter, first(bins_sum) + std_sum)
 i_right  = searchsortedlast(cs_iter,  last(bins_sum)  - std_sum)
 iter_hist   = zeros(length(centers_sum), n_iter)
@@ -146,12 +146,12 @@ for it in 1:n_iter
     sweep!(sys_iter, mcmc_iter, n_therm)
     reset!(mcmc_iter)
     sweep!(sys_iter, mcmc_iter, n_iter_steps)
-    update_logweight!(mcmc_iter;  mode = :simple)
-    wl = get_values(lw_iter)[i_left]; wr = get_values(lw_iter)[i_right]
-    set!(lw_iter, (first(cs_iter), cs_iter[i_left]), x -> wl + (x - cs_iter[i_left]) * 2.0)
-    set!(lw_iter, (cs_iter[i_right], last(cs_iter)), x -> wr - (x - cs_iter[i_right]) * 2.0)
-    iter_hist[:, it]  = get_values(MonteCarloX.histogram(mcmc_iter))
-    iter_lw[:, it]    = get_values(logweight(mcmc_iter))
+    adapt!(logweight(mcmc_iter); mode = :simple)
+    wl = values(lw_iter)[i_left]; wr = values(lw_iter)[i_right]
+    set_values!(lw_iter, (first(cs_iter), cs_iter[i_left]), x -> wl + (x - cs_iter[i_left]) * 2.0)
+    set_values!(lw_iter, (cs_iter[i_right], last(cs_iter)), x -> wr - (x - cs_iter[i_right]) * 2.0)
+    iter_hist[:, it]  = Histogram(mcmc_iter).weights
+    iter_lw[:, it]    = values(logweight(mcmc_iter))
     iter_accept[it]   = acceptance_rate(mcmc_iter)
 end
 

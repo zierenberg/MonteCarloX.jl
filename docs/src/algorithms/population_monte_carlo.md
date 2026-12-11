@@ -84,9 +84,6 @@ distribute_logweight!
 ```@docs
 exchange!
 exchange_statistics
-exchange_log_ratio
-attempt_exchange_pair!
-set_betas
 group_samples
 optimize_exchange_interval!
 ```

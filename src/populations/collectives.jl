@@ -31,18 +31,18 @@ end
 
 function reduce_to_root!(pop::Population{ThreadsBackend}, get, op = +)
     r = first(members(pop))
-    dst = get_values(get(logweight(pop.samplers[_local(pop, r)])))
+    dst = values(get(logweight(pop.samplers[_local(pop, r)])))
     for i in members(pop)
         i == r && continue
-        dst .= op.(dst, get_values(get(logweight(pop.samplers[_local(pop, i)]))))
+        dst .= op.(dst, values(get(logweight(pop.samplers[_local(pop, i)]))))
     end
     return dst
 end
 
 function reduce_to_root!(pop::Population{<:MPIBackend}, get, op = +)
-    dst = get_values(get(logweight(first(pop.samplers))))
+    dst = values(get(logweight(first(pop.samplers))))
     for sampler in Iterators.drop(pop.samplers, 1)
-        dst .= op.(dst, get_values(get(logweight(sampler))))
+        dst .= op.(dst, values(get(logweight(sampler))))
     end
     MPI.Reduce!(dst, op, pop.backend.comm; root=pop.backend.root)
     return dst
@@ -56,19 +56,19 @@ refined weights. Every worker must call it.
 """
 function broadcast_from_root!(pop::Population{ThreadsBackend}, get)
     r = first(members(pop))
-    src = get_values(get(logweight(pop.samplers[_local(pop, r)])))
+    src = values(get(logweight(pop.samplers[_local(pop, r)])))
     for i in members(pop)
         i == r && continue
-        get_values(get(logweight(pop.samplers[_local(pop, i)]))) .= src
+        values(get(logweight(pop.samplers[_local(pop, i)]))) .= src
     end
     return src
 end
 
 function broadcast_from_root!(pop::Population{<:MPIBackend}, get)
-    src = get_values(get(logweight(first(pop.samplers))))
+    src = values(get(logweight(first(pop.samplers))))
     MPI.Bcast!(src, pop.backend.root, pop.backend.comm)
     for sampler in Iterators.drop(pop.samplers, 1)
-        get_values(get(logweight(sampler))) .= src
+        values(get(logweight(sampler))) .= src
     end
     return src
 end
@@ -100,15 +100,15 @@ end
 Pool the recorded statistics of every member onto the root -- the flat-histogram collective.
 Sugar for [`reduce_to_root!`](@ref) over [`MonteCarloX.histogram`](@ref).
 """
-merge_statistics!(pop::Population) = reduce_to_root!(pop, histogram, +)
+merge_statistics!(pop::Population) = reduce_to_root!(pop, lw -> histogram(lw), +)
 
 """
     distribute_logweight!(pop)
 
 Send the root's refined weights back to every member. Sugar for
-[`broadcast_from_root!`](@ref) over the weight table.
+[`broadcast_from_root!`](@ref) over the log-weight values.
 """
-distribute_logweight!(pop::Population) = broadcast_from_root!(pop, table)
+distribute_logweight!(pop::Population) = broadcast_from_root!(pop, identity)
 
 """
     wham(pop; kwargs...) -> (x, log_g)
@@ -117,7 +117,7 @@ Solve for the one log-density consistent with what every member of `pop` has lea
 union of the coordinates they cover. Every worker must call it; the root gets the result, the
 others empty vectors.
 
-Each member contributes the histogram of what it visited and the log-weight it sampled under,
+Each member contributes the histogram of what it sampled and the log-weight it sampled under,
 which is all [`wham`](@ref) needs. One operation covers several methods: windowed Wang-Landau
 members hold different slices of the spectrum and are tied together through their overlaps,
 while parallel multicanonical members hold the same range and are pooled. Nothing has to be
@@ -132,7 +132,7 @@ contribute here; group those samples by ladder index first and call the array fo
 the ladder's own log-weights as sources.
 """
 function wham(pop::Population; kwargs...)
-    local_h = [histogram(sampler) for sampler in samplers(pop)]
+    local_h = [histogram(logweight(sampler)) for sampler in samplers(pop)]
     local_w = [logweight(sampler) for sampler in samplers(pop)]
     hs = Vector{eltype(local_h)}(undef, size(pop))
     ws = Vector{eltype(local_w)}(undef, size(pop))

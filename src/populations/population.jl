@@ -199,7 +199,7 @@ check needs this: local flatness is not flatness.
 
 ```julia
 with_parallel(pop; combine = &) do i, sys, sampler
-    flatness(histogram(sampler), support(sampler)...) <= 1 / p
+    flatness(logweight(sampler)) <= 1 / p
 end && break
 ```
 
@@ -214,7 +214,9 @@ function with_parallel(f, pop::Population{ThreadsBackend}; combine=nothing)
         return nothing
     end
     idx = collect(members(pop))
-    out = Vector{Any}(undef, length(idx))
+    T = Core.Compiler.return_type(_call_member, Tuple{typeof(f),typeof(pop),Int})
+    T === Union{} && error("callback is not applicable to the population members")
+    out = Vector{T}(undef, length(idx))
     Threads.@threads for k in eachindex(idx)
         out[k] = _call_member(f, pop, idx[k])
     end

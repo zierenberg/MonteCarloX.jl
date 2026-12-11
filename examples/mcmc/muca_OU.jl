@@ -113,7 +113,7 @@ nothing #hide
 # once and cache the trajectories, time series and distributions; a docs build only
 # reloads. **Direct sampling** draws independent terminal values. **Biased Metropolis**
 # tilts by ``e^{\beta x(T)}`` to reach the tails. **Multicanonical** sampling learns
-# flat weights so the whole support is visited uniformly.
+# flat weights so the whole support is sampled uniformly.
 
 if rerun || !isfile(dist_file)                                 # hide
 ## single reference trajectory
@@ -164,7 +164,7 @@ sys_iter = OUTrajectory(Xoshiro(42); x0 = x0, μ = μ, D = D, θ = θ, dt = dt, 
 mcmc_iter = MetropolisHastingsSampler(Xoshiro(42), MulticanonicalEnsemble(BinnedObject(bins_T, 0.0)))
 x_left  = first(bins_T) + std_T
 x_right = last(bins_T)  - std_T
-cs      = get_centers(logweight(mcmc_iter))
+cs      = centers(logweight(mcmc_iter))
 iter_hist   = zeros(length(centers_T), n_iter)
 iter_lw     = zeros(length(centers_T), n_iter)
 iter_accept = zeros(n_iter)
@@ -172,11 +172,12 @@ for it in 1:n_iter
     sweep!(sys_iter, mcmc_iter, n_therm; δ = 0.5)
     reset!(mcmc_iter)
     sweep!(sys_iter, mcmc_iter, n_iter_steps; δ = 0.5)
-    update_logweight!(mcmc_iter;  mode = :simple)
-    set_logweight!(logweight(mcmc_iter), (first(cs), x_left),  x -> logweight(mcmc_iter)(x_left)  + (x - x_left)  * 2.0)
-    set_logweight!(logweight(mcmc_iter), (x_right, last(cs)),  x -> logweight(mcmc_iter)(x_right) - (x - x_right) * 2.0)
-    iter_hist[:, it]  = get_values(MonteCarloX.histogram(mcmc_iter))
-    iter_lw[:, it]    = get_values(logweight(mcmc_iter))
+    lw_iter = logweight(mcmc_iter)
+    adapt!(lw_iter; mode = :simple)
+    set_values!(lw_iter, (first(cs), x_left),  x -> lw_iter(x_left)  + (x - x_left)  * 2.0)
+    set_values!(lw_iter, (x_right, last(cs)), x -> lw_iter(x_right) - (x - x_right) * 2.0)
+    iter_hist[:, it]  = Histogram(mcmc_iter).weights
+    iter_lw[:, it]    = values(logweight(mcmc_iter))
     iter_accept[it]   = acceptance_rate(mcmc_iter)
 end
 
