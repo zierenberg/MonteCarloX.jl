@@ -25,7 +25,7 @@ export  BinnedObject,
         NegInfBoundary,
         ZeroBoundary,
         centers,
-        edges,
+        bin_edges,
         domain
 
 include("logweights/abstractions.jl")

@@ -1,47 +1,34 @@
   Activating project at `~/git/areas/MonteCarloX-api/examples`
-Precompiling packages...
-   3818.6 ms  ✓ MonteCarloX
-   1663.0 ms  ✓ MonteCarloX → LogDensityProblemsExt
-   2350.3 ms  ✓ MCXSpins
-   2701.6 ms  ✓ MonteCarloX → DistributionsExt
-   2828.7 ms  ✓ MCXSoftMatter
-  5 dependencies successfully precompiled in 20 seconds. 370 already precompiled.
-  1 dependency had output during precompilation:
-┌ MCXSoftMatter
-│  WARNING: Imported binding MonteCarloX.ensemble was undeclared at import time during import to MCXSoftMatter.
-└  
 examples : 22
-mode     : --rerun, caches in /var/folders/1n/3p6th0xd5058w0ldlcm64jcm0000gn/T/jl_n7VN1d
+mode     : --rerun, caches in /var/folders/1n/3p6th0xd5058w0ldlcm64jcm0000gn/T/jl_pZjBZe
 
-  __load_core__                                             1.0 s
-  __load_full__                                           6.204 s
-  inference/coin_flip.jl                                  4.669 s
-  inference/eight_schools.jl                              6.453 s
-  inference/gaussian.jl                                   5.647 s
-  inference/house_price_prediction.jl                     5.248 s
-  inference/sir.jl                                       12.517 s
-  infrastructure/checkpoint_Ising2D.jl                    2.413 s
-  integration.jl                                          4.422 s
-  kinetic/contact_process.jl                              4.756 s
-  kinetic/gillespie_birth_death.jl                        2.956 s
-  kinetic/gillespie_dimerization.jl                        3.04 s
-  kinetic/hawkes_process.jl                               4.558 s
-  kinetic/kmc_poisson.jl                                  7.637 s
-  mcmc/glauber_nonreciprocal_Ising2D.jl                 141.251 s
-  mcmc/mcmc_Ising2D.jl                                   16.892 s   FAILED
-      log: /var/folders/1n/3p6th0xd5058w0ldlcm64jcm0000gn/T/jl_n7VN1d/logs/mcmc-mcmc_Ising2D.jl.log
-  mcmc/muca_BlumeCapel.jl                                 5.024 s   FAILED
-      log: /var/folders/1n/3p6th0xd5058w0ldlcm64jcm0000gn/T/jl_n7VN1d/logs/mcmc-muca_BlumeCapel.jl.log
-  mcmc/muca_Ising2D.jl                                    7.242 s
-  mcmc/muca_LJgas.jl                                     51.711 s
-  mcmc/muca_OU.jl                                        38.826 s
-  mcmc/muca_sum_gaussian.jl                              23.921 s
-  mcmc/pt_Ising2D.jl                                       7.95 s
-  mcmc/wl_Ising2D.jl                                      7.432 s
-  reweighting.jl                                         10.116 s
+  __load_core__                                           1.342 s
+  __load_full__                                           4.165 s
+  inference/coin_flip.jl                                  4.751 s
+  inference/eight_schools.jl                              6.334 s
+  inference/gaussian.jl                                   5.408 s
+  inference/house_price_prediction.jl                     5.015 s
+  inference/sir.jl                                       12.087 s
+  infrastructure/checkpoint_Ising2D.jl                     2.31 s
+  integration.jl                                          4.177 s
+  kinetic/contact_process.jl                              4.558 s
+  kinetic/gillespie_birth_death.jl                        2.834 s
+  kinetic/gillespie_dimerization.jl                       2.886 s
+  kinetic/hawkes_process.jl                                4.01 s
+  kinetic/kmc_poisson.jl                                  6.887 s
+  mcmc/glauber_nonreciprocal_Ising2D.jl                 135.036 s
+  mcmc/mcmc_Ising2D.jl                                   12.718 s
+  mcmc/muca_BlumeCapel.jl                                 6.071 s
+  mcmc/muca_Ising2D.jl                                    6.787 s
+  mcmc/muca_LJgas.jl                                     43.346 s
+  mcmc/muca_OU.jl                                        33.345 s
+  mcmc/muca_sum_gaussian.jl                              20.366 s
+  mcmc/pt_Ising2D.jl                                      6.448 s
+  mcmc/wl_Ising2D.jl                                      5.725 s
+  reweighting.jl                                          7.498 s
 
-total 381.9 s over 22 examples, 2 failed
+total 344.1 s over 22 examples, 0 failed
 wrote benchmarks/timings/NST-Grensholm.tsv
 
-cache comparison vs docs/src/data: 22 identical, 0 differing, 23 not regenerated
-recomputed data kept in /var/folders/1n/3p6th0xd5058w0ldlcm64jcm0000gn/T/jl_n7VN1d
+cache comparison vs docs/src/data: 25 identical, 0 differing, 20 not regenerated
+recomputed data kept in /var/folders/1n/3p6th0xd5058w0ldlcm64jcm0000gn/T/jl_pZjBZe

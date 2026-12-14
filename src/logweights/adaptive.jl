@@ -78,8 +78,8 @@ This is the exported route to the counts: a function named `histogram` would col
 function StatsBase.Histogram(lw::AdaptiveLogWeight)
     counts = histogram(lw)
     table_values = values(counts)
-    bin_edges = ntuple(d -> edges(counts, d), ndims(table_values))
-    return StatsBase.Histogram(bin_edges, table_values, :left, false)
+    edges_per_dim = ntuple(d -> bin_edges(counts, d), ndims(table_values))
+    return StatsBase.Histogram(edges_per_dim, table_values, :left, false)
 end
 
 #### The domain the target allows ####

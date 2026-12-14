@@ -70,20 +70,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   dependency, so `import StatsBase: coef, islinear` makes our methods methods of theirs —
   `MonteCarloX.islinear === StatsBase.islinear`. A statistical model can be linear and a
   log-weight can be linear: one question, two argument types. Removes the ambiguity for anyone
-  loading both. `support` is now the only clashing export left.
+  loading both. The same reasoning now covers `rank`, and `bin_edges` settles the last one by
+  renaming (both below), so no exported name now resolves to a different binding than another
+  package's: `using MonteCarloX` composes with Graphs, StatsBase, Distributions, LinearAlgebra
+  and Plots without qualification.
+- **`rank` joins `LinearAlgebra.rank` instead of shadowing it.** LinearAlgebra is already a
+  hard dependency and `src/infrastructure/parallel_backends.jl` already did `import Base: size`
+  so that `size(backend)` is a worker count; declaring `rank` as our own generic next to it was
+  inconsistent, and it left the name unbound for anyone writing
+  `using MonteCarloX, LinearAlgebra`. A worker index and a matrix rank are disjoint types, so
+  one generic carries both: `MonteCarloX.rank === LinearAlgebra.rank`.
 - **Accessors follow Julia noun conventions.** `get_centers` / `get_edges` become `centers` /
-  `edges`; a 1D object returns one vector, an N-D object returns an N-tuple of per-axis vectors,
-  and `centers(x, dim)` / `edges(x, dim)` select one axis. `domain(x)` preserves the coordinate
-  representation: a range for regular binning, a vector for arbitrary binning, and a tuple of
-  those per axis in N-D. `get_values` becomes
-  `Base.values(x)` so the live backing array uses Julia's existing interface. `get_time`
+  `bin_edges`; a 1D object returns one vector, an N-D object returns an N-tuple of per-axis
+  vectors, and `centers(x, dim)` / `bin_edges(x, dim)` select one axis. `domain(x)` preserves
+  the coordinate representation: a range for regular binning, a vector for arbitrary binning,
+  and a tuple of those per axis in N-D. `get_values` becomes `Base.values(x)` so the live
+  backing array uses Julia's existing interface. `get_time`
   becomes `Base.time(x)` for `EventQueue` and kinetic samplers, while `set_time!` remains the
   mutating half. `get_domain_elements` is removed in favor of
   `centers(x)[indomain(x)]`; `set_betas` is removed in favor of `range` (or the 1.12+
   `logrange` recipe); and the BinnedObject-only `set!` becomes unexported `set_values!`.
   Examples and tests now use these accessors instead of reading package-owned fields directly.
   `AdaptiveLogWeight.reset!` preserves its cumulative sampled mask while clearing histogram
-  counts through `empty!`.
+  counts through `empty!`. The edge accessor is `bin_edges`, not `edges`: a bare `edges`
+  collided with `Graphs.edges`, and because Julia resolves a name to a binding *before* it
+  dispatches, two separately-owned generics collide at `using` time even though the argument
+  types are disjoint.
+  Sharing one generic would have meant a Graphs dependency in the core package. `bin_edges` also
+  says which edges it means, and it is what every call site already named the result.
+  `bin_edges(h::StatsBase.Histogram)` is provided too, under the same 1D/N-D convention:
+  StatsBase names this notion `edges` only as a struct field, so there is no generic of theirs
+  to extend, and the accessor now reads the same across both.
 - **The export surface is simplified.** `record!` replaces the package-owned generic
   `update!(::Roundtrips, ...)`; `tau_int` is the single autocorrelation API for one trace or a
   vector of traces. Binning implementations, adaptive protocols, internal rate/derivative
@@ -130,7 +147,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`flatness(lw[, window])`** — an adaptive log-weight knows its expected bins, while the
   sampler exposes only the convenient `Histogram(sampler[, obs])` view. The window is optional
   and takes a range or a pair: `flatness(lw)`, `flatness(lw, -2L^2:0)`.
-  `extend!`, `smooth!`, `centers` and `edges` now forward from the sampler too.
+  `extend!`, `smooth!`, `centers` and `bin_edges` now forward from the sampler too.
 - `AbstractMarkovChainMonteCarlo` → **`AbstractMarkovChainSampler`** and
   `AbstractKineticMonteCarlo` → **`AbstractKineticSampler`**, so every node of the tree carries
   the same suffix; it is all Monte Carlo either way. Files follow:

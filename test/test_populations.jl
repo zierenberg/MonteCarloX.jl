@@ -3,6 +3,7 @@ using Random
 using Test
 using MPI
 using StatsBase: coef
+using LinearAlgebra: LinearAlgebra
 
 function _ensure_mpi_init()
     MPI.Initialized() || MPI.Init()
@@ -297,6 +298,17 @@ function test_wham_population()
     return pass
 end
 
+# `rank` is a method of LinearAlgebra's generic, not a MonteCarloX-owned one, so a worker
+# index and a matrix rank coexist under one name and `using MonteCarloX, LinearAlgebra`
+# leaves it bound. Dispatch separates them; the types are disjoint.
+function test_rank_extends_linearalgebra()
+    pass = true
+    pass &= check(MonteCarloX.rank === LinearAlgebra.rank, "rank is LinearAlgebra's generic\n")
+    pass &= check(rank(ThreadsBackend()) == 0, "a Threads backend is rank 0\n")
+    pass &= check(rank([1.0 2.0; 2.0 4.0]) == 1, "matrix rank still dispatches\n")
+    return pass
+end
+
 @testset "Populations" begin
     @test test_distribute()
     @test test_population_construction()
@@ -308,4 +320,5 @@ end
     @test test_trace_grouping()
     @test test_with_parallel_combine()
     @test test_wham_population()
+    @test test_rank_extends_linearalgebra()
 end

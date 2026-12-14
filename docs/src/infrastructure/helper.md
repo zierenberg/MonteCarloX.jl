@@ -20,7 +20,7 @@ NegInfBoundary
 ZeroBoundary
 centers
 domain
-edges
+bin_edges
 values(bo::BinnedObject)
 split_domain
 Base.zero(lw::BinnedObject)

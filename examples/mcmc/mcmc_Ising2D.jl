@@ -133,6 +133,7 @@ log_Z    = reduce((a,b) -> a > b ? a + log1p(exp(b-a)) : b + log1p(exp(a-b)),
                   filter(isfinite, log_w))
 mask     = isfinite.(log_dos)
 E_exact  = centers(exact_logdos)
+E_edges  = bin_edges(exact_logdos)
 P_exact  = zeros(length(log_w))
 P_exact[mask] = exp.(log_w[mask] .- log_Z)
 
@@ -144,8 +145,7 @@ function plot_algorithms(results, labels)
     cols = palette(:tab10)
     for (i, (res, label)) in enumerate(zip(results, labels))
         plot!(p_ts, res.energies; lw=1, color=cols[i])
-        bin_edges = edges(exact_logdos)
-        hist  = fit(Histogram, res.energies, bin_edges, closed=:left)
+        hist  = fit(Histogram, res.energies, E_edges, closed=:left)
         dist  = StatsBase.normalize(hist; mode=:probability)
         plot!(p_dist, dist; label=label, lw=2, color=cols[i])
     end

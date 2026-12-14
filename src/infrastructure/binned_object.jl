@@ -149,19 +149,19 @@ end
 
 # DiscreteBinning
 @inline centers(b::DiscreteBinning) = collect(b.start:b.step:b.start + b.step*(b.num-1))
-@inline edges(b::DiscreteBinning) = collect(b.start - b.step/2 : b.step : b.start + b.step*(b.num-1) + b.step/2)
+@inline bin_edges(b::DiscreteBinning) = collect(b.start - b.step/2 : b.step : b.start + b.step*(b.num-1) + b.step/2)
 @inline domain(b::DiscreteBinning) = range(b.start, step=b.step, length=b.num)
 ==(a::DiscreteBinning, b::DiscreteBinning) = (a.start == b.start && a.step == b.step && a.num == b.num)
 
 # ContinuousBinning (uniform)
 @inline centers(b::ContinuousBinning) = collect(range(b.start + b.step/2, step=b.step, length=b.num))
-@inline edges(b::ContinuousBinning) = collect(range(b.start, step=b.step, length=b.num+1))
+@inline bin_edges(b::ContinuousBinning) = collect(range(b.start, step=b.step, length=b.num+1))
 @inline domain(b::ContinuousBinning) = range(b.start + b.step/2, step=b.step, length=b.num)
 ==(a::ContinuousBinning, b::ContinuousBinning) = (a.start == b.start && a.step == b.step && a.num == b.num)
 
 # ArbitraryContinuousBinning
 @inline centers(b::ArbitraryContinuousBinning) = b.centers
-@inline edges(b::ArbitraryContinuousBinning) = b.edges
+@inline bin_edges(b::ArbitraryContinuousBinning) = b.edges
 @inline domain(b::ArbitraryContinuousBinning) = b.centers
 ==(a::ArbitraryContinuousBinning, b::ArbitraryContinuousBinning) = (a.edges == b.edges && a.centers == b.centers)
 
@@ -313,17 +313,30 @@ one coordinate domain per axis.
 @inline domain(bo::BinnedObject{N}) where {N} = ntuple(dim -> domain(bo, dim), Val(N))
 
 """
-    edges(bo::BinnedObject, dim::Int)
-    edges(bo::BinnedObject{1})
-    edges(bo::BinnedObject{N})
+    bin_edges(bo::BinnedObject, dim::Int)
+    bin_edges(bo::BinnedObject{1})
+    bin_edges(bo::BinnedObject{N})
 
 Return bin edges along one dimension. With no dimension, a 1D object returns its edge vector
 directly; an N-dimensional object returns an N-tuple of per-dimension edge vectors. For
 discrete bins these are the boundaries halfway between attainable values.
 """
-@inline edges(bo::BinnedObject, dim::Int) = edges(bo.bins[dim])
-@inline edges(bo::BinnedObject{1}) = edges(bo, 1)
-@inline edges(bo::BinnedObject{N}) where {N} = ntuple(dim -> edges(bo, dim), Val(N))
+@inline bin_edges(bo::BinnedObject, dim::Int) = bin_edges(bo.bins[dim])
+@inline bin_edges(bo::BinnedObject{1}) = bin_edges(bo, 1)
+@inline bin_edges(bo::BinnedObject{N}) where {N} = ntuple(dim -> bin_edges(bo, dim), Val(N))
+
+"""
+    bin_edges(h::StatsBase.Histogram, dim::Int)
+    bin_edges(h::StatsBase.Histogram{<:Any,1})
+    bin_edges(h::StatsBase.Histogram{<:Any,N})
+
+Bin edges of a `StatsBase.Histogram`, under the same convention as the `BinnedObject` methods
+above. StatsBase names this notion `edges` too, but only as a struct field, so there is no
+generic of theirs to extend -- these methods make the accessor uniform across both.
+"""
+@inline bin_edges(h::Histogram, dim::Int) = h.edges[dim]
+@inline bin_edges(h::Histogram{<:Any,1}) = h.edges[1]
+@inline bin_edges(h::Histogram{<:Any,N}) where {N} = h.edges
 
 # access via lw() syntax
 @inline function (lw::BinnedObject{1,T,B,Bnd})(x::Real) where {T,B,Bnd}

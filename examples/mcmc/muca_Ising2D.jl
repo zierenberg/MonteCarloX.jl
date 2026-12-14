@@ -3,7 +3,7 @@
 # Multicanonical (muca) sampling [Berg & Neuhaus 1992] iteratively reshapes the sampling
 # weights until the energy histogram is flat, so a single chain visits the whole energy range
 # and the density of states ``g(E)`` can be read off from the converged weights. Each iteration
-# isadaptive a histogram and updates the weights — the local moves are ordinary Metropolis
+# records a histogram and updates the weights — the local moves are ordinary Metropolis
 # under the reshaped weight. Over the iterations the histogram flattens
 # and the estimate approaches the exact result of
 # [Beale (1996)](https://doi.org/10.1103/PhysRevLett.76.78). Full references are listed at the
@@ -20,7 +20,7 @@ L      = 8
 n_iter = 10
 nothing # hide
 
-# Each iteration thermalizes, isadaptive a histogram over the sampled energies, and
+# Each iteration thermalizes, records a histogram over the sampled energies, and
 # refines the log-weights toward a flat histogram — keeping every iteration's
 # histogram and weights so we can watch the convergence.
 # One sweep is one attempted flip per site; the function barrier keeps the hot loop

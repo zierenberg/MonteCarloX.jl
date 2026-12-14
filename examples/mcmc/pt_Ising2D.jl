@@ -96,16 +96,16 @@ nothing # hide
 # reweighted to ``\beta``: the canonical distribution is just importance weights
 # ``\log w = \log g(E) - \beta E``, normalized by `weights`.
 
-logdos  = logdos_exact_ising2D(L)          # BinnedObject: centers, edges, values
+logdos  = logdos_exact_ising2D(L)          # BinnedObject: centers, bin_edges, values
 E_exact = centers(logdos)
-bin_edges = edges(logdos)
+E_edges = bin_edges(logdos)
 plots = Any[]
 for (i, β) in enumerate(betas)
     p_i = plot(xlabel = "energy", ylabel = "probability",
                title = "β = $(round(β, digits = 3))", legend = :topright)
     samples_i = energy_samples[i]
     if !isempty(samples_i)
-        hist_i = fit(Histogram, samples_i, bin_edges, closed = :left)
+        hist_i = fit(Histogram, samples_i, E_edges, closed = :left)
         dist_i = StatsBase.normalize(hist_i; mode = :probability)
         plot!(p_i, dist_i; label = "PT", lw = 2, color = :steelblue)
     end

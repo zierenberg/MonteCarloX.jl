@@ -11,7 +11,7 @@ A backend says what WORKERS are available, nothing about how much work there is:
 """
 
 import Base: size, merge!
-function rank end
+import LinearAlgebra: rank   # a worker index and a matrix rank are disjoint types, one generic
 
 """
     ThreadsBackend()

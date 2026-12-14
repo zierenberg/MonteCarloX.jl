@@ -30,7 +30,7 @@ function test_binned_object_discrete()
     pass &= check(bo_vec.bins[1].start == 0, "vector domain start\n")
     pass &= check(bo_vec.bins[1].step == 2, "vector domain step\n")
     pass &= check(centers(bo_vec) == bins_vec, "vector domain centers\n")
-    pass &= check(edges(bo_vec) == -1:2:11, "infer right edges\n")
+    pass &= check(bin_edges(bo_vec) == -1:2:11, "infer right edges\n")
 
     # single-bin vector throws
     threw = try; BinnedObject([0], 0.0); false; catch err; err isa ArgumentError; end
@@ -49,7 +49,7 @@ function test_binned_object_discrete()
     b = DiscreteBinning(first(bins_float), step(bins_float), length(bins_float))
     pass &= check(b isa DiscreteBinning{Float64}, "float DiscreteBinning type\n")
     pass &= check(centers(b) == collect(bins_float), "float DiscreteBinning centers\n")
-    pass &= check(edges(b) == collect(-1.0:2.0:11.0), "float DiscreteBinning edges\n")
+    pass &= check(bin_edges(b) == collect(-1.0:2.0:11.0), "float DiscreteBinning edges\n")
     pass &= check(MonteCarloX._binindex(b, 4.0) == 3, "float DiscreteBinning binindex\n")
 
     # _assert_same_domain
@@ -72,7 +72,7 @@ function test_binned_object_discrete()
     pass &= check(centers(bo2d) == ([0, 1, 2, 3, 4, 5], [0, 2, 4, 6, 8, 10]),
                   "2D centers tuple\n")
     pass &= check(domain(bo2d) == (0:1:5, 0:2:10), "2D discrete domain tuple\n")
-    pass &= check(edges(bo2d) == (collect(-0.5:1.0:5.5), collect(-1.0:2.0:11.0)),
+    pass &= check(bin_edges(bo2d) == (collect(-0.5:1.0:5.5), collect(-1.0:2.0:11.0)),
                   "2D edges tuple\n")
 
     bo2d[3, 4] = -0.5
@@ -91,7 +91,7 @@ function test_binned_object_continuous()
     pass &= check(bo isa BinnedObject{1,Float64,ContinuousBinning{Float64}}, "1D continuous type\n")
     pass &= check(all(iszero, values(bo)), "values zeroed\n")
     pass &= check(size(bo) == (4,), "size == (4,)\n")
-    pass &= check(edges(bo) == collect(range), "edges match range\n")
+    pass &= check(bin_edges(bo) == collect(range), "edges match range\n")
     pass &= check(centers(bo) == [0.5, 1.5, 2.5, 3.5], "centers correct\n")
     pass &= check(domain(bo) == 0.5:1.0:3.5, "continuous domain\n")
 
@@ -105,7 +105,7 @@ function test_binned_object_continuous()
     bo_discrete_float = BinnedObject(range, 0.0; interpretation=:discrete)
     pass &= check(bo_discrete_float isa BinnedObject{1,Float64,DiscreteBinning{Float64}}, "discrete float type\n")
     pass &= check(centers(bo_discrete_float) == collect(range), "discrete float centers\n")
-    pass &= check(edges(bo_discrete_float) == collect(-0.5:1.0:4.5), "discrete float edges\n")
+    pass &= check(bin_edges(bo_discrete_float) == collect(-0.5:1.0:4.5), "discrete float edges\n")
 
     # indexing by coordinate
     bo[1.2] = 1.5
@@ -131,9 +131,9 @@ function test_binned_object_continuous()
     pass &= check(bo2d isa BinnedObject{2,Float64,ContinuousBinning{Float64}}, "2D continuous type\n")
     pass &= check(all(iszero, values(bo2d)), "2D values zeroed\n")
     pass &= check(size(bo2d) == (3, 3), "2D size\n")
-    pass &= check(edges(bo2d, 1) == collect(range2d[1]), "2D dim1 edges match\n")
-    pass &= check(edges(bo2d, 2) == collect(range2d[2]), "2D dim2 edges match\n")
-    pass &= check(edges(bo2d) == (collect(range2d[1]), collect(range2d[2])),
+    pass &= check(bin_edges(bo2d, 1) == collect(range2d[1]), "2D dim1 edges match\n")
+    pass &= check(bin_edges(bo2d, 2) == collect(range2d[2]), "2D dim2 edges match\n")
+    pass &= check(bin_edges(bo2d) == (collect(range2d[1]), collect(range2d[2])),
                   "2D continuous edges tuple\n")
     pass &= check(centers(bo2d) == ([0.5, 1.5, 2.5], [1.0, 3.0, 5.0]),
                   "2D continuous centers tuple\n")
@@ -163,11 +163,11 @@ function test_binned_object_arbitrary_continuous()
     pass = true
 
     # ArbitraryContinuousBinning from non-uniform vector
-    bin_edges = [0.0, 1.0, 3.0, 6.0, 10.0]
-    bo = BinnedObject(bin_edges, 0.0; interpretation=:continuous)
+    grid = [0.0, 1.0, 3.0, 6.0, 10.0]
+    bo = BinnedObject(grid, 0.0; interpretation=:continuous)
     pass &= check(bo isa BinnedObject{1,Float64,ArbitraryContinuousBinning{Float64}}, "arbitrary continuous type\n")
     pass &= check(size(bo) == (4,), "size == (4,)\n")
-    pass &= check(edges(bo) == bin_edges, "edges preserved\n")
+    pass &= check(bin_edges(bo) == grid, "edges preserved\n")
     pass &= check(centers(bo) == [0.5, 2.0, 4.5, 8.0], "centers correct\n")
 
     # indexing
@@ -181,7 +181,7 @@ function test_binned_object_arbitrary_continuous()
     uniform = ContinuousBinning(0.0, 1.0, 4)
     arb = ArbitraryContinuousBinning(uniform)
     pass &= check(arb isa ArbitraryContinuousBinning{Float64}, "promotion type\n")
-    pass &= check(edges(arb) == edges(uniform), "promotion edges match\n")
+    pass &= check(bin_edges(arb) == bin_edges(uniform), "promotion edges match\n")
     pass &= check(centers(arb) == centers(uniform), "promotion centers match\n")
 
     return pass
@@ -332,6 +332,30 @@ function test_binned_object_push_empty()
     return pass
 end
 
+function test_edges_statsbase_histogram()
+    pass = true
+
+    # Same convention as the BinnedObject methods: 1D returns the edge vector itself,
+    # N-D an N-tuple, and a dim argument selects one axis.
+    h = fit(Histogram, [0.1, 0.4, 0.9], 0.0:0.25:1.0)
+    pass &= check(bin_edges(h) == h.edges[1], "1D histogram returns its edge vector\n")
+    pass &= check(bin_edges(h) isa AbstractVector, "1D histogram edges is a vector\n")
+    pass &= check(bin_edges(h, 1) == h.edges[1], "1D histogram dim 1\n")
+
+    h2 = fit(Histogram, ([0.1, 0.4], [1.0, 3.0]), (0.0:0.5:1.0, 0.0:1.0:4.0))
+    pass &= check(bin_edges(h2) == h2.edges, "2D histogram returns the edge tuple\n")
+    pass &= check(bin_edges(h2) isa Tuple, "2D histogram edges is a tuple\n")
+    pass &= check(bin_edges(h2, 2) == h2.edges[2], "2D histogram dim 2\n")
+
+    # A BinnedObject and a Histogram over the same grid agree, so the accessor is uniform
+    # across both even though their edge containers differ (Vector vs range).
+    bo = BinnedObject(0.0:0.25:1.0; interpretation=:continuous)
+    pass &= check(collect(bin_edges(bo)) == collect(bin_edges(h)),
+                  "BinnedObject and Histogram edges agree on one grid\n")
+
+    return pass
+end
+
 @testset "BinnedObject" begin
     @testset "Discrete" begin
         @test test_binned_object_discrete()
@@ -350,5 +374,8 @@ end
     end
     @testset "Push & Empty" begin
         @test test_binned_object_push_empty()
+    end
+    @testset "StatsBase.Histogram edges" begin
+        @test test_edges_statsbase_histogram()
     end
 end

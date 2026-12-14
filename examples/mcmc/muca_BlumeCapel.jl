@@ -43,7 +43,7 @@ nothing # hide
 
 # ## Multicanonical iteration
 #
-# Each iteration thermalizes, isadaptive a histogram, and updates weights using the
+# Each iteration thermalizes, records a histogram, and updates weights using the
 # recursive scheme (Berg, 1996; Janke, 1998), which accumulates statistics across
 # iterations for more stable convergence than the trivial ``W -= \log H`` rule. We
 # smooth the weights, and track acceptance, histogram flatness, and round trips
@@ -59,7 +59,7 @@ sweep!(sys, mcmc, n_sweeps) =
 function sweep!(sys, mcmc, roundtrips, n_sweeps)
     for _ in 1:n_sweeps, _ in 1:length(sys.spins)
         spin_flip!(sys, mcmc)
-        update!(roundtrips, sys.interactions.M2.cache.val)
+        record!(roundtrips, sys.interactions.M2.cache.val)
     end
 end
 
