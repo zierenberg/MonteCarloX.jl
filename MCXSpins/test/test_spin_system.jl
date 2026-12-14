@@ -358,9 +358,10 @@ end
     init!(nsys, :random, rng=MersenneTwister(45))
     src = SiteEvents(nsys, NFoldRates(β=βn))
     sampler = Gillespie(MersenneTwister(46))
-    advance!(sampler, src, 500.0)                                               # thermalize
+    advance!(sampler, src, 500.0; modify! = modify!)                            # thermalize
     acc = zeros(2)                                                          # Σ e·Δt, t_prev
     advance!(sampler, src, 40_000.0;
+             modify! = modify!,
              observe! = (s, event, t) -> (acc[1] += (t - acc[2]) * energy(nsys);
                                           acc[2] = t; nothing))
     @test abs(acc[1] / acc[2] / 16 - en_exact) < 0.025
@@ -397,9 +398,9 @@ end
         for sys in (IsingSystem([4, 4]), BlumeCapelSystem([4, 4]; J=1, D=0.5))
             init!(sys, :random; rng=MersenneTwister(31))
             conditional = HeatBathConditional(BoltzmannEnsemble(β=0.5))
-            for value in local_states(sys, 1)
+            for value in states(sys.spintype)
                 modify!(sys, 1, value)
-                candidates = local_states(sys, 1)
+                candidates = states(sys.spintype)
                 alternatives = local_alternatives(sys, 1)
                 @test local_state(sys, 1) == value
                 @test value in candidates

@@ -62,5 +62,5 @@ plot(p1, p2; layout = (2, 1), size = (700, 600))
 
 The bounded log-weight restricts the result to `[-3, 3]`. The second plot removes the
 frozen bias and estimates the posterior conditional on that interval. See
-[log-weights](../logweight.md) for the adaptation rule and the
+[log-weights](../targets.md#Log-weights) for the adaptation rule and the
 [application](../../generated/wl_Ising2D.md) for a physical model.

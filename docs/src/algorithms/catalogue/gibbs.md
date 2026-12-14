@@ -44,7 +44,7 @@ the current state and the observable changes. Here the one site is `x`.
 See [heat bath algorithm](https://en.wikipedia.org/wiki/Heat_bath_algorithm) on Wikipedia.
 
 ```@example gibbs
-mutable struct Position <: AbstractSystem
+mutable struct Position
     x::Float64
 end
 MonteCarloX.local_state(s::Position, i) = s.x

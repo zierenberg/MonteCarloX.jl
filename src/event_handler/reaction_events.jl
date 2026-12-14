@@ -8,47 +8,53 @@
 # event). A species→reaction dependency graph, refreshing only the channels that share
 # species with the fired one, is the natural optimization if large networks ever appear.
 #
-# A model plugs in through the reaction interface (systems subtype `AbstractSystem`):
+# A model can use the optional default adapter:
 #
 #     nreactions(sys)          — number of reaction channels
 #     modify!(sys, r, t)       — fire channel r (update the species counts)
 #
-# and the rate rule is any callable `(sys, r) -> propensity`, e.g. mass action written out.
+# or pass `n_reactions` and `apply!` directly. The rate rule is any callable
+# `(sys, r) -> propensity`, e.g. mass action written out.
 
 """
     nreactions(sys)
 
-Number of reaction channels of a well-mixed network system. Extension point for
-[`ReactionEvents`](@ref).
-
-API: This still needs to be implemented by the user for their system type, maybe we can find a more natural solution.
+Optional default adapter for the number of reaction channels used by [`ReactionEvents`](@ref).
+Models may pass `n_reactions` directly instead.
 """
 function nreactions end
 
 """
-    ReactionEvents(sys, rates)
+    ReactionEvents(sys, rates; n_reactions, apply!)
 
 Event generator over the reaction channels of `sys`: events are channel indices `1:R` with
 propensities `rates(sys, r)` — mass action written as a plain callable. Feed to the KMC
 loop like any event source:
 
     src = ReactionEvents(sys, (s, r) -> r == 1 ? s.k_on * s.A * s.B : s.k_off * s.AB)
-    advance!(Gillespie(rng), src, total_time; observe!)
+    advance!(Gillespie(rng), src, total_time; modify! = modify!, observe!)
 
-The generator maintains its propensities itself: its `modify!` fires the channel on `sys`
-and re-evaluates all propensities. If you modify `sys` outside the loop, reconstruct the
-generator (O(R)).
+The generator maintains its propensities itself. By default it uses the optional `nreactions`
+and `modify!` adapter names; `n_reactions` and `apply!` let a model use its own API. If you
+modify `sys` outside the loop, reconstruct the generator (O(R)).
 
 Note: This is still completely experimental
 """
-struct ReactionEvents{S,R} <: AbstractEventHandlerRate{Int}
+struct ReactionEvents{S,R,F} <: AbstractEventHandlerRate{Int}
     sys::S
     rates::R
     tree::EventRateTree
+    apply!::F
 end
 
-function ReactionEvents(sys, rates)
-    re = ReactionEvents(sys, rates, EventRateTree(nreactions(sys)))
+function ReactionEvents(
+    sys,
+    rates;
+    n_reactions::Integer = nreactions(sys),
+    apply! = modify!,
+)
+    re = ReactionEvents{typeof(sys),typeof(rates),typeof(apply!)}(
+        sys, rates, EventRateTree(n_reactions), apply!)
     _refresh_reactions!(re)
     @warn "ReactionEvents is still experimental; the API may change."
     return re
@@ -67,7 +73,7 @@ next_event(rng::AbstractRNG, re::ReactionEvents) = next_event(rng, re.tree)
 
 # Fire the drawn channel on the system and re-evaluate the propensities.
 function modify!(re::ReactionEvents, event::Int, t)
-    modify!(re.sys, event, t)
+    re.apply!(re.sys, event, t)
     _refresh_reactions!(re)
     return nothing
 end

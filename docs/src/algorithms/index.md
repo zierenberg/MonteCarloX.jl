@@ -1,271 +1,125 @@
-# Samplers
+# Algorithms
 
-A MonteCarloX sampler makes the sampling decision. A target-based Markov-chain sampler combines an
-RNG and log-weight with its transition rule and counters. The system state and move belong to the
-user.
+MonteCarloX builds **model-agnostic algorithms** from three concepts: **targets**, **samplers**,
+and optional **populations**.
 
-A sampler is not an algorithm: a named method is a sampler plus a target, sometimes a
-[population](population_monte_carlo.md), and the caller's moves. Those combinations are
-catalogued in prose, not in types — see the [algorithm catalogue](catalogue.md).
+This distinction is the central organization of the package:
 
-```julia
-sampler = MetropolisSampler(Xoshiro(42), BoltzmannEnsemble(β = 0.44))
-#     accept sampler      rng          target log-weight (Metropolis balance)
-```
+![Framework composition](../assets/framework_composition.svg)
 
-The sampling interface divides into independent draws and Markov chains. Within a chain, the
-key split is **accept** versus **select**. The target is a separate choice: the same sampler can
-use a fixed, learned, windowed, or parameter-indexed weight.
+MonteCarloX supplies the components that specify the algorithm and templates for the resulting
+simulation flow. The system supplies model state, proposals, observable evaluation, and event
+application. MonteCarloX does not prescribe a universal proposal, apply, or commit operation.
 
-## Sampling
+## Components
 
-| Class | Drawn from | On failure | Samples |
-|---|---|---|---|
-| **independent** | proposal | reweighted or discarded | independent |
-| **accept** | current state | current state recorded again | a chain |
-| **select** | weighted candidates or events | no rejection; heat bath may select the current state | a chain |
+An algorithm combines:
 
-Importance sampling keeps and weights each independent proposal. Rejection sampling discards
-failed proposals; an accept/reject chain instead stays at its current state.
+1. a **target** — the law to be sampled;
+2. a **sampler** — the draw or decision procedure;
+3. optional **population coordination** among several targets and samplers.
 
-```text
-AbstractSampler
-├─ IndependentSampler                     independent draws (importance or rejection)
-└─ AbstractMarkovChainSampler             a chain
-   ├─ AbstractAcceptSampler               accept
-   │  └─ MetropolisHastingsSampler
-   └─ AbstractSelectSampler               select
-      ├─ GibbsSampler
-      ├─ HeatBathSampler
-      └─ AbstractKineticSampler           select + waiting time
-         └─ Gillespie
-```
-
-### Independent draws
-
-Direct draws from a tractable target do not need MonteCarloX. They can still be reweighted
-to another target:
+The common constructors are:
 
 ```julia
-xs = rand(rng, p, n)                         # direct draws from p
-iw = reweight(xs, p => p_new)
+algorithm = MetropolisSampler(
+    Xoshiro(42),
+    BoltzmannEnsemble(β = 0.44),
+)
 ```
 
-For existing samples, either side of `reweight` may be a log-weight on the recorded
-coordinate; the source must describe how the samples were generated.
+This specifies canonical Metropolis sampling: a Metropolis accept sampler acting on a Boltzmann
+target. The same construction principle gives:
 
-If the target cannot be sampled directly, draw from a proposal `q` and weight each draw by
-`w(x) = p(x)/q(x)`. These weights are not acceptance probabilities. The proposal must cover
-the target's support.
-
-`q` must support both drawing and log-density evaluation. The target can be a distribution
-or a log-weight; a bare function is interpreted as a **log-weight**, not a density.
-
-```julia
-sampler = ImportanceSampling(rng, q => logp)    # logp(x) returns a log-weight
-ys, iw = sample!(sampler, n)                     # n proposal draws and weights
-ess(iw)                                      # weight concentration, not independence
-```
-
-Rejection sampling uses the same ratio, but keeps each proposal with probability `w(x)/M`.
-The envelope `M` must bound `w(x)` globally; checking drawn points can detect violations
-but cannot prove the bound. Accepted draws are independent target samples.
-
-```julia
-sampler = RejectionSampling(rng, q => logp; logM)
-xs = sample!(sampler, n)                         # at most n accepted draws
-acceptance_rate(sampler)
-```
-
-In both cases `sample!` loops over `n` proposal attempts. Importance sampling retains all
-draws; rejection sampling may return none. Both constructors create one
-[`IndependentSampler`](@ref): the envelope selects rejection mode, no envelope selects
-importance mode.
-See the [integration example](../generated/integration.md) for estimating π and integrals.
-
-## Markov-Chain Monte Carlo
-
-A Markov chain in MonteCarloX works by separating workload between the system-specific updates that make use of the MonteCarloX internal decision mechanism (accept or select).
-
-### Accept
-
-Propose a change and ask whether to apply it. Choose the payload form that matches what the
-move can calculate:
-
-| Call | Use |
+| Algorithm | Composition |
 |---|---|
-| `accept!(sampler, ΔE)` | One linear log-weight; a difference is sufficient |
-| `accept!(sampler, E_old => E_new)` | One observable; works for linear or nonlinear weights |
-| `accept!(sampler, (E = ΔE, M = M_old => M_new))` | Multiple named observables; delta for linear terms, endpoints otherwise |
-| `accept!(sampler, ΔE; correction = logq)` | Add a log proposal-ratio for an asymmetric proposal |
-| `accept_logratio!(sampler, logR)` | The caller supplies the complete log acceptance-ratio |
+| canonical Metropolis | Boltzmann target + Metropolis accept sampler |
+| Bayesian Metropolis–Hastings | log-posterior target + accept sampler + proposal correction |
+| importance sampling | proposal/target log-ratio + independent sampler |
+| multicanonical | adaptive log-weight target + accept sampler |
+| Wang–Landau | adaptive log-weight target + accept sampler |
+| Gibbs | conditional target + select sampler |
+| n-fold way | balance-derived rate target + kinetic sampler |
 
-```julia
-using Random, MonteCarloX
+Some target state is adaptive. Whether an algorithm updates its target during
+each visit or at a batch boundary is part of that algorithm's behavior, not a property of the
+system.
 
-function sample_chain()
-    rng = Xoshiro(42)
-    sampler = MetropolisHastingsSampler(rng, x -> -x^2 / 2)
-    x = 0.0
-    chain = Float64[]
-    for _ in 1:10_000
-        x_new = x + randn(rng)
-        accept!(sampler, x => x_new) && (x = x_new)
-        push!(chain, x)                      # record even after rejection
-    end
-    return chain
-end
-```
+### Targets
 
-### Select
+Targets specify the statistical or kinetic law. See [Targets](targets.md) for log-weights,
+conditionals, source–target pairs, and event rates.
 
-Gibbs sampling draws a coordinate from its conditional distribution given the current values
-of the others. A common interface supports analytic and discrete conditionals:
+### Samplers
 
-```julia
-sampler = GibbsSampler(rng, conditional)
-x[i] = select!(sampler, x, i)               # draw from conditional(x, i)
-```
+Samplers make the stochastic draw or decision: independent, accept, select, or kinetic select.
+See [Samplers](samplers.md) for the interfaces, loop shapes, and links to detailed method pages.
 
-The conditional can be either a conditional distribution that the system samples from with `rand(rng, distribution)` (e.g., Bayesian posterior),
-or it is a weighted list of discrete states to choose from (e.g., heat-bath).
+### Populations
 
-For a Bayesian posterior given by a bivariate normal with unit variances and correlation `ρ`:
+Populations coordinate several target–sampler pairs through exchange, reduction, broadcasting,
+gathering, or resampling. See [Populations](populations.md).
 
-```julia
-using Random, Distributions, MonteCarloX
+## Simulation
 
-function gibbs_chain(ρ = 0.8)
-    rng = Xoshiro(42)
-    conditional(x, i) = Normal(ρ * (i == 1 ? x[2] : x[1]), sqrt(1 - ρ^2))
-    sampler = GibbsSampler(rng, conditional)
-    x = [0.0, 0.0]
-    chain = Vector{Float64}[]
-    for _ in 1:10_000
-        i = rand(rng, 1:2)
-        x[i] = select!(sampler, x, i)
-        push!(chain, copy(x))
-    end
-    return chain
-end
-```
+A **simulation** binds a model-agnostic algorithm to a particular system and executes it.
+The model provides the operations that cannot be generic:
 
-For heat-bath sampling of a periodic two-dimensional Ising model, the conditional is
-discrete. `HeatBathConditional` constructs it from local energy changes:
+- initialize and store the state;
+- propose valid moves or expose local alternatives;
+- report observables, energy changes, conditionals, or rates;
+- apply an accepted move or selected event;
+- copy and transfer model state when a population algorithm requires it.
 
-```julia
-using Random, MonteCarloX, MCXSpins
+These operations are owned by the model package and are not a required MonteCarloX interface.
 
-function ising_chain(β = 0.44)
-    rng = Xoshiro(42)
-    sys = IsingSystem([8, 8])
-    conditional = HeatBathConditional(BoltzmannEnsemble(β=β))
-    sampler = GibbsSampler(rng, conditional)
-    obs = Measurements((E = energy,))
-    for _ in 1:10_000
-        i = rand(rng, eachindex(sys.spins))
-        s_new = select!(sampler, sys, i)
-        modify!(sys, i, s_new)
-        measure!(obs, sys)
-    end
-    return obs
-end
-```
+The same algorithm can run on a spin system, a particle configuration, a Bayesian parameter
+vector, or another model. Replacing the system therefore reuses the algorithm; it does not
+rewrite the sampling decision.
 
-Both loops record after each randomly chosen coordinate, not per sweep. The Bayesian example
-copies each state; the Ising example measures energy, including after unchanged selections.
-`HeatBathConditional` uses the model's `local_state`, `local_alternatives`, and
-`delta_observable` methods; `modify!` updates the system and its observable caches.
+MonteCarloX provides templates for the algorithm-specific flows rather than one universal
+simulation driver. The [Algorithm Catalogue](catalogue.md) records named compositions and
+examples.
 
-[`HeatBathSampler`](@ref) does the same job through a narrower interface: `select!(sampler, sys, i)`
-with model-provided local alternatives and a linear log-weight, returning `nothing` when the
-conditional re-draws the current value, so the caller can skip the update entirely.
-[`GibbsSampler`](@ref) returns the selected value in every case, which is the general form but
-costs that skip. `HeatBathSampler` is kept for the inner loop of a local-update simulation until
-the general path matches it; prefer `GibbsSampler` for anything else.
+## Separation of concerns
 
-### Time and rates
+| Responsibility | Belongs to |
+|---|---|
+| draw and make a stochastic decision | sampler |
+| specify the desired or process-defining law | target |
+| hold the configured target and decision state | algorithm instance |
+| exchange, reduce, or resample several algorithms | population coordination |
+| store model state and caches | system |
+| propose, enumerate, and apply model changes | model / move |
+| execute the algorithm-specific flow | simulation template |
+| record, diagnose, and reweight results | measurement / analysis |
 
-Kinetic Monte Carlo selects an event from its rates and advances the clock by a waiting time,
-``\Delta t \sim \mathrm{Exp}(\sum_i R_i)``. `step!` returns the new time and selected event:
+This boundary is the package's key invariant: model assumptions stay out of MonteCarloX's
+algorithms, and algorithmic decisions do not have to be reimplemented by each system.
 
-```julia
-sampler = Gillespie(rng)
-times, states = Float64[], []
-for _ in 1:n_events
-    t, event = step!(sampler, event_source(sys))
-    isnothing(event) && break                # no further events
-    modify!(sys, event, t)                   # user applies the event
-    push!(times, t)
-    push!(states, deepcopy(sys))
-end
-```
+## Choosing an algorithm
 
-The event source supplies the rates. They may come from the model (Gillespie stochastic
-simulation) or from a balance rule applied to a target (the n-fold way). Both use the same
-event-and-time sampler. Event-time states are not uniformly spaced in time; time averages
-must account for the waiting times.
-
-### Balance
-
-A [`BalanceFunction`](@ref) maps the log acceptance-ratio ``\log R`` to a decision.
-[`MetropolisBalance`](@ref) uses ``\min(1, e^{\log R})``; [`GlauberBalance`](@ref) uses the
-logistic function. Both satisfy detailed balance,
-``f(\log R)/f(-\log R) = e^{\log R}``. In continuous time, the same balance rule can define a
-transition rate.
-
-## Log-weights
-
-A log-weight defines relative target probabilities; its normalization is unnecessary for
-sampling. Canonical sampling uses ``-\beta E``; Bayesian sampling uses a log-posterior. Fixed
-or learned weights use the same sampler.
-
-See [Log-weights and ensembles](logweight.md) for fixed and adaptive targets.
-Model-given rates need not
-define an equilibrium target: a driven process may be stationary without satisfying detailed
-balance.
-
-## Populations
-
-A population coordinates multiple samplers for collective operations such as replica exchange.
-It is distinct from parallelism: members can run serially, with threads, or across processes.
-
-See [Populations](population_monte_carlo.md) for the concept and an example.
-
-## Choosing
-
-| Goal | Class | Entry point |
+| Goal | Algorithm interface | Entry point |
 |---|---|---|
-| Draw independently from a tractable target | direct | `rand` |
-| Reweight independent proposal draws | independent | [`ImportanceSampling`](@ref) |
-| Independent target draws from a bounded proposal | independent | [`RejectionSampling`](@ref) |
-| Evolve a chain with proposed moves | accept | [`MetropolisSampler`](@ref), [`GlauberSampler`](@ref) |
-| Resample a coordinate from its conditional | select | [`GibbsSampler`](@ref) |
-| ... in a local-update inner loop | select | [`HeatBathSampler`](@ref) |
-| Simulate rate-based dynamics in real time | select + waiting time | [`Gillespie`](@ref) |
-| Coordinate multiple samplers | population | [`Population`](@ref) |
+| Draw from a tractable distribution | direct sampling | `rand` |
+| Correct independent proposal draws | importance sampling | [`ImportanceSampling`](@ref) |
+| Obtain independent target draws from a bounded proposal | rejection sampling | [`RejectionSampling`](@ref) |
+| Evolve a chain through proposed moves | accept algorithm | [`MetropolisSampler`](@ref), [`GlauberSampler`](@ref) |
+| Draw from conditionals or candidate lists | select algorithm | [`GibbsSampler`](@ref), [`HeatBathSampler`](@ref) |
+| Evolve a rate-driven process in continuous time | kinetic algorithm | [`Gillespie`](@ref) |
+| Coordinate several configured algorithms | population algorithm | [`Population`](@ref) |
+
+## See also
+
+[Targets](targets.md) ·
+[Samplers](samplers.md) ·
+[Populations](populations.md) ·
+[Algorithm Catalogue](catalogue.md)
 
 ## API reference
 
 ```@docs
+AbstractLogWeight
 AbstractSampler
-IndependentSampler
-AbstractAcceptSampler
-AbstractSelectSampler
-GibbsSampler
-HeatBathConditional
-ImportanceSampling
-sample!
-select!
-accepted
+Population
 ```
-
-## See also
-
-[Direct sampling](direct_sampling.md) ·
-[Markov Chain Monte Carlo](markov_chain_monte_carlo.md) ·
-[Log-weights](logweight.md) ·
-[Populations](population_monte_carlo.md) ·
-[Kinetic Monte Carlo](kinetic_monte_carlo.md) ·
-[Event handlers](event_handlers.md) ·
-[Algorithm catalogue](catalogue.md)

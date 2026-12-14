@@ -39,8 +39,7 @@ using Graphs
 using SparseArrays: SparseMatrixCSC, sparse
 using LinearAlgebra: issymmetric, dot
 using StaticArrays: SVector, StaticVector
-using MonteCarloX: AbstractSystem,
-                   AbstractAcceptSampler,
+using MonteCarloX: AbstractAcceptSampler,
                    AbstractSelectSampler,
                    BoltzmannEnsemble,
                    BinnedObject,
@@ -51,7 +50,7 @@ using MonteCarloX: AbstractSystem,
                    logistic
 
 import MonteCarloX
-import MonteCarloX: modify!, init!, partners, local_states, local_alternatives, nsites
+import MonteCarloX: modify!, partners, local_alternatives, nsites
 import MonteCarloX: logweight_terms, obsname, observables
 using MonteCarloX: assert_linear
 
@@ -60,7 +59,8 @@ using MonteCarloX: assert_linear
 include("abstractions.jl")
 export  AbstractSpinSystem,
         pick_site,
-        propose_state
+        propose_state,
+        init!
 
 # -- Systems: spin types, geometries, SpinSystem, models -------------------------
 

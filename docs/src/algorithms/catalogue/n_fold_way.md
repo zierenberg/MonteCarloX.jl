@@ -9,7 +9,7 @@ See [kinetic Monte Carlo](https://en.wikipedia.org/wiki/Kinetic_Monte_Carlo) on 
 using Random, MonteCarloX, Plots
 
 U(x) = x^2 / 2 + (x^2 - 1)^2 / 2
-mutable struct Position <: AbstractSystem
+mutable struct Position
     x::Float64
 end
 MonteCarloX.nsites(::Position) = 1
@@ -33,4 +33,4 @@ plot(times, states; seriestype = :steppost, label = "x", xlabel = "time", ylabel
 ```
 
 Event times are irregular: equilibrium time averages weight each state by its waiting
-time. `SiteEvents` and `NFoldRates` are experimental; see [event handlers](../event_handlers.md).
+time. `SiteEvents` and `NFoldRates` are experimental; see [event rates](../targets.md#Event-rates).

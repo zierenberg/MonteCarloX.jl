@@ -25,13 +25,14 @@ BoltzmannEnsemble(obs::Symbol=:E; beta=nothing, β=nothing, T=nothing) =
     LinearLogWeight(obs, -_inverse_temperature(beta, β, T))
 
 """
-    MicrocanonicalEnsemble([obs=:E]; E, ΔE)
+    MicrocanonicalEnsemble([obs=:E]; center, halfwidth)
 
-Energy shell `E ± ΔE`: `BoxLogWeight(obs, E - ΔE, E + ΔE)`. Flat inside, forbidden outside, so
+Observable shell `center ± halfwidth`:
+`BoxLogWeight(obs, center - halfwidth, center + halfwidth)`. Flat inside, forbidden outside, so
 the chain must start inside the shell — see [`validate`](@ref).
 """
-MicrocanonicalEnsemble(obs::Symbol=:E; E::Real, ΔE::Real) =
-    BoxLogWeight(obs, E - ΔE, E + ΔE)
+MicrocanonicalEnsemble(obs::Symbol=:E; center::Real, halfwidth::Real) =
+    BoxLogWeight(obs, center - halfwidth, center + halfwidth)
 
 """
     GrandCanonicalEnsemble(; beta|β|T, mu|μ)

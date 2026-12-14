@@ -25,7 +25,7 @@ using MonteCarloX
 # rate bookkeeping. Both versions share it: `modify!` fires a reaction channel
 # (association A + B → AB, dissociation AB → A + B).
 
-mutable struct ReversibleDimerModel <: AbstractSystem
+mutable struct ReversibleDimerModel
     A    :: Int
     B    :: Int
     AB   :: Int

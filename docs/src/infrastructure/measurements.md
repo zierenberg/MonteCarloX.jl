@@ -24,7 +24,7 @@ measurements = Measurements([
 # measure!(measurements, sys, step)
 ```
 
-This isadaptive every 10 loop steps.
+This schedules the measurement every 10 loop steps.
 
 ## Time-based measurements (common in Gillespie loops)
 ```julia
@@ -63,7 +63,7 @@ tauE = tau_int(energies)
 This estimates
 
 ```math
-	au_{\mathrm{int}} = \frac{1}{2} + \sum_{t\ge 1} C(t)
+	\tau_{\mathrm{int}} = \frac{1}{2} + \sum_{t\ge 1} C(t)
 ```
 
 with a self-consistent lag window. Use it as a practical tuning signal

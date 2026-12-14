@@ -3,7 +3,7 @@
 
 Base type for lattice-based polymer systems on a D-dimensional hypercubic lattice.
 """
-abstract type AbstractLatticePolymerSystem <: AbstractSystem end
+abstract type AbstractLatticePolymerSystem end
 
 # ── Coordinate conversion ─────────────────────────────────────────────────────
 # Column-major ordering (first dimension has stride 1).

@@ -75,18 +75,16 @@ makedocs(;
     pages = [
         "Home" => "index.md",
         "Getting Started" => [
-            "Monte Carlo Fundamentals"   => "getting_started/monte_carlo_fundamentals.md",
-            "Systems"                    => "getting_started/systems.md",
-            "Build Your Own System"      => "getting_started/build_your_own_system.md",
+            "Start Here"          => "getting_started/index.md",
+            "Choose an Algorithm" => "getting_started/choose_algorithm.md",
+            "Domain Routes"       => "getting_started/domain_examples.md",
+            "Bring Your Own Model"=> "getting_started/build_your_own_system.md",
         ],
-        "Samplers" => [
+        "Algorithms" => [
             "Overview"          => "algorithms/index.md",
-            "Direct Sampling"   => "algorithms/direct_sampling.md",
-            "Markov Chain Monte Carlo" => "algorithms/markov_chain_monte_carlo.md",
-            "Log-weights and Ensembles" => "algorithms/logweight.md",
-            "Populations"       => "algorithms/population_monte_carlo.md",
-            "Kinetic Monte Carlo" => "algorithms/kinetic_monte_carlo.md",
-            "Event Handlers"    => "algorithms/event_handlers.md",
+            "Targets"           => "algorithms/targets.md",
+            "Samplers"          => "algorithms/samplers.md",
+            "Populations"       => "algorithms/populations.md",
             "Algorithm Catalogue" => [
                 "Overview" => "algorithms/catalogue.md",
                 "Shared Sampling Problem" => "algorithms/catalogue/target.md",

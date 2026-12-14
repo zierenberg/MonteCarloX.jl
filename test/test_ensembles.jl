@@ -61,6 +61,22 @@ function test_boltzmann_ensemble_constructor()
     return pass
 end
 
+function test_microcanonical_ensemble_constructor()
+    shell = MicrocanonicalEnsemble(center=0.0, halfwidth=2.0)
+    @test MonteCarloX.observables(shell) == (:E,)
+    @test logweight(shell, 1.0) == 0.0
+    @test logweight(shell, 3.0) == -Inf
+
+    magnetic = MicrocanonicalEnsemble(:M; center=0.0, halfwidth=2.0)
+    @test MonteCarloX.observables(magnetic) == (:M,)
+    @test logweight(magnetic, 2.0) == 0.0
+    @test logweight(magnetic, 2.1) == -Inf
+
+    @test_throws UndefKeywordError MicrocanonicalEnsemble(E=0.0, ΔE=2.0)
+    @test_throws UndefKeywordError MicrocanonicalEnsemble()
+    return true
+end
+
 function test_multicanonical_ensemble_constructor()
     pass = true
 
@@ -143,6 +159,7 @@ end
 @testset "Ensemble Constructors" begin
     @test test_abstract_ensemble_constructor()
     @test test_boltzmann_ensemble_constructor()
+    @test test_microcanonical_ensemble_constructor()
     @test test_multicanonical_ensemble_constructor()
     @test test_wang_landau_ensemble_constructor()
     @test test_function_ensemble_constructor()

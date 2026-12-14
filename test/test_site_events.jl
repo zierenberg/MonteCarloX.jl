@@ -4,7 +4,7 @@
 
 import MonteCarloX: total_rate
 
-mutable struct ToyParamagnet <: AbstractSystem
+mutable struct ToyParamagnet
     spins::Vector{Int8}
     h::Float64
 end
@@ -19,6 +19,44 @@ MonteCarloX.delta_observable(sys::ToyParamagnet, ::Val{:E}, i, s_new) =
 MonteCarloX.modify!(sys::ToyParamagnet, i::Int, s_new::Int8) = (sys.spins[i] = s_new; nothing)
 MonteCarloX.partners(::ToyParamagnet, i) = ()
 
+mutable struct CallbackEventSystem
+    value::Int
+end
+
+@testset "event adapters accept model-owned callbacks" begin
+    sys = CallbackEventSystem(1)
+    source = SiteEvents(
+        sys,
+        (s, i, state) -> 1.0;
+        n_sites = 1,
+        alternatives = (s, i) -> (-s.value,),
+        affected = (s, i) -> (),
+        apply! = (s, i, state) -> (s.value = state; nothing),
+    )
+    sampler = Gillespie(MersenneTwister(3))
+    _, event = step!(sampler, source)
+    modify!(source, event, time(sampler))
+    @test sys.value == -1
+
+    rates = NFoldRates(
+        β = 0.2,
+        change = (s, obs, i, state) -> state - s.value,
+    )
+    @test rates(sys, 1, 1) > 0
+
+    model = CallbackEventSystem(0)
+    reactions = ReactionEvents(
+        model,
+        (s, r) -> 1.0;
+        n_reactions = 2,
+        apply! = (s, r, t) -> (s.value += r == 1 ? 1 : -1; nothing),
+    )
+    sampler = Gillespie(MersenneTwister(4))
+    _, event = step!(sampler, reactions)
+    modify!(reactions, event, time(sampler))
+    @test model.value in (-1, 1)
+end
+
 @testset "SiteEvents + NFoldRates (n-fold way)" begin
     β, h, N = 0.7, 0.8, 64
 
@@ -26,9 +64,10 @@ MonteCarloX.partners(::ToyParamagnet, i) = ()
     sys = ToyParamagnet(ones(Int8, N), h)
     src = SiteEvents(sys, NFoldRates(β=β))
     sampler = Gillespie(MersenneTwister(1))
-    advance!(sampler, src, 100.0)                                        # thermalize
+    advance!(sampler, src, 100.0; modify! = modify!)                    # thermalize
     acc = zeros(2)                                                   # Σ m·Δt, t_prev
     advance!(sampler, src, 5_000.0;
+             modify! = modify!,
              observe! = (s, event, t) -> (acc[1] += (t - acc[2]) * sum(Int, sys.spins);
                                           acc[2] = t; nothing))
     @test abs(acc[1] / acc[2] / N - (-tanh(β * h))) < 0.02
@@ -58,6 +97,7 @@ MonteCarloX.partners(::ToyParamagnet, i) = ()
     sampler3 = Gillespie(MersenneTwister(3))
     accm = zeros(2)
     advance!(sampler3, src3, 2_000.0;
+             modify! = modify!,
              observe! = (s, event, t) -> (accm[1] += (t - accm[2]) * sum(Int, sys3.spins);
                                           accm[2] = t; nothing))
     @test abs(accm[1] / accm[2] / N) < 0.02
@@ -67,7 +107,7 @@ MonteCarloX.partners(::ToyParamagnet, i) = ()
     @test_throws ArgumentError NFoldRates(FunctionLogWeight(x -> -x^2))
 end
 
-mutable struct MMInfinityQueue <: AbstractSystem
+mutable struct MMInfinityQueue
     N::Int
     λ::Float64
     μ::Float64
@@ -82,9 +122,10 @@ MonteCarloX.modify!(sys::MMInfinityQueue, r::Int, t) =
     sys = MMInfinityQueue(0, λ, μ)
     src = ReactionEvents(sys, (s, r) -> r == 1 ? s.λ : s.μ * s.N)
     sampler = Gillespie(MersenneTwister(7))
-    advance!(sampler, src, 50.0)                                         # thermalize
+    advance!(sampler, src, 50.0; modify! = modify!)                      # thermalize
     acc = zeros(2)
     advance!(sampler, src, 20_000.0;
+             modify! = modify!,
              observe! = (s, event, t) -> (acc[1] += (t - acc[2]) * sys.N;
                                           acc[2] = t; nothing))
     @test abs(acc[1] / acc[2] - λ / μ) < 0.15

@@ -1,5 +1,5 @@
 """
-    AbstractSpinSystem <: AbstractSystem
+    AbstractSpinSystem
 
 Base type for spin systems. The update functions drive any subtype through the hooks
 
@@ -19,11 +19,9 @@ to `modify!`, which commits it. No interaction term is evaluated twice per step.
 
 There is one modify path, with two entry points. The four-argument form is for callers that
 already hold `δs` — the accept/reject updates, which needed it to score the move anyway. The
-three-argument form is what MonteCarloX itself calls (heat bath, n-fold way, tests): core
-decides a move from the site interface alone and cannot speak of interaction terms, so it
-names only the new state and lets the system work out the deltas.
+three-argument form is used by optional heat-bath and n-fold adapters.
 """
-abstract type AbstractSpinSystem <: AbstractSystem end
+abstract type AbstractSpinSystem end
 
 """
     delta_interactions(sys, i, s_new)

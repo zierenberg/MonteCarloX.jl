@@ -1,15 +1,12 @@
 module MCXSoftMatter
 
 using StaticArrays
-using MonteCarloX: AbstractSystem,
-                   AbstractAcceptSampler,
+using MonteCarloX: AbstractAcceptSampler,
                    accept!,
                    ensemble,
                    logweight,
                    islinear
-import MonteCarloX: init!
-
-abstract type AbstractSoftMatterSystem <: AbstractSystem end
+abstract type AbstractSoftMatterSystem end
 
 include("potentials/abstractions.jl")
 export  AbstractPairPotential,
@@ -60,7 +57,8 @@ include("systems/bead_spring_polymer.jl")
 export  ParticleSystem,
         ParticleGas,
         BeadSpringPolymer,
-        num_particles,
+init!,
+num_particles,
         num_polymers,
         polymer_length,
         energy,

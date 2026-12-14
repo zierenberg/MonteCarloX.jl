@@ -104,27 +104,36 @@ reset!(sampler::GibbsSampler) = _reset!(sampler)
 """
     HeatBathConditional(logweight)
 
-Construct a discrete Gibbs conditional from a linear log-weight and the local-state protocol.
-`local_state(sys, i)` supplies the current value, `local_alternatives(sys, i)` the other
-candidates, and `delta_observable` their changes in the log-weight's observable.
-The current value has log-weight zero; the common offset does not affect probabilities.
+Construct a discrete Gibbs conditional from a linear log-weight. By default, the companion
+adapters `local_state`, `local_alternatives`, and `delta_observable` provide candidate
+information. A model can instead pass `current`, `alternatives`, and `change` callables, using
+names and operations from its own API.
 """
-struct HeatBathConditional{W}
+struct HeatBathConditional{W,C,A,D}
     logweight::W
-    function HeatBathConditional(lw)
-        weight = _as_logweight(lw)
-        assert_linear(weight, "heat bath")
-        return new{typeof(weight)}(weight)
-    end
+    current::C
+    alternatives::A
+    change::D
+end
+
+function HeatBathConditional(
+    lw;
+    current = local_state,
+    alternatives = local_alternatives,
+    change = (sys, obs, i, s_new) -> delta_observable(sys, obs, i, s_new),
+)
+    weight = _as_logweight(lw)
+    assert_linear(weight, "heat bath")
+    return HeatBathConditional(weight, current, alternatives, change)
 end
 
 @inline function (conditional::HeatBathConditional)(sys, i)
     lw = conditional.logweight
-    alternatives = local_alternatives(sys, i)
-    changes = map(s -> delta_observable(sys, Val(obsname(lw)), i, s), alternatives)
+    alternatives = conditional.alternatives(sys, i)
+    changes = map(s -> conditional.change(sys, Val(obsname(lw)), i, s), alternatives)
     weights = map(Δ -> logweight(lw, Δ), changes)
     current_weight = isempty(weights) ? logweight(lw, 0) : zero(first(weights))
-    return (states=(local_state(sys, i), alternatives...),
+    return (states=(conditional.current(sys, i), alternatives...),
             logweight=(current_weight, weights...))
 end
 
@@ -157,14 +166,13 @@ end
 """
     select!(sampler::HeatBathSampler, sys, i) -> s_new or nothing
 
-Draw from the exact local conditional of site `i`, `p(s) ∝ exp(logweight(ensemble, E(s)))`
-— the Gibbs / heat-bath primitive, generic over the site interface (`local_alternatives`,
-`delta_observable`). Like `accept!`, it only DECIDES: it returns the drawn state (or `nothing`
-for a null move — the conditional re-drew the current state) and the caller's update
-template applies it, e.g.
+Draw from the exact local conditional of site `i`, `p(s) ∝ exp(logweight(ensemble, E(s)))`.
+The model-independent form accepts alternatives and their observable changes directly. Like
+`accept!`, it only DECIDES: it returns the drawn state (or `nothing` for a null move) and the
+caller applies it:
 
-    s_new = select!(sampler, sys, i)
-    s_new === nothing || modify!(sys, i, s_new)
+    s_new = select!(sampler, alternatives, changes)
+    s_new === nothing || apply_model_change(sys, i, s_new)
 
 One uniform draw per call, tower-sampled on the UNNORMALIZED weights: the current state
 carries weight `exp(0) = 1` (energies are measured relative to it — a shift that cancels in
@@ -182,11 +190,10 @@ construction); the coordinate is whatever that log-weight names, not necessarily
 Planned extension: a variant taking an explicit list of conditional weights, for targets whose
 weights do not derive from a local difference at all (e.g. grand-canonical insertion/deletion).
 """
-function select!(sampler::HeatBathSampler, sys, i::Int)
-    lw    = logweight(sampler)
-    coord = Val(obsname(lw))                 # the coordinate this target is over
-    sts   = local_alternatives(sys, i)       # the alternatives to the current state
-    Δs    = map(s -> delta_observable(sys, coord, i, s), sts)   # what each one would change
+function select!(sampler::HeatBathSampler, alternatives, changes)
+    lw = logweight(sampler)
+    sts = alternatives
+    Δs = changes
     ws    = map(Δ -> exp(lw(Δ)), Δs)         # and its UNNORMALIZED conditional weight
 
     # Tower sampling over [current state, alternatives...]. The current state is not in `ws`:
@@ -200,4 +207,19 @@ function select!(sampler::HeatBathSampler, sys, i::Int)
         r < cumulated_weight && return sts[a]
     end
     return nothing
+end
+
+function select!(
+    sampler::HeatBathSampler,
+    sys,
+    i::Int;
+    alternatives = s -> local_alternatives(s, i),
+    change = (s, obs, i, state) -> delta_observable(s, obs, i, state),
+)
+    states = alternatives(sys)
+    changes = map(
+        state -> change(sys, Val(obsname(logweight(sampler))), i, state),
+        states,
+    )
+    return select!(sampler, states, changes)
 end

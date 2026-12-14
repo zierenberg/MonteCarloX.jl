@@ -1,26 +1,48 @@
 # MonteCarloX.jl
 
-A modular Monte Carlo framework in Julia. **You own the system and the move; MonteCarloX owns the
-decision.** Replace the system and the algorithmic loop is unchanged, so every simulation is a
-template.
+A modular Monte Carlo framework in Julia. MonteCarloX organizes Monte Carlo algorithms through
+three model-agnostic concepts: **targets**, **samplers**, and **populations**.
+
+Together, these specify an algorithm. You provide the system and its moves; executing the
+algorithm on that system gives a simulation.
 
 ```julia
-sampler = MetropolisSampler(Xoshiro(42), BoltzmannEnsemble(β = 0.44))
+algorithm = MetropolisSampler(Xoshiro(42), BoltzmannEnsemble(β = 0.44))
 for _ in 1:nsteps
-    ΔE = propose_a_change(sys)          # yours
-    accept!(sampler, ΔE) && commit!(sys)    # ours
+    ΔE = model_specific_proposal(sys)          # model
+    accept!(algorithm, ΔE) && model_specific_modification!(sys)
 end
 ```
 
-## Four layers
+`model_specific_proposal` and `model_specific_modification!` are placeholders. MonteCarloX does
+not prescribe their names or signatures. The model supplies proposal information and applies an
+accepted change; the sampler only makes the decision.
 
-Everything in the package sits in one of four layers, each built on the one above.
+## The three concepts
 
-### 1. Log-weight — *what* to sample
+| Concept | Role |
+|---|---|
+| **Target** | specifies what is sampled: a log-weight, conditional, proposal–target pair, or rates |
+| **Sampler** | performs the stochastic draw or decision: independent, accept/reject, select, or kinetic |
+| **Population** | optionally coordinates several targets and samplers |
+
+These are the building blocks of the algorithm. For example, a Boltzmann target plus a Metropolis
+accept sampler specifies canonical Metropolis sampling. A population of target–sampler pairs plus
+an exchange policy specifies parallel tempering. A population of Boltzmann targets and Metropolis
+samplers plus an annealing and resampling schedule specifies population annealing.
+
+The system and the moves are outside this composition: they represent the model being studied.
+Putting an algorithm together with a system and executing its algorithm-specific flow produces a
+simulation. Core sampler interfaces consume values and return decisions; they do not impose a
+universal system type, proposal function, or commit function. Specialized adapters described
+later may use optional hooks. See [Algorithms and simulations](algorithms/index.md) for details.
+
+### Target — *what to sample*
 
 A log-weight scores a configuration: `logweight(lw, x)`. The target is
 ``\pi(x) \propto \exp(\mathrm{logweight}(x))`` — Boltzmann ``-\beta E`` in statistical physics,
-a log-posterior in inference. It is the only thing a sampler needs to know about your problem.
+a log-posterior in inference. Together with the observable values reported by a move, it is the
+statistical information an accept sampler needs.
 
 | | |
 |---|---|
@@ -39,9 +61,9 @@ turns a sampler into a flat-histogram method — [`MulticanonicalEnsemble`](@ref
 sampled — `Histogram(sampler)`, a `StatsBase.Histogram` you can plot directly — and refine on
 [`adapt!`](@ref).
 
-### 2. Sampler — *how* to move
+### Sampler — *how to draw or decide*
 
-A sampler makes the draw or the decision. Samplers separate independent proposal sampling
+The sampler makes the draw or the decision. Samplers separate independent proposal sampling
 from Markov-chain decisions:
 
 - **Independent** ([`IndependentSampler`](@ref)) — draw with no memory, then reweight or reject:
@@ -63,9 +85,9 @@ accept!(sampler, ΔE; correction = logq)       # asymmetric proposal
 
 The pair reads in flow order: where the chain *is* ``\Rightarrow`` where it would *go*.
 
-### 3. Population — *many at once*
+### Population — *coordination among algorithms*
 
-A [`Population`](@ref) drives several chains together over a backend
+A [`Population`](@ref) coordinates several targets and their samplers over a backend
 ([`ThreadsBackend`](@ref), [`MPIBackend`](@ref)). One script serves both:
 [`distribute`](@ref) says which members this worker owns, and
 [`with_parallel`](@ref) runs the per-member work.
@@ -77,31 +99,26 @@ end
 exchange!(pop, energy)                    # neighbours trade log-weights
 ```
 
-Combining is explicit, so nothing communicates behind your back:
+The members each retain their own target, sampler, and system. Combining is explicit, so nothing
+communicates behind your back:
 [`reduce_to_root!`](@ref), [`broadcast_from_root!`](@ref), [`gather_to_root`](@ref), and
-`with_parallel(f, pop; combine = &)` for a population-wide answer. Parallel tempering,
-parallel multicanonical and replica-exchange Wang–Landau are all this layer plus a choice of
-log-weight — there is no separate type for each.
+`with_parallel(f, pop; combine = &)` for a population-wide answer. Population algorithms differ
+in how they coordinate the members. For example, parallel tempering exchanges targets, while
+population annealing resamples configurations along a target schedule.
 
-### 4. Measurement and analysis
+## Named methods as algorithms
 
-[`Measurements`](@ref) isadaptive named observables on a schedule; [`labels`](@ref) tags each tick
-with its source so [`group_samples`](@ref) can regroup afterwards.
-[`reweight`](@ref) moves samples between log-weights, and [`wham`](@ref) solves for one
-log-density from several biased runs — including windowed ones.
+MonteCarloX keeps familiar method names without requiring one framework type per name.
+Multicanonical combines an adaptive target with an accept sampler. Parallel tempering combines
+several target–sampler pairs with population exchange. Population annealing coordinates target
+and Metropolis-sampler pairs with an annealing schedule and resampling.
 
-## Method classes
-
-A named method is a sampler plus a target, sometimes a population, and your moves — not a type
-of its own. Multicanonical sampling is the accept sampler with an adaptive log-weight; parallel
-tempering is the same sampler in a population that exchanges log-weights.
-
-- **Markov chain Monte Carlo** — [accept and select](algorithms/markov_chain_monte_carlo.md)
-  with fixed or adaptive [log-weights](algorithms/logweight.md).
-- **Kinetic Monte Carlo** — [continuous-time dynamics](algorithms/kinetic_monte_carlo.md) from a
-  rate-based event source; `advance!` runs the event loop.
-- **Direct sampling** — [simple, importance, and rejection sampling](algorithms/direct_sampling.md).
-- **Populations** — [coordinate multiple samplers](algorithms/population_monte_carlo.md),
+- **Markov chain Monte Carlo** — [accept and select](algorithms/samplers.md#Markov-chain-Monte-Carlo)
+  with fixed or adaptive [log-weights](algorithms/targets.md#Log-weights).
+- **Kinetic Monte Carlo** — [continuous-time selection](algorithms/samplers.md#Kinetic-Monte-Carlo)
+  from a rate-based target.
+- **Direct sampling** — [importance and rejection sampling](algorithms/samplers.md#Independent-Monte-Carlo).
+- **Populations** — [coordinate multiple targets and samplers](algorithms/populations.md),
   including parallel tempering.
 
 See the [algorithm catalogue](algorithms/catalogue.md) for named methods and examples.
@@ -111,17 +128,19 @@ Continuous-state stochastic dynamics (Langevin / Fokker–Planck) are out of sco
 
 ## Systems
 
-The core is model-agnostic; model families live in companion packages. `MCXSpins` provides
-states, updates and observables for Ising and Blume–Capel models, so a simulation reduces to
-choosing a sampler and running the loop. To bring your own, see
-[Build Your Own System](getting_started/build_your_own_system.md).
+The algorithm components are model-agnostic; model families live in companion packages.
+`MCXSpins` provides states, updates and observables for Ising and Blume–Capel models. Other model
+packages can use their own move and update APIs; they only need to translate their information
+at the sampler call. To bring your own, see
+[Bring Your Own Model](getting_started/build_your_own_system.md).
 
 ## Infrastructure
 
 [`BinnedObject`](@ref) (discrete or continuous binning, shared by tables and histograms) ·
 [`CheckpointSession`](@ref) for restartable runs · [`flatness`](@ref) and round-trip monitoring ·
 [`MutableRandomNumbers`](@ref), an RNG whose draws you can perturb, for rare-event sampling of
-stochastic dynamics.
+stochastic dynamics. [`Measurements`](@ref) provides scheduling and storage helpers for
+measurements.
 
 Any `AbstractRNG` works and is passed explicitly, so switching is a one-line change: `Xoshiro`
 as a modern default, `MersenneTwister` for compatibility.

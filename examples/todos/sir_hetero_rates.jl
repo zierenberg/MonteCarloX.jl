@@ -30,7 +30,7 @@ using MonteCarloX
 # The RNG is stored in the system so that `modify!` draws (random infector
 # removal, new λ) use the same controlled stream as the Gillespie clock.
 
-mutable struct SIRHetero <: AbstractSystem
+mutable struct SIRHetero
     rng        :: Xoshiro
     lambdas    :: Vector{Float64}
     sum_lambda :: Float64

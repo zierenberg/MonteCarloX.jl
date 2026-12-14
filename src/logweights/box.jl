@@ -2,7 +2,7 @@
     BoxLogWeight([obs,] lo, hi)
 
 `0` inside `[lo, hi]`, `-Inf` outside — the log of a box indicator.
-`MicrocanonicalEnsemble(; E, ΔE)` is this on `:E`.
+`MicrocanonicalEnsemble(; center, halfwidth)` is this on `:E`.
 
 Its delta rule returns the **new-state value**, not a difference, since `-Inf - (-Inf)` is
 `NaN`. That is correct exactly while the chain starts inside the box, which

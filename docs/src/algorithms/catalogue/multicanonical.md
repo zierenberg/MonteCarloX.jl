@@ -60,5 +60,5 @@ plot(p1, p2; layout = (2, 1), size = (700, 600))
 ```
 
 The bin boundaries restrict this run to `[-3, 3]`, so its reweighted result is the
-posterior conditioned on that interval. See [log-weights](../logweight.md) for the
+posterior conditioned on that interval. See [log-weights](../targets.md#Log-weights) for the
 batch update and the [application](../../generated/muca_Ising2D.md) for a physical model.

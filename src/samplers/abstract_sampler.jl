@@ -1,14 +1,13 @@
 """
     AbstractSampler
 
-Base type of every sampler: the component that makes the draw or the decision. A sampler
-carries its RNG and counters, a target-based one also its log-weight. The state and the moves
-belong to the caller.
+Base type of MonteCarloX samplers. A sampler performs the stochastic draw or decision.
+Combined with a target, and optionally coordinated through a [`Population`](@ref), it specifies a
+model-agnostic algorithm.
 
-A sampler is not an algorithm. A named method — multicanonical, parallel tempering,
-replica-exchange Wang-Landau — is a sampler combined with a target, possibly a
-[`Population`](@ref), and the caller's moves. That combination has no type; it is a
-recipe, catalogued in the documentation.
+A sampler carries its RNG, counters, and target-based state, but not a model-specific system or
+move set. Combining the target and sampler with a system and executing the corresponding flow
+produces a simulation.
 
     AbstractSampler
     ├─ IndependentSampler               independent draws       independent.jl

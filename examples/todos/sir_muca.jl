@@ -14,7 +14,7 @@ using MonteCarloX
 
 # ## System definition
 
-mutable struct SIR{D<:AbstractFloat} <: AbstractSystem
+mutable struct SIR{D<:AbstractFloat}
     lambda::D
     mu::D
     epsilon::D
@@ -67,7 +67,7 @@ function muca_iteration!(hist, logW, sys, t, num_updates; updates_therm=1000, se
         sys.R = 0
         
         mcmc = Gillespie(MersenneTwister(seed_dynamics + i))
-        advance!(mcmc, sys, t)
+        advance!(mcmc, sys, t; modify! = modify!)
         
         new_I = sys.I
         

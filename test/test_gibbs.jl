@@ -3,7 +3,6 @@ using MonteCarloX, Random, Distributions, StatsBase, Test
 struct GibbsTestSite
     value::Int
 end
-MonteCarloX.local_states(::GibbsTestSite, i) = (-1, 0, 1)
 MonteCarloX.local_state(s::GibbsTestSite, i) = s.value
 MonteCarloX.local_alternatives(s::GibbsTestSite, i) = Tuple(filter(!=(s.value), (-1, 0, 1)))
 function MonteCarloX.delta_observable(s::GibbsTestSite, ::Val{:E}, i, value)
@@ -12,7 +11,6 @@ function MonteCarloX.delta_observable(s::GibbsTestSite, ::Val{:E}, i, value)
 end
 
 struct GibbsSingleSite end
-MonteCarloX.local_states(::GibbsSingleSite, i) = (1,)
 MonteCarloX.local_state(::GibbsSingleSite, i) = 1
 MonteCarloX.local_alternatives(::GibbsSingleSite, i) = ()
 
@@ -20,6 +18,26 @@ struct GibbsFixedRNG <: AbstractRNG
     value::Float64
 end
 Random.rand(rng::GibbsFixedRNG) = rng.value
+
+mutable struct CallbackHeatBathSite
+    value::Int
+end
+
+@testset "Heat bath accepts model-owned callbacks" begin
+    sys = CallbackHeatBathSite(1)
+    lw = BoltzmannEnsemble(β=0.2)
+    conditional = HeatBathConditional(
+        lw;
+        current = (s, i) -> s.value,
+        alternatives = (s, i) -> (-s.value,),
+        change = (s, obs, i, value) -> -2 * s.value,
+    )
+    @test conditional(sys, 1).states == (1, -1)
+
+    sampler = HeatBathSampler(MersenneTwister(9), lw)
+    selected = select!(sampler, (-1,), (-2 * sys.value,))
+    @test selected === nothing || selected == -1
+end
 
 @testset "Gibbs selection" begin
     conditional(x, i) = Normal(0.8 * (i == 1 ? x[2] : x[1]), 0.6)

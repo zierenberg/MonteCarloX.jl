@@ -159,15 +159,6 @@ MonteCarloX.nsites(sys::SpinSystem) = length(sys.spins)
 @inline MonteCarloX.local_state(sys::SpinSystem, i) = @inbounds sys.spins[i]
 
 """
-    local_states(sys::SpinSystem{<:Any, <:Spin}, i)
-
-All candidate values at site `i`, including its current value.
-"""
-@inline MonteCarloX.local_states(sys::SpinSystem{<:Any, <:Spin}, i) = states(sys.spintype)
-MonteCarloX.local_states(sys::SpinSystem, i) =
-    error("local states require a discrete spin type (Spin{S})")
-
-"""
     local_alternatives(sys::SpinSystem{<:Any, <:Spin}, i)
 
 All target states of site `i` except its current one, as a compile-time tuple (the

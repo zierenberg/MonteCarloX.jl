@@ -17,10 +17,8 @@ Lattice polymer systems in arbitrary spatial dimension D.
 module MCXLatticeMatter
 
 using StaticArrays
-using MonteCarloX: AbstractSystem,
-                   AbstractMarkovChainSampler,
+using MonteCarloX: AbstractMarkovChainSampler,
                    accept!
-import MonteCarloX: init!
 
 # ── Systems ─────────────────────────────────────────────────────────────────
 
@@ -33,6 +31,7 @@ export  site_to_coords,
 
 include("systems/lattice_polymer.jl")
 export  LatticePolymer,
+        init!,
         num_polymers,
         polymer_length,
         energy,

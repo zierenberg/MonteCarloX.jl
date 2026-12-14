@@ -1,171 +1,105 @@
-# Build Your Own System
+# Bring your own model
 
-MonteCarloX provides **samplers**, not complete simulations.
-Your job is to define the **system state** and **local update rules**.
-The framework handles acceptance, event scheduling, and sampling infrastructure.
+MonteCarloX owns targets and samplers. Your model owns state, proposals, selection candidates,
+rates, event application, observables, and copying.
 
-## Minimal requirements
+## What to implement
 
-To use MonteCarloX samplers, you need:
+1. A system state and initialization function.
+2. One update interface:
+   - proposal plus accepted-state application;
+   - conditional or candidate selection plus state application;
+   - rates plus event application.
+3. The target information needed by the sampler.
+4. Observation and export routines.
+5. State-copy semantics if population coordination is used.
 
-1. **System state type** — your model's configuration
-2. **Local update function** — proposes changes and uses `accept!` or `step!`
-3. **Quantities needed by the sampler** — energy difference, event rates, etc.
+No MonteCarloX base type or move name is required.
 
-You do *not* need to implement the full framework.
-Start simple and add advanced features incrementally.
-
----
-
-## Discrete-state sampling (Metropolis, Glauber, HeatBath)
-
-### Core pattern
+## Acceptance-based update
 
 ```julia
-using MonteCarloX
-
-# 1. Define system state
-mutable struct MySystem
-    # state variables
+mutable struct ModelState
+    parameters::Vector{Float64}
 end
 
-# 2. Compute energy (or log-weight)
-energy(sys::MySystem, i) = # ... compute (local) total energy
-
-# 3. Local update proposes change and uses accept!
-function update!(sys::MySystem, sampler::AbstractAcceptSampler; delta=0.1)
-    i = rand(sampler.rng, 1:length(sys))
-    # backup old state
-    tmp = sys[i]
-    energy_old = energy(sys, i)
-    # local change
-    sys[i] += delta * (2 * rand(sampler.rng) - 1)
-    energy_new = energy(sys, i)
-    if !accept!(sampler, energy_old => energy_new)
-        sys[i] = tmp
-    end
-end
-
-# 4. Run the simulation
-sampler = MetropolisSampler(Xoshiro(42), BoltzmannEnsemble(β = 1.0))
-sys = MySystem(...)
-for step in 1:10_000
-    update!(sys, sampler)
+function model_specific_step!(state, sampler, rng)
+    proposed = propose_in_model(rng, state)
+    change = observable_change(state, proposed)
+    accept!(sampler, change) && apply_in_model!(state, proposed)
+    return nothing
 end
 ```
 
-### Checklist
-- Define your system state type.
-- Define the total energy (or log-weight) function.
-- In your update function: propose → compute energies → `accept!(sampler, E_old => E_new)` → apply if accepted / revert if rejected (or `accept!(sampler, ΔE)` when the target is linear).
-- Pass the RNG from `sampler.rng` to random operations.
-
----
-
-## Continuous-time sampling (Gillespie)
-
-### Core pattern
+Pass a bare change only when every target term on that observable is linear. Otherwise pass the
+old and new observable values:
 
 ```julia
-using MonteCarloX
+accept!(sampler, old_observable => new_observable)
+```
 
-mutable struct MyProcess <: AbstractSystem
-    # state variables
-end
+For multiple observables, use a named tuple. The model may instead compute the complete log-ratio
+and call `accept_logratio!`.
 
-# 1. Provide event rates (must return a vector)
-function MonteCarloX.event_source(sys::MyProcess, t)
-    # compute rates for each possible event
-    return [rate1, rate2, ...]
-end
+## Selection-based update
 
-# 2. Apply event (modify state in-place)
-function MonteCarloX.modify!(sys::MyProcess, event::Int, t)
-    # modify state based on event index
-    if event == 1
-        # birth event
-    elseif event == 2
-        # death event
-    end
-    return nothing
-end
+For Gibbs sampling:
 
-# 3. Run with step! or advance!
-sampler = Gillespie(Xoshiro(42))
-sys = MyProcess(...)
-T = 100.0
+```julia
+conditional(state, i) = model_conditional(state, i)
+sampler = GibbsSampler(rng, conditional)
+state[i] = select!(sampler, state, i)
+```
 
-# Manual loop
-for _ in 1:10_000
-    t, event = step!(sampler, event_source(sys, time(sampler)))
-    event === nothing && break
-    modify!(sys, event, t)
-end
+For a finite candidate set, return `(states = ..., logweight = ...)`. Each state must be
+represented consistently, and at least one log-weight must be finite.
 
-# Or use advance! with callbacks
-advance!(sampler, sys, T;
-    rates=(state, t) -> event_source(state, t),
-    update!=(state, event, t) -> modify!(state, event, t),
+## Kinetic update
+
+```julia
+sampler = Gillespie(rng)
+rates = model_specific_rates(state)
+new_time, event = step!(sampler, rates)
+isnothing(event) || model_specific_apply_event!(state, event, new_time)
+```
+
+For maintained rate structures, use an event handler. Adapter callbacks make the event
+application model-owned:
+
+```julia
+source = ReactionEvents(
+    state,
+    model_specific_propensity;
+    n_reactions,
+    apply! = model_specific_apply_event!,
 )
 ```
 
-### Checklist
-- Define state type (subtype `AbstractSystem`).
-- Implement `event_source(state, t)` returning event rate vector.
-- Implement `modify!(state, event, t)` to apply state changes.
-- Use `step!` for manual control or `advance!` for callback-based integration.
+`advance!` is an optional loop template. It requires an event-application callback; `step!`
+remains the fully explicit primitive.
 
----
+## Population-ready state
 
-## Measuring observables
+For population algorithms, the model must define what a copy means. A deep copy is often required:
+caches, RNG state, and mutable buffers must not remain shared unintentionally.
 
-`Measurements` is an optional helper for scheduling observations:
+Exchange changes which target a member holds; it does not automatically move the model state.
+Population annealing additionally requires safe resampling and transfer of selected states.
+Until a backend-independent resampling collective exists, implement this in the model/application
+layer.
 
-```julia
-using MonteCarloX
+## Agent implementation checklist
 
-# Define what to measure and when
-# The second argument is either:
-#   - An interval (e.g., 1:10 means measure every 10 steps)
-#   - A vector of specific times/steps (e.g., collect(0:10:100) for steps 0,10,20,...)
-measurements = Measurements([
-    :energy => (sys -> energy(sys)) => Float64[],
-    :magnetization => (sys -> magnetization(sys)) => Float64[],
-], interval=10)
+For a coding agent or contributor integrating a new model:
 
-# At each measurement opportunity:
-measure!(measurements, sys, step_index)
+1. Identify whether the workflow is independent, accept, select, kinetic, or population.
+2. Define the target independently of state-mutation code.
+3. Preserve the model package's own function names.
+4. Call the smallest relevant sampler primitive.
+5. Apply state changes only in model-owned code.
+6. Add a smoke test that checks one decision and one state transition.
+7. Add a statistical test only where a stable reference exists.
+8. Do not introduce a model base type or mandatory protocol into MonteCarloX.
 
-# Access results:
-energy_data = measurements[:energy].data
-```
-
-You can measure manually with vectors if you prefer — `Measurements` just adds convenience.
-
----
-
-## Key points
-
-- **Samplers are model-agnostic**: the same `MetropolisSampler` works for spin systems, Bayesian posteriors, or custom models.
-- **State management is yours**: MonteCarloX never modifies your system directly; updates happen in your code or mediated by other packages (cf. MCXSpins).
-- **RNG is passed from the sampler**: always use `sampler.rng` for randomness.
-- **Checkpointing**: serialize (e.g. `sys` and `sampler`) for restart capability.
-- **Parallel extensions build on the same interface**: a `Population` of your systems, with `exchange!` or `merge_statistics!` on top.
-
-See the `MCXSpins` package as example for system implementations.
-
-## API reference
-
-The system protocol a sampler may ask for. A model implements the subset its updates need.
-
-```@docs
-AbstractSystem
-init!
-nsites
-local_state
-local_states
-local_alternatives
-partners
-delta_observable
-modify!
-```
+See the [Algorithms overview](../algorithms/index.md#Simulation) for the conceptual boundary and
+the [Catalogue](../algorithms/catalogue.md) for complete recipes.

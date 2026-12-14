@@ -9,13 +9,10 @@ using MPI
 using Serialization
 using RecipesBase
 
-# Core abstractions (shared by all samplers)
-include("abstract_system.jl")
-export  AbstractSystem,
-        init!,
-        nsites,
+# Optional adapters used by specialized convenience components
+include("system_adapters.jl")
+export  nsites,
         local_state,
-        local_states,
         local_alternatives,
         partners,
         delta_observable,

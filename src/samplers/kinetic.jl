@@ -218,15 +218,13 @@ with the elapsed time to form continuous-time averages. Default is a no-op. (Dis
 """
 observe!(sys, event, t) = nothing
 
-# Design note: advance! runs the simulation loop for the user, which sits in tension with the
-# package's template-for-specialization philosophy (compose your own loop from step!/observe!/
-# modify!). It stays because the KMC loop order (step! → observe! → modify!) is easy to get
-# wrong; whether MCMC deserves a symmetric convenience — or this one should slim down — is an
-# open design question.
+# Design note: advance! runs an optional simulation template. `step!` remains the general
+# model-agnostic primitive; callers that do not use the event_source / modify! adapter can use
+# the returned event in their own loop.
 
 """
     advance!(sampler::AbstractKineticSampler, sys, total_time;
-             t0=0, observe!=observe!, modify!=modify!, ckpt=nothing, checkpoint_interval=nothing)
+             modify!, t0=0, observe!=observe!, ckpt=nothing, checkpoint_interval=nothing)
 
 Advance system `sys` using `sampler` until `total_time`. Loop order per step:
 
@@ -236,14 +234,17 @@ Advance system `sys` using `sampler` until `total_time`. Loop order per step:
 4. optional checkpoint every `checkpoint_interval` steps (`ckpt::CheckpointSession`)
 
 Stops early if the event source is exhausted; returns the final time.
+
+`modify!` is a required callback for applying the selected event. It is supplied by the model or
+adapter and receives `(source, event, time)`. `observe!` is optional.
 """
 function advance!(
     sampler::AbstractKineticSampler,
     sys,
     total_time;
+    modify!,
     t0 = 0.0,
     observe! = observe!,
-    modify! = modify!,
     ckpt = nothing,
     checkpoint_interval = nothing,
 )

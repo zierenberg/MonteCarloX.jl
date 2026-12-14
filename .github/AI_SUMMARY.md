@@ -6,14 +6,16 @@ Core concept: **MonteCarloX must stay concise, modular, and compact**.
 - Modular: clear separation between samplers, log-weights, measurements, and systems.
 - Compact: prefer one general primitive over multiple special-case helpers.
 
-MonteCarloX is sampler-centric: model/system definitions are external to core. A *sampler*
-makes the draw or the decision; an *algorithm* (multicanonical, parallel tempering) is a
-sampler plus a target, possibly a `Population`, and the caller's moves -- a recipe with no
-type, catalogued in `docs/src/algorithms/catalogue.md`.
+MonteCarloX has three core concepts: targets, samplers, and populations. A target specifies what
+is sampled, a sampler makes a draw or decision, and a population optionally coordinates several
+targets and samplers. Together they specify a model-agnostic algorithm. A *simulation* binds
+that algorithm to a user-defined system and executes the corresponding flow template.
 
 ## Architecture (current)
 
-- Core abstractions: `AbstractSystem`, `AbstractSampler`, `AbstractLogWeight` (`src/samplers/`, `src/logweights/`).
+- Core abstractions: `AbstractSampler` and `AbstractLogWeight` (`src/samplers/`,
+  `src/logweights/`). Systems remain model-owned; optional specialized adapters live in
+  `src/system_adapters.jl`.
 - Samplers split by primitive: `AbstractAcceptSampler` (`accept!`) with `MetropolisHastingsSampler`
   and its balance aliases `MetropolisSampler` / `GlauberSampler`; `AbstractSelectSampler`
   (`select!`) with `GibbsSampler`, `HeatBathSampler`, and `AbstractKineticSampler` /

@@ -2,10 +2,16 @@
 CurrentModule = MonteCarloX
 ```
 
-# Log-weights and ensembles
+# Targets
 
-A log-weight scores a configuration up to an additive constant. Samplers use
-differences of log-weights, so the normalization is unnecessary.
+The target is the statistical or kinetic law realized by an algorithm. It is combined with a
+sampler and remains independent of the model type. Targets may be log-weights, proposal–target
+pairs, conditionals, or event rates.
+
+## Log-weights
+
+A log-weight scores a configuration up to an additive constant. Samplers use differences of
+log-weights, so the normalization is unnecessary.
 
 ## Arbitrary log-weight function
 
@@ -14,7 +20,7 @@ Pass a callable returning a real **log-weight**, not a probability density. Use
 nonlinear weight, supply the old and proposed values:
 
 ```@example weights
-using Random, MonteCarloX
+using Random, MonteCarloX, StatsBase
 
 logtarget(x) = -x^2 / 2
 sampler = MetropolisSampler(Xoshiro(42), logtarget)
@@ -32,14 +38,14 @@ accept!(sampler_named, (x = 0.0 => 1.0,))
 
 Add log-weights with `+`; for multiple observables pass a named tuple to `accept!`.
 A bare difference is sufficient only when every term on that observable is linear.
-See [MCMC](markov_chain_monte_carlo.md).
+See [Samplers](samplers.md#Accept) for the accepted input forms.
 
 ## Physical ensembles
 
 | Ensemble | Construction | Log-weight |
 |---|---|---|
 | Canonical | `BoltzmannEnsemble(; β)` | ``-\beta E`` |
-| Microcanonical | `MicrocanonicalEnsemble(; E, ΔE)` | Zero inside the energy shell, `-Inf` outside |
+| Microcanonical | `MicrocanonicalEnsemble([obs]; center, halfwidth)` | Zero inside the observable shell, `-Inf` outside |
 | Grand canonical | `GrandCanonicalEnsemble(; β, μ)` | ``-\beta E + \beta\mu N`` |
 
 ### Canonical / Boltzmann
@@ -54,11 +60,13 @@ logweight(canonical, 5.0) # -2.0
 
 ### Microcanonical
 
-The energy shell is `E ± ΔE`. Start inside it: moves outside are forbidden.
+The observable shell is `center ± halfwidth`. The observable defaults to `:E`, or may be passed
+explicitly as the first argument:
 
 ```@example weights
-shell = MicrocanonicalEnsemble(E = 0.0, ΔE = 2.0)
+shell = MicrocanonicalEnsemble(center = 0.0, halfwidth = 2.0)
 (inside = logweight(shell, 1.0), outside = logweight(shell, 3.0))
+magnetic_shell = MicrocanonicalEnsemble(:M; center = 0.0, halfwidth = 2.0)
 ```
 
 ### Grand canonical
@@ -78,7 +86,7 @@ V, N, ΔE = 2.0, 3, 1.0
 accept!(sampler_grand, (E = ΔE, N = 1); correction = log(V) - log(N + 1))
 ```
 
-## Adaptive ensembles
+## Adaptive log-weights
 
 An adaptive ensemble combines a binned log-weight, a visit histogram, and an
 update protocol. It may be the whole target or an added bias. Adaptation changes
@@ -128,8 +136,8 @@ Here `set_values!` initializes the **entire** log-weight with a Boltzmann-shaped
 log-weight; `extend!` writes linear tails within the existing bins, preserving
 the anchor value. It does not add bins. `centers`, `values`, and
 `sampled` inspect the log-weight and what was reached; `smooth!` smooths its slopes.
-`flatness` measures how even the counts are over the bins the target allows — `indomain`,
-the bins whose log-weight is finite — or over a `domain` you pass. Empty bins count, so
+`flatness` measures how even the counts are over the bins the target allows — the finite
+entries returned by `indomain`, or over a `domain` you pass. Empty bins count, so
 `:mean_over_min` gives `Inf` until every allowed bin has been reached. A model with gaps in
 its spectrum sets those bins to `-Inf` and they drop out on their own.
 Repeat sampling and updating until suitably converged. The example is one
@@ -199,6 +207,87 @@ production = MetropolisSampler(Xoshiro(47), frozen)
 `reset!` clears visit statistics, not the learned log-weight. Use `reweight` with the
 actual production source and desired target to remove the bias.
 
+## Event rates
+
+A kinetic target can be given by rates instead of an equilibrium log-weight. Rate vectors and
+time-dependent callbacks are sufficient for small models:
+
+```julia
+rates = [0.2, 0.1]
+event_time, event = step!(Gillespie(rng), rates)
+```
+
+Rates can be intrinsic model dynamics or be induced from a log-weight and balance rule. Event
+handlers store and update rates efficiently:
+
+| Handler | Purpose |
+|---|---|
+| `ListEventRateSimple` | user-managed event/rate list |
+| `ListEventRateActiveMask` | event list with active/inactive mask |
+| `EventRateTree` | efficient indexed updates and weighted selection |
+| `EventQueue` | explicitly scheduled event times |
+| `ReactionEvents` | reaction channels with state-dependent propensities |
+| `SiteEvents` | local-state events with state-dependent rates |
+
+The lists and tree store rates; the model updates them. `ReactionEvents` and `SiteEvents` can
+accept model-owned callbacks and refresh rates after applying an event.
+
+### Reaction events
+
+For reaction channels, provide the number of reactions, a propensity rule, and an event-application
+function:
+
+```julia
+source = ReactionEvents(
+    sys,
+    (state, reaction) -> model_specific_propensity(state, reaction);
+    n_reactions = 2,
+    apply! = model_specific_apply_event!,
+)
+new_time, reaction = step!(Gillespie(rng), source)
+modify!(source, reaction, new_time)
+```
+
+### Site events
+
+For local-state transitions, provide candidate states and rate-refresh dependencies:
+
+```julia
+source = SiteEvents(
+    sys,
+    rates;
+    n_sites,
+    alternatives = model_specific_alternatives,
+    affected = model_specific_affected_sites,
+    apply! = model_specific_apply_event!,
+)
+```
+
+The legacy MCXSpins-oriented hook names remain defaults for compatible companion packages.
+Models may use callbacks with their own naming throughout. `NFoldRates` combines a linear
+log-weight and a balance function with `SiteEvents` to construct rejection-free transition rates.
+
+### Event-handler API
+
+```@docs
+AbstractEventHandlerRate
+AbstractEventHandlerTime
+ListEventRateSimple
+ListEventRateActiveMask
+EventQueue
+SiteEvents
+NFoldRates
+ReactionEvents
+EventRateTree
+nreactions
+MonteCarloX.total_rate
+event_source
+observe!
+add!
+time
+set_time!
+```
+
 ## API reference
 
 ### Terms
@@ -210,7 +299,7 @@ BinnedLogWeight
 BoxLogWeight
 FunctionLogWeight
 CompositeLogWeight
-terms
+logweight_terms
 obsname
 observables
 coef
@@ -237,7 +326,6 @@ record!
 StatsBase.Histogram(lw::AdaptiveLogWeight)
 MonteCarloX.histogram
 sampled
-indomain
 domain
 flatness
 MulticanonicalEnsemble
@@ -248,7 +336,6 @@ adapt!
 MonteCarloX.boundary_verb
 gain
 set_gain!
-adapt!
 extend!
 smooth!
 ```

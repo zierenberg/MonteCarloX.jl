@@ -17,7 +17,7 @@ using MonteCarloX
 
 # ## System definition
 
-mutable struct BirthDeathProcess <: AbstractSystem
+mutable struct BirthDeathProcess
     N  :: Int
     λ  :: Float64
     μ  :: Float64
@@ -55,6 +55,7 @@ measurements = Measurements((population = (s -> s.N),),
 measure!(measurements, sys, time(kmc))
 
 advance!(kmc, sys, T;
+    modify! = modify!,
     observe! = (sys, event, t) -> measure!(measurements, sys, t),
 )
 
@@ -81,6 +82,7 @@ function run_birth_death(N0, λ, μ, T; seed=1)
     )
     measure!(meas, sys, time(kmc))
     advance!(kmc, sys, T;
+        modify! = modify!,
         observe! = (sys, event, t) -> measure!(meas, sys, t),
     )
     measure!(meas, sys, T)

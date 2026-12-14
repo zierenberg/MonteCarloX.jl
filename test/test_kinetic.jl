@@ -159,7 +159,7 @@ function test_advance_time_event_queue_empty()
     sampler = Gillespie(rng)
     q = EventQueue{Int}()
 
-    t_final = advance!(sampler, q, 5.0)
+    t_final = advance!(sampler, q, 5.0; modify! = (_, _, _) -> nothing)
 
     pass = true
     pass &= check(t_final == Inf, "empty queue t_final == Inf\n")
@@ -177,7 +177,9 @@ function test_advance_time_event_queue_progress()
     add!(q, (2.5, 2))
 
     seen = Int[]
-    t_final = advance!(sampler, q, 3.0; observe! = (handler, event, t) -> push!(seen, event))
+    t_final = advance!(sampler, q, 3.0;
+        observe! = (handler, event, t) -> push!(seen, event),
+        modify! = (_, _, _) -> nothing)
 
     pass = true
     pass &= check(t_final == Inf, "queue t_final == Inf\n")
@@ -302,7 +304,13 @@ end
 function test_kmc_zero_rate_advance()
     sampler = Gillespie(MersenneTwister(2029))
     seen = Any[]
-    t_adv = advance!(sampler, [0.0], 10.0; observe! = (r, e, t) -> push!(seen, e))
+    t_adv = advance!(
+        sampler,
+        [0.0],
+        10.0;
+        modify! = (_, _, _) -> nothing,
+        observe! = (r, e, t) -> push!(seen, e),
+    )
 
     pass = true
     pass &= check(t_adv == Inf, "advance! zero rate t == Inf\n")
@@ -343,7 +351,10 @@ function test_kmc_time_event_handler_paths()
     sampler2 = Gillespie(MersenneTwister(4041))
     observed = Tuple{Int, Float64}[]
 
-    t_final = advance!(sampler2, queue2, 10.0; t0 = 1.0, observe! = (q, e, t) -> push!(observed, (e, t)))
+    t_final = advance!(sampler2, queue2, 10.0;
+        t0 = 1.0,
+        observe! = (q, e, t) -> push!(observed, (e, t)),
+        modify! = (_, _, _) -> nothing)
     pass &= check(t_final == Inf, "advance queue t_final == Inf\n")
     pass &= check(sampler2.steps == 2, "advance queue steps == 2\n")
     pass &= check(length(observed) == 1, "advance queue one event observed\n")

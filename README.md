@@ -6,9 +6,9 @@
 [![codecov](https://codecov.io/gh/zierenberg/MonteCarloX.jl/branch/main/graph/badge.svg?token=FUn6qFnsSN)](https://codecov.io/gh/zierenberg/MonteCarloX.jl)
 
 MonteCarloX.jl is a modular Monte Carlo framework in Julia.
-It separates the sampler from the system under study:
-the user defines the system state and proposes changes; MonteCarloX provides the acceptance criterion.
-Because the sampler is independent of the model, every simulation becomes a template — replacing the system yields a new application without modifying the loop.
+Its three core concepts are **targets**, **samplers**, and **populations**. Together they specify
+model-agnostic algorithms. A simulation arises by binding such an algorithm to a concrete system
+and executing the corresponding flow.
 
 Companion packages can encapsulate entire model families (e.g., `MCXSpins` for Ising and Blume-Capel models), providing system definitions, update rules, and observables out of the box.
 
@@ -26,11 +26,11 @@ logtarget(x) = -0.5 * x^2
 
 function run(n = 100_000)
     rng = Xoshiro(42)
-    mcmc = MetropolisSampler(rng, logtarget)   # sampler: reusable for any log-weight
+    mcmc = MetropolisSampler(rng, logtarget)   # configured Metropolis algorithm
     x, chain = 0.0, Float64[]
     for _ in 1:n
         x_new = propose(rng, x)
-        if accept!(mcmc, x => x_new)           # MonteCarloX decides
+        if accept!(mcmc, x => x_new)           # algorithm decides
             x = x_new
         end
         push!(chain, x)                        # record, accepted or not
@@ -39,24 +39,26 @@ function run(n = 100_000)
 end
 ```
 
-Replace `x` with a spin configuration, a parameter vector, or any other state —
-the sampler and the loop remain the same.
-Swap the target for a `MulticanonicalEnsemble` or `WangLandauEnsemble` and the same sampler
-becomes a flat-histogram method: the sampler decides, the log-weight says what to sample.
+Replace `x` with a spin configuration, a parameter vector, or any other state. The algorithm
+stays model-agnostic; the system-specific proposal and state-change operations change. The simulation
+flow also follows the algorithm family: accept algorithms propose and decide, select algorithms
+choose candidates, kinetic algorithms select events and waiting times, and population
+algorithms coordinate member simulations.
 
-## Samplers and algorithms
+## Algorithms
 
-A **sampler** makes the decision; an **algorithm** is a sampler combined with a target,
-sometimes a population, and your moves. Only the samplers are types.
+A target specifies what is sampled, a sampler makes a draw or decision, and a population
+optionally coordinates several targets and samplers. These concepts specify algorithms without
+encoding the user's system.
 
-- **Samplers**: `MetropolisSampler`, `GlauberSampler` (accept/reject on a log-weight ratio),
-  `GibbsSampler`, `HeatBathSampler` (draw from a conditional), `Gillespie` (continuous time
-  from event rates), `ImportanceSampling` / `RejectionSampling` (independent draws).
 - **Targets**: fixed log-weights (`BoltzmannEnsemble`, any callable) or adaptive ones
   (`MulticanonicalEnsemble`, `WangLandauEnsemble`, `SAMCEnsemble`) that learn a flat histogram
   over an order parameter.
-- **Populations**: `Population` plus `exchange!` for parallel tempering, replica-exchange
-  Wang–Landau and parallel multicanonical — no separate type per method.
+- **Samplers**: `MetropolisSampler`, `GlauberSampler` (accept/reject on a log-weight ratio),
+  `GibbsSampler`, `HeatBathSampler` (draw from a conditional), `Gillespie` (continuous time
+  from event rates), `ImportanceSampling` / `RejectionSampling` (independent draws).
+- **Population coordination**: `Population` plus `exchange!` for parallel tempering and related
+  coordinated algorithms — no separate type is required for every named method.
 - The named methods these compose into are listed in the
   [algorithm catalogue](https://zierenberg.github.io/MonteCarloX.jl/dev/algorithms/catalogue/).
 
