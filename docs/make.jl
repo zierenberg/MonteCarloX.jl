@@ -1,5 +1,6 @@
 push!(LOAD_PATH,"../src/")
 using Documenter, Literate, MonteCarloX
+using StatsBase   # for `StatsBase.weights` / `StatsBase.Histogram` @docs entries
 
 # --- Logo: copy from top-level /logo into Documenter's assets folder ---
 let
@@ -104,10 +105,12 @@ makedocs(;
             ],
         ],
         "Infrastructure" => [
+            "Overview"       => "infrastructure/index.md",
             "Measurements"   => "infrastructure/measurements.md",
+            "Diagnostics"    => "infrastructure/diagnostics.md",
             "Reweighting"    => "infrastructure/reweighting.md",
             "Checkpointing"  => "infrastructure/checkpointing.md",
-            "Helpers"        => "infrastructure/helper.md",
+            "Binned data"    => "infrastructure/binned.md",
         ],
         "Examples" => [
             "Monte Carlo integration" => "generated/integration.md",

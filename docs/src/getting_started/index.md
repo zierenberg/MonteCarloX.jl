@@ -75,4 +75,5 @@ Continue with [Choose an algorithm](choose_algorithm.md) for the decision table,
 - For a population, explicitly call required collectives on every worker.
 
 Measurements and diagnostics are optional infrastructure; plain vectors and model-owned
-functions work too.
+functions work too. See [Infrastructure](../infrastructure/index.md) for recording,
+[diagnosing](../infrastructure/diagnostics.md), reweighting, and checkpointing a run.

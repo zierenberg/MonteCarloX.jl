@@ -82,35 +82,6 @@ function StatsBase.Histogram(lw::AdaptiveLogWeight)
     return StatsBase.Histogram(edges_per_dim, table_values, :left, false)
 end
 
-#### The domain the target allows ####
-#
-# `domain` is the interval the table covers -- every bin, whatever its weight. What the target
-# actually permits is narrower: a bin at `-Inf` carries no weight, so the walker can never be
-# there and no amount of sampling will fill it. That is one declaration, in the weight, which
-# both the sampler and every diagnostic then honour -- rather than a mask the caller has to
-# remember to pass.
-
-"""
-    indomain(lw) -> BitArray
-    indomain(sampler[, obs]) -> BitArray
-
-Mask over bins, `true` where the target allows the bin -- that is, where its log-weight is
-finite. A spin model whose spectrum has gaps (no state has `E = 2L^2 - 4`) says so by setting
-those bins to `-Inf`, and they then drop out of [`flatness`](@ref) and of anything else that
-asks what was expected.
-
-This is what to index with when reading the counts out, since centres and counts must be
-indexed together:
-
-```julia
-m = indomain(sampler)
-lw = logweight(sampler)
-plot(centers(lw)[indomain(lw)], Histogram(sampler).weights[indomain(lw)])
-```
-
-Not to be confused with [`sampled`](@ref), which says where the walker *has been*; this says
-where it is *allowed*.
-"""
 #### Flatness ####
 
 # `(lo, hi)` from whatever the caller used to say "this part of the coordinate": a range, so

@@ -57,10 +57,7 @@ init!(sys, :random, rng=rng)
 
 sampler = MetropolisSampler(rng, BoltzmannEnsemble(β=0.4))
 
-measurements = Measurements([
-    :energy => energy => Float64[],
-    :magnetization => magnetization => Float64[]
-], interval=10)
+measurements = Measurements((energy = energy, magnetization = magnetization); interval=10)
 
 for i in 1:10_000
     spin_flip!(sys, sampler)

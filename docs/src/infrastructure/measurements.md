@@ -1,76 +1,146 @@
 # Measurements
-MonteCarloX separates **what** you measure from **when** you measure it.
-`Measurement` and `Measurements` are convenience helpers — they are not required
-for running MonteCarloX samplers. You can always collect observables manually
-in your simulation loop.
 
-## Building blocks
-- `Measurement`: one observable paired with one data container
-- `Measurements`: named collection with a shared schedule
-- schedule types:
-  - `IntervalSchedule`
-  - `TimedSchedule`
+A measurement is an **observable** paired with a **container**, and a set of them shares one
+**schedule**. That separation is the whole idea: *what* to record is a function of your
+system, *where* it goes is a container you choose, and *when* it happens is a clock you
+supply.
 
-## Step-based measurements (common in equilibrium loops)
-```julia
-using MonteCarloX
+All of it is optional. `Measurements` is a convenience over `push!`-ing into your own
+vectors, and every example in this manual would work with plain arrays. It earns its place
+when several observables share a schedule, when the schedule is a list of times rather than
+an interval, or when a replica has to record which ladder rung it sat on.
 
-measurements = Measurements([
-    :energy        => energy        => Float64[],
-    :magnetization => magnetization => Float64[],
-], interval=10)
+## Building a set
 
-# in your loop:
-# measure!(measurements, sys, step)
+Fields are given as a `NamedTuple`. A bare observable records to `Float64[]`; write
+`observable => container` for anything else.
+
+```@example meas
+using Random, StatsBase, MonteCarloX, MCXSpins
+
+sys  = IsingSystem([8, 8]); init!(sys, :random, rng = Xoshiro(1))
+mcmc = MetropolisSampler(Xoshiro(1), BoltzmannEnsemble(β = 0.44))
+sweep!(sys, mcmc, n) = (for _ in 1:n, _ in 1:length(sys.spins); spin_flip!(sys, mcmc); end)
+
+obs = Measurements((E  = energy,                                   # → Float64[]
+                    M  = magnetization,                            # → Float64[]
+                    hE = energy => BinnedObject(-128:4:128, 0)),   # → a histogram
+                   interval = 10)
+
+for sweep in 1:1_000
+    sweep!(sys, mcmc, 1)
+    measure!(obs, sys, sweep)
+end
+
+(; samples = length(data(obs, :E)), counts = sum(values(data(obs, :hE))))
 ```
 
-This schedules the measurement every 10 loop steps.
+A one-field set needs the usual trailing comma: `Measurements((E = energy,))`.
 
-## Time-based measurements (common in Gillespie loops)
-```julia
-using MonteCarloX
-
-times = collect(0.0:0.1:10.0)
-measurements = Measurements([
-    :N => (state -> state[:N]) => Float64[],
-], times)
-
-# in your loop:
-# measure!(measurements, state, t)
-# stop criterion: is_complete(measurements)
-```
-
-`TimedSchedule` handles event skipping by consuming all crossed checkpoints.
-
-## Data access and reset
-- `measurements[:energy].data` — raw storage
-- `data(measurements, :energy)` — convenience accessor
-- `reset!(measurements)` — clears data and restarts schedule state
-
-## Integrated autocorrelation time
-For replica-exchange or MCMC tuning, MonteCarloX provides a compact
-integrated autocorrelation-time estimate:
+The observable is called as `observable(sys)`, so anything callable works — a named function
+from a model package, or a closure over whatever `sys` happens to be:
 
 ```julia
-using MonteCarloX
-
-energies = data(measurements, :energy)
-tauE = tau_int(energies)
-# convenience alias:
-# tauE = tau_int(energies)
+Measurements((N = (s -> s.N) => Int[],
+              x = (s -> s.position[1]),))
 ```
 
-This estimates
+Containers only need `push!` and `empty!`. That covers `Vector`, `StatsBase.Histogram`,
+and [`BinnedObject`](binned.md) — the last two accumulate a distribution instead of a trace,
+which is what a [flat-histogram](../algorithms/targets.md#Adaptive-log-weights) or
+[WHAM](reweighting.md#Multiple-histograms-and-WHAM) analysis consumes.
 
-```math
-	\tau_{\mathrm{int}} = \frac{1}{2} + \sum_{t\ge 1} C(t)
+## Schedules
+
+The schedule is fixed by how you construct the set, and it decides the `measure!` signature.
+
+| Construction | Schedule | Call | Typical loop |
+|---|---|---|---|
+| `Measurements(obs)` | [`AlwaysSchedule`](@ref) | `measure!(obs, sys)` | you already control the cadence |
+| `Measurements(obs; interval = n)` | [`IntervalSchedule`](@ref) | `measure!(obs, sys, t)` | sweep-counted MCMC |
+| `Measurements(obs, times)` | [`TimedSchedule`](@ref) | `measure!(obs, sys, t)` | continuous-time / Gillespie |
+
+**No schedule** is the default and the simplest thing: every call records, and no clock is
+passed. Pass a time to such a set and it raises rather than silently ignoring it.
+
+**An interval** records when the supplied clock passes the next multiple. The clock is
+whatever you count in — sweeps, steps, or a physical time — and the first call records, so
+`interval = 10` over 1000 sweeps yields 101 samples, as above.
+
+**A list of times** is for processes that advance in uneven jumps. Each `measure!` consumes
+*every* checkpoint the event has crossed, so a single long waiting time still fills the
+intervening entries and the trace stays on the requested grid. [`is_complete`](@ref) reports
+when the last checkpoint has passed, which is the natural stopping criterion:
+
+```julia
+measurements = Measurements((population = (s -> s.N),), collect(0.0:0.5:T))
+measure!(measurements, sys, time(kmc))          # record the initial state
+
+advance!(kmc, sys, T;
+    modify!  = modify!,
+    observe! = (sys, event, t) -> measure!(measurements, sys, t),
+)
 ```
 
-with a self-consistent lag window. Use it as a practical tuning signal
-for local decorrelation effort; short traces can be noisy. By default,
-the maximal lag is capped at `floor(n/2)`.
+## Reading the data
+
+```julia
+data(obs, :E)        # the container itself
+obs[:E]              # the Measurement (observable and container)
+obs[:E].data         # equivalent to data(obs, :E)
+times(obs)           # the requested grid, for a TimedSchedule
+is_complete(obs)     # has the last checkpoint passed? (always false for the open-ended ones)
+reset!(obs)          # clear every container and the schedule state, keep the binning
+labels(obs)          # recorded source labels, if any
+```
+
+The set of fields is fixed at construction — a `NamedTuple`, not a dictionary — so field
+access resolves statically and `measure!` stays allocation-free in the loop. There is
+deliberately no `setindex!`.
+
+`reset!` is the idiom between phases: thermalize, `reset!`, then produce. For a
+histogram-backed field it zeros the counts while preserving the bins, so the binning you
+chose survives the reset.
+
+## Labels: which source a sample came from
+
+In a [replica-exchange](../algorithms/catalogue/replica_exchange.md) run, a member's
+parameter changes under it as the ladder permutes, so a bare trace mixes rungs. Pass
+`label` and each tick records where it came from:
+
+```julia
+measure!(obs, sys, sweep; label = indices(pop)[i])     # which rung this member now holds
+```
+
+Afterwards [`group_samples`](@ref) sorts the trace back into one series per rung:
+
+```julia
+grouped = group_samples(labels(obs), data(obs, :E), size(pop))
+taus    = tau_int(grouped)                              # one τ per ladder index
+```
+
+`labeltype` at construction sets what a label may be — `Int` by default, which groups into a
+vector; any other identifier (a `Symbol`, say) groups into a dictionary. Labels are stored
+only on ticks where you passed one.
+
+## Several members
+
+A `Measurements` holds no notion of parallelism: give each member its own, and combine the
+traces explicitly when you want a population-wide answer.
+
+```julia
+obs = [Measurements((E = energy,)) for _ in 1:size(pop)]
+
+with_parallel(pop) do i, sys, sampler
+    sweep!(sys, sampler, 1)
+    measure!(obs[i], sys)
+end
+
+traces = gather_to_root(pop, [data(o, :E) for o in obs])
+```
 
 ## API reference
+
 ```@docs
 Measurement
 Measurements
@@ -79,13 +149,11 @@ AlwaysSchedule
 IntervalSchedule
 TimedSchedule
 measure!
-reset!(measurement::Measurement)
-reset!(schedule::AlwaysSchedule)
-reset!(measurements::Measurements)
-tau_int
-rhat
 labels
 times(m::Measurements{K, TimedSchedule}) where K
 data(m::Measurements, key::Symbol)
 is_complete
+reset!(measurement::Measurement)
+reset!(schedule::AlwaysSchedule)
+reset!(measurements::Measurements)
 ```

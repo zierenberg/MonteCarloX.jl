@@ -161,7 +161,16 @@ broadcast_from_root!
 gather_to_root
 merge_statistics!
 distribute_logweight!
-wham
+wham(pop::Population)
+```
+
+### Backends
+
+```@docs
+ThreadsBackend
+MPIBackend
+init
+finalize!(backend::MPIBackend)
 ```
 
 ### Exchange and ladder

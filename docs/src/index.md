@@ -136,14 +136,26 @@ at the sampler call. To bring your own, see
 
 ## Infrastructure
 
-[`BinnedObject`](@ref) (discrete or continuous binning, shared by tables and histograms) ·
-[`CheckpointSession`](@ref) for restartable runs · [`flatness`](@ref) and round-trip monitoring ·
-[`MutableRandomNumbers`](@ref), an RNG whose draws you can perturb, for rare-event sampling of
-stochastic dynamics. [`Measurements`](@ref) provides scheduling and storage helpers for
-measurements.
+Everything around the sampling decision, and all of it optional — a `push!` into your own
+vector measures just as well, and no sampler reaches for any of it.
+
+- [Measurements](infrastructure/measurements.md) — [`Measurements`](@ref) pairs observables
+  with containers and records them on a step, time, or every-call schedule.
+- [Diagnostics](infrastructure/diagnostics.md) — [`acceptance_rate`](@ref),
+  [`tau_int`](@ref) and honest error bars, [`ess`](@ref), [`rhat`](@ref), plus
+  [`flatness`](@ref) and [`Roundtrips`](@ref) for flat-histogram coverage.
+- [Reweighting](infrastructure/reweighting.md) — [`reweight`](@ref) one sample set into a
+  family of ensembles, [`wham`](@ref) to combine many histograms.
+- [Checkpointing](infrastructure/checkpointing.md) — [`CheckpointSession`](@ref) for
+  restartable runs, including per-rank files under MPI.
+- [Binned data](infrastructure/binned.md) — [`BinnedObject`](@ref), the discrete or
+  continuous binning shared by tables, histograms, and densities.
 
 Any `AbstractRNG` works and is passed explicitly, so switching is a one-line change: `Xoshiro`
-as a modern default, `MersenneTwister` for compatibility.
+as a modern default, `MersenneTwister` for compatibility. The RNG lives in the sampler, so a
+checkpoint resumes its stream. [`MutableRandomNumbers`](@ref) — an RNG whose individual draws
+can be overwritten and replayed, aimed at rare-event sampling of stochastic dynamics — is
+experimental and not yet used by any sampler.
 
 ## Examples as templates
 

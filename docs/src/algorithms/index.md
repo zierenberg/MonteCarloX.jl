@@ -119,7 +119,5 @@ algorithms, and algorithmic decisions do not have to be reimplemented by each sy
 ## API reference
 
 ```@docs
-AbstractLogWeight
 AbstractSampler
-Population
 ```

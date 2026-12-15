@@ -252,4 +252,21 @@ step!
 next_time
 next_event
 advance!
+reset!(sampler::AbstractMarkovChainSampler)
+reset!(sampler::AbstractKineticSampler)
+```
+
+### Balance functions
+
+The rule that turns a log-weight ratio into an acceptance probability, or — for the
+[n-fold way](catalogue/n_fold_way.md) — into a continuous-time rate.
+
+```@docs
+BalanceFunction
+MetropolisBalance
+GlauberBalance
+balance
+acceptance_probability
+MonteCarloX.transition_rate
+HeatBathConditional
 ```

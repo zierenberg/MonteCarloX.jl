@@ -32,6 +32,35 @@ BinnedLogWeight(bins; kwargs...) = BinnedLogWeight(DEFAULT_OBSERVABLE, bins; kwa
 @inline centers(lw::AbstractBinnedLogWeight, dim::Int) = centers(_binned_object(lw), dim)
 @inline bin_edges(lw::AbstractBinnedLogWeight) = bin_edges(_binned_object(lw))
 @inline bin_edges(lw::AbstractBinnedLogWeight, dim::Int) = bin_edges(_binned_object(lw), dim)
+
+#### The domain the target allows ####
+#
+# `domain` is the interval the table covers -- every bin, whatever its weight. What the target
+# actually permits is narrower: a bin at `-Inf` carries no weight, so the walker can never be
+# there and no amount of sampling will fill it. That is one declaration, in the weight, which
+# both the sampler and every diagnostic then honour -- rather than a mask the caller has to
+# remember to pass.
+
+"""
+    indomain(lw) -> BitArray
+
+Mask over bins, `true` where the target allows the bin -- that is, where its log-weight is
+finite. A spin model whose spectrum has gaps (no state has `E = 2L^2 - 4`) says so by setting
+those bins to `-Inf`, and they then drop out of [`flatness`](@ref) and of anything else that
+asks what was expected.
+
+This is what to index with when reading the counts out, since centres and counts must be
+indexed together:
+
+```julia
+lw = logweight(sampler)
+m  = indomain(lw)
+plot(centers(lw)[m], Histogram(sampler).weights[m])
+```
+
+Not to be confused with [`sampled`](@ref), which says where the walker *has been*; this says
+where it is *allowed*.
+"""
 @inline indomain(lw::AbstractBinnedLogWeight) = isfinite.(values(lw))
 @inline domain(lw::AbstractBinnedLogWeight) = domain(_binned_object(lw))
 @inline domain(lw::AbstractBinnedLogWeight, dim::Int) = domain(_binned_object(lw), dim)

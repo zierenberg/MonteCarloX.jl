@@ -322,17 +322,17 @@ logweight
 logweight(lw::AbstractLogWeight)
 AdaptiveLogWeight
 isadaptive
-record!
+record!(lw, x)
 StatsBase.Histogram(lw::AdaptiveLogWeight)
 MonteCarloX.histogram
 sampled
-domain
+indomain
 flatness
 MulticanonicalEnsemble
 WangLandauEnsemble
 SAMCEnsemble
 set_values!
-adapt!
+adapt!(lw::AbstractLogWeight; kwargs...)
 MonteCarloX.boundary_verb
 gain
 set_gain!
