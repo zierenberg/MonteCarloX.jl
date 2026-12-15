@@ -59,6 +59,42 @@ plot!(p2, grid, reference; label = "target", linewidth = 2)
 plot(p1, p2; layout = (2, 1), size = (700, 600))
 ```
 
+## Updating the weights
+
+`adapt!` reshapes the bias from the recorded histogram, in one of two ways.
+
+`mode = :simple` (Berg & Neuhaus, 1992) subtracts the log-histogram bin by bin,
+
+```math
+\ln W_k \;\longrightarrow\; \ln W_k - \ln H_k ,
+```
+
+so every iteration starts over from the counts just recorded and what earlier runs established
+is discarded.
+
+`mode = :recursive` (Berg, J. Stat. Phys. 82, 323, 1996; Janke, Physica A 254, 164, 1998;
+Zierenberg, Dissertation, Universität Leipzig, 2016, §5.4.2) keeps it. It works on the slopes between adjacent
+bins, ``\Delta_k = \ln W_{k+1} - \ln W_k``, and for each pair of bins that were both visited it
+
+1. estimates the slope as the simple update would,
+   ```math
+   \Delta_k^{\mathrm{est}} = \ln\frac{W_{k+1}}{H_{k+1}} - \ln\frac{W_k}{H_k} ,
+   ```
+2. weights that estimate by the statistics behind it, the harmonic mean of the two counts,
+   ```math
+   w_k = \frac{H_k H_{k+1}}{H_k + H_{k+1}} ,
+   ```
+3. averages it into the running estimate,
+   ```math
+   \Delta_k \;\longrightarrow\;
+     \frac{w_k^{\mathrm{old}} \Delta_k^{\mathrm{old}} + w_k \Delta_k^{\mathrm{est}}}
+          {w_k^{\mathrm{old}} + w_k} ,
+   ```
+
+and integrates the slopes back into the weight. The accumulated weight grows from iteration to
+iteration, so a region that has already converged is barely moved by a short new run, while one
+reached for the first time is set by whatever statistics reach it.
+
 The bin boundaries restrict this run to `[-3, 3]`, so its reweighted result is the
 posterior conditioned on that interval. See [log-weights](../targets.md#Log-weights) for the
 batch update and the [application](../../generated/muca_Ising2D.md) for a physical model.

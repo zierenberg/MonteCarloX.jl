@@ -31,8 +31,7 @@ Base.length(iw::ImportanceWeights) = length(iw.logw)
 
 """
     reweight(args, source) -> ImportanceWeights
-    reweight(args, source, target) -> ImportanceWeights
-    reweight(args, source => target)
+    reweight(args, source => target) -> ImportanceWeights
 
 Log importance weights that reweight samples drawn under `source` to expectations under
 `target`, evaluated on the recorded `args` — the coordinate each ensemble's `logweight`
@@ -48,9 +47,9 @@ The unified log-weight view serves statistical
 mechanics (`BoltzmannEnsemble`, `MulticanonicalEnsemble`) and Bayesian inference
 (a log-posterior).
 
-Argument-order convention: ENSEMBLE pairs follow the flow order, source → target — also
-available as the self-documenting Pair form `reweight(args, source => target)`. (State
-pairs, e.g. in `accept!`, follow the acceptance-ratio order — numerator first — instead.)
+Ensemble pairs read in flow order, `source => target`. The pair is the only two-ensemble form:
+two positional ensembles would invert the result in silence if swapped. (State pairs, e.g. in
+`accept!`, follow the acceptance-ratio order — numerator first — instead.)
 
 ```julia
 w      = reweight(energies, BoltzmannEnsemble(β=0.40) => BoltzmannEnsemble(β=0.44))
@@ -59,7 +58,7 @@ logZ   = log_normalization(w)          # log(Z_target / Z_source)
 neff   = ess(w)
 ```
 """
-function reweight(args, source, target)
+function reweight(args, (source, target)::Pair)
     s, t = _as_logweight(source), _as_logweight(target)
     return ImportanceWeights([logweight(t, a) - logweight(s, a) for a in args])
 end
@@ -68,7 +67,6 @@ function reweight(args, source)
     s = _as_logweight(source)
     return ImportanceWeights([-logweight(s, a) for a in args])
 end
-reweight(args, (source, target)::Pair) = reweight(args, source, target)
 
 """
     reweight(logdensity::BinnedObject, logw::AbstractVector) -> ImportanceWeights

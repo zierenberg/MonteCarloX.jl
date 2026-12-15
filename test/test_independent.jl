@@ -14,7 +14,7 @@ Random.rand(rng::AbstractRNG, ::InvalidProposal) = rand(rng)
     sampler = ImportanceSampling(MersenneTwister(1), proposal, target)
     xs, iw = sample!(sampler, 1000)
     @test length(xs) == length(iw) == steps(sampler) == 1000
-    @test iw.logw ≈ reweight(xs, proposal, target).logw
+    @test iw.logw ≈ reweight(xs, proposal => target).logw
     @test logweight(sampler)(0.0) ≈ logpdf(target, 0.0)
     @test 1 <= ess(iw) <= 1000
     @test mean(xs, weights(iw)) ≈ 0.0 atol=0.15
@@ -74,7 +74,7 @@ end
     xs, iw = sample!(sampler, 100)
     @test length(xs) == length(iw) == 100
     @test all(x -> length(x) == 2, xs)
-    @test iw.logw ≈ reweight(xs, proposal, target).logw
+    @test iw.logw ≈ reweight(xs, proposal => target).logw
 end
 
 @testset "Source => target constructors" begin

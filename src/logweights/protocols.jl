@@ -1,10 +1,3 @@
-#### How an adaptive log-weight turns statistics into weights ####
-#
-# The protocols differ along two axes only: WHEN the table changes — on every accepted visit
-# (Wang-Landau, SAMC) or in a batch at the end of an iteration (multicanonical) — and the GAIN
-# applied. SAMC is Wang-Landau with a vanishing gain; 1/t-WL is another gain. Nothing else about
-# the method changes, which is why they are protocols rather than types.
-
 abstract type AbstractProtocol end
 
 function Base.:(==)(a::T, b::T) where {T<:AbstractProtocol}
@@ -19,37 +12,37 @@ Per-visit table update. A no-op for batch protocols.
 @inline onvisit!(::AbstractProtocol, _table, _x) = nothing
 
 """
-    Multicanonical(n; mode = :simple, smooth_window = 0)
+    Multicanonical(n)
 
-Berg-Neuhaus iterative refinement: sample under the current weights, then reshape them from the
-recorded histogram. `:simple` is `W -= ln H`; `:recursive` accumulates precision-weighted
-statistics across iterations (Berg 1996, Janke 1998). `n` is the number of bins.
+Berg-Neuhaus iterative refinement over `n` bins: sample under the current weights, then reshape
+them from the recorded histogram. 
+
+# Fields
+- `d_logweight`: the `n-1` slopes `W[k+1] - W[k]`
+- `log_cumweight`: the `n-1` cumulative statistical weights per transition, in log space
 """
 mutable struct Multicanonical <: AbstractProtocol
-    mode          :: Symbol
-    smooth_window :: Int
-    d_logweight   :: Vector{Float64}   # n-1: W[k+1] - W[k]
-    log_cumweight :: Vector{Float64}   # n-1: cumulative statistical weight per transition
+    d_logweight   :: Vector{Float64}
+    log_cumweight :: Vector{Float64}
 end
 
-Multicanonical(n::Integer; mode::Symbol = :simple, smooth_window::Integer = 0) =
-    Multicanonical(mode, Int(smooth_window), Vector{Float64}(undef, max(n - 1, 0)), fill(-Inf, max(n - 1, 0)))
+Multicanonical(n::Integer) =
+    Multicanonical(Vector{Float64}(undef, max(n - 1, 0)), fill(-Inf, max(n - 1, 0)))
 
 """
-    WangLandau(; logf = 1.0, power = 0.5, rebase = true)
+    WangLandau(; logf = 1.0, power = 0.5)
 
 On-the-fly refinement: every accepted visit lowers that bin's weight by `logf`, and each
-iteration shrinks `logf` by `power`. `rebase` shifts the sampled entries so their minimum is
-zero.
+[`adapt!`](@ref) shrinks `logf` by `power` and rebases the sampled entries so their minimum is
+zero — housekeeping against the drift of per-visit decrements, switched off there with
+`rebase = false`.
 """
 mutable struct WangLandau <: AbstractProtocol
-    logf   :: Float64
-    power  :: Float64
-    rebase :: Bool
+    logf  :: Float64
+    power :: Float64
 end
 
-WangLandau(; logf::Real = 1.0, power::Real = 0.5, rebase::Bool = true) =
-    WangLandau(Float64(logf), Float64(power), rebase)
+WangLandau(; logf::Real = 1.0, power::Real = 0.5) = WangLandau(Float64(logf), Float64(power))
 
 @inline onvisit!(p::WangLandau, table, x) =
     (_update_bin!(v -> v - p.logf, table, x); nothing)

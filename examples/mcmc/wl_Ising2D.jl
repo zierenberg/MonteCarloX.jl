@@ -54,10 +54,9 @@ nothing # hide
 if rerun || !isfile(lw_file)                                    # hide
 sys = IsingSystem([L, L])
 init!(sys, :random, rng = Xoshiro(1000))
-lw0 = BinnedObject(E, 0.0; boundary = NegInfBoundary())
-values(lw0)[.!finite] .= -Inf      # no state has this energy: forbid it, do not merely skip it
-mcmc = MetropolisHastingsSampler(Xoshiro(1000), WangLandauEnsemble(lw0; logf = 1.0))
+mcmc = MetropolisHastingsSampler(Xoshiro(1000), WangLandauEnsemble(E; logf = 1.0))
 ens = logweight(mcmc)
+values(ens)[.!finite] .= -Inf      # no state has this energy: forbid it, do not merely skip it
 
 W    = zeros(length(E), n_iter)   # accumulated log-weights after each iteration
 H    = zeros(length(E), n_iter)   # histogram that triggered each reduction

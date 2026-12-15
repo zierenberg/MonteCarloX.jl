@@ -56,7 +56,7 @@ log_evidence_grid = maximum(logp) + log(sum(w) * cell)
 # stops being usable. That decay is the practical reason we turn to Markov chains.
 
 θs = [[rand(rng, Normal(0, 10)), rand(rng, LogNormal(0, 1))] for _ in 1:200_000]
-iw = reweight(θs, logprior, logposterior)
+iw = reweight(θs, logprior => logposterior)
 (; μ_is = mean(first.(θs), weights(iw)), σ_is = mean(last.(θs), weights(iw)),
    log_evidence = log_normalization(iw), ess = round(Int, ess(iw)))
 

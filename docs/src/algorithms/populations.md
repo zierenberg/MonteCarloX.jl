@@ -159,7 +159,7 @@ reset!(pop::Population)
 reduce_to_root!
 broadcast_from_root!
 gather_to_root
-merge_statistics!
+merge_statistics!(pop::Population)
 distribute_logweight!
 wham(pop::Population)
 ```

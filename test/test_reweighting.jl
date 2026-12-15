@@ -9,7 +9,7 @@ function test_reweight_identity()
     obs = Float64[10, 20, 30, 40, 50]
     src = FunctionLogWeight(x -> -0.5x)
 
-    iw = reweight(args, src, src)
+    iw = reweight(args, src => src)
     w = weights(iw)
 
     pass &= check(all(x -> isapprox(x, 1 / length(args)), w), "identity: weights uniform\n")
@@ -34,7 +34,7 @@ function test_reweight_matches_naive()
     wn = wlin ./ sum(wlin)
     exp_mean = sum(obs .* wn)
 
-    iw = reweight(args, logp_src, logp_tgt)   # bare callables → coerced to FunctionLogWeight
+    iw = reweight(args, logp_src => logp_tgt)   # bare callables → coerced to FunctionLogWeight
     pass &= check(isapprox(log_normalization(iw), exp_lognorm), "naive: log_normalization\n")
     pass &= check(isapprox(ess(iw), exp_ess), "naive: ess\n")
     pass &= check(isapprox(collect(weights(iw)), wn), "naive: weights\n")
@@ -49,8 +49,8 @@ function test_reweight_overflow_safe()
     args = Float64[0.3, 1.1, -2.0, 5.0, 0.0]
     shift = 1000.0
 
-    iw0 = reweight(args, x -> -0.4x, x -> -0.7x)
-    iws = reweight(args, x -> -0.4x, x -> -0.7x + shift)
+    iw0 = reweight(args, (x -> -0.4x) => (x -> -0.7x))
+    iws = reweight(args, (x -> -0.4x) => (x -> -0.7x + shift))
 
     pass &= check(all(isfinite, weights(iws)), "overflow: weights finite\n")
     pass &= check(isfinite(ess(iws)) && isfinite(log_normalization(iws)), "overflow: scalars finite\n")
@@ -72,7 +72,7 @@ function test_reweight_boltzmann_enumeration()
     exact_den = sum(exp(-β * E) for E in energies)
     exact_mean = exact_num / exact_den
 
-    iw = reweight(energies, x -> 0.0, BoltzmannEnsemble(β = β))   # uniform source → canonical target
+    iw = reweight(energies, (x -> 0.0) => BoltzmannEnsemble(β = β))   # uniform source → canonical target
     pass &= check(isapprox(mean(energies, weights(iw)), exact_mean), "boltzmann: canonical <E> exact\n")
 
     # log_normalization = log(Z_target/Z_source), Z_source = N (uniform, w=1 each).
@@ -88,7 +88,7 @@ function test_reweight_flat_default()
     source(x) = -0.4x
 
     iw_default  = reweight(args, source)
-    iw_explicit = reweight(args, source, x -> 0.0)
+    iw_explicit = reweight(args, source => (x -> 0.0))
 
     pass &= check(isapprox(collect(weights(iw_default)), collect(weights(iw_explicit))), "flat: default == explicit flat\n")
 
@@ -98,7 +98,7 @@ function test_reweight_flat_default()
 
     # A nonzero constant leaves the (self-normalized) weights untouched and shifts
     # log_normalization by exactly the constant.
-    iwc = reweight(args, source, x -> 5.0)
+    iwc = reweight(args, source => (x -> 5.0))
     pass &= check(isapprox(collect(weights(iwc)), collect(weights(iw_default))), "flat: constant offset leaves weights unchanged\n")
     pass &= check(isapprox(log_normalization(iwc), log_normalization(iw_default) + 5.0), "flat: offset shifts log_normalization\n")
     return pass
@@ -219,9 +219,12 @@ end
 
 @testset "reweight Pair form (source => target)" begin
     E = [-2.0, 0.0, 1.5, 3.0]
-    w_pos  = reweight(E, BoltzmannEnsemble(β=0.4), BoltzmannEnsemble(β=0.5))
-    w_pair = reweight(E, BoltzmannEnsemble(β=0.4) => BoltzmannEnsemble(β=0.5))
-    @test w_pair.logw == w_pos.logw
+    source, target = BoltzmannEnsemble(β=0.4), BoltzmannEnsemble(β=0.5)
+    w = reweight(E, source => target)
+    @test w.logw ≈ [logweight(target, e) - logweight(source, e) for e in E]
+
+    # the pair is the only two-ensemble form
+    @test_throws MethodError reweight(E, source, target)
 end
 
 # WHAM over histograms that cover different slices of one grid -- replica-exchange windows.

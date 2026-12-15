@@ -63,7 +63,7 @@ nothing #hide
 
 # reweight recorded energies from `source` to a Boltzmann target at β → ⟨E⟩/N
 avgE(energies, source, β) =
-    mean(energies, weights(reweight(energies, source, BoltzmannEnsemble(β = β)))) / N
+    mean(energies, weights(reweight(energies, source => BoltzmannEnsemble(β = β)))) / N
 
 βdense = collect(range(0.10, 0.60; length = 101))
 writetsv("reweighting_exact_avgE.tsv", ("beta", "avgE_exact"),
@@ -98,7 +98,7 @@ writetsv("reweighting_energies_canonical.tsv", ("E",), reshape(thin(energies_c),
 source_c = BoltzmannEnsemble(β = β0)
 βwin     = collect(range(β0 - 0.08, β0 + 0.08; length = 33))
 E_sh     = [avgE(energies_c, source_c, β) for β in βwin]
-ess_sh   = [ess(reweight(energies_c, source_c, BoltzmannEnsemble(β = β))) / length(energies_c) for β in βwin]
+ess_sh   = [ess(reweight(energies_c, source_c => BoltzmannEnsemble(β = β))) / length(energies_c) for β in βwin]
 writetsv("reweighting_single_histogram.tsv", ("beta", "avgE_reweight", "ess_frac"),
          hcat(βwin, E_sh, ess_sh))
 

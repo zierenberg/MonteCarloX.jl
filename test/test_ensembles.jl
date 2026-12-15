@@ -1,7 +1,6 @@
 using MonteCarloX
 using Test
 using StatsBase: coef
-import MonteCarloX: d_logweight
 
 struct BadEnsemble <: AbstractLogWeight end
 
@@ -58,6 +57,20 @@ function test_boltzmann_ensemble_constructor()
     pass &= check(lw(1.0) == -2.0, "logweight scalar\n")
     pass &= check(lw([1.0, 2.0, 3.0]) == -12.0, "logweight vector\n")
 
+    # CanonicalEnsemble is the same constructor under its thermodynamic name
+    pass &= check(MonteCarloX.CanonicalEnsemble(beta=2.0) === ens1,
+                  "CanonicalEnsemble(beta=2.0) === BoltzmannEnsemble(beta=2.0)\n")
+    pass &= check(MonteCarloX.CanonicalEnsemble(:M; T=0.5) === BoltzmannEnsemble(:M; T=0.5),
+                  "CanonicalEnsemble forwards observable and T\n")
+    threw = try; MonteCarloX.CanonicalEnsemble(β=2.0, T=1.0); false
+    catch err; err isa ArgumentError && contains(err.msg, "specify exactly one"); end
+    pass &= check(threw, "CanonicalEnsemble validates keywords like BoltzmannEnsemble\n")
+
+    # both names infer concretely, keyword sentinels notwithstanding
+    pass &= check(@inferred(BoltzmannEnsemble(β=2.0)) === ens1, "BoltzmannEnsemble is inferable\n")
+    pass &= check(@inferred(MonteCarloX.CanonicalEnsemble(β=2.0)) === ens1,
+                  "CanonicalEnsemble is inferable\n")
+
     return pass
 end
 
@@ -72,6 +85,13 @@ function test_microcanonical_ensemble_constructor()
     @test logweight(magnetic, 2.0) == 0.0
     @test logweight(magnetic, 2.1) == -Inf
 
+    exact = MicrocanonicalEnsemble(:E; center=12)
+    @test exact === MonteCarloX.BoxLogWeight(:E, 12, 12)
+    @test exact isa MonteCarloX.BoxLogWeight{:E,Int}
+    @test logweight(exact, 12) == 0.0
+    @test logweight(exact, 11) == -Inf
+    @test logweight(exact, 13) == -Inf
+
     @test_throws UndefKeywordError MicrocanonicalEnsemble(E=0.0, ΔE=2.0)
     @test_throws UndefKeywordError MicrocanonicalEnsemble()
     return true
@@ -81,16 +101,16 @@ function test_multicanonical_ensemble_constructor()
     pass = true
 
     bins = 0.0:1.0:4.0
-    lw = BinnedObject(bins, 0.0)
-    ens1 = MulticanonicalEnsemble(lw)
-    pass &= check(values(ens1) === values(lw), "from BinnedObject\n")
+    ens1 = MulticanonicalEnsemble(bins)
+    pass &= check(all(iszero, values(ens1)), "from bins\n")
     pass &= check(MonteCarloX.histogram(ens1) isa BinnedObject, "histogram created\n")
     pass &= check(all(iszero, values(MonteCarloX.histogram(ens1))), "histogram zeroed\n")
 
+    lw = BinnedObject(bins, 0.0)
     hist = BinnedObject(bins, 0.0)
-    ens2 = MulticanonicalEnsemble(lw, hist)
-    pass &= check(values(ens2) === values(lw), "explicit logweight\n")
-    pass &= check(MonteCarloX.histogram(ens2) === hist, "explicit histogram\n")
+    ens2 = AdaptiveLogWeight(:E, lw, hist, MonteCarloX.Multicanonical(length(values(lw))))
+    pass &= check(values(ens2) === values(lw), "AdaptiveLogWeight takes a given logweight\n")
+    pass &= check(MonteCarloX.histogram(ens2) === hist, "AdaptiveLogWeight takes a given histogram\n")
 
     ens3 = MulticanonicalEnsemble(bins; init=-1.0)
     pass &= check(MonteCarloX.isadaptive(ens3), "an adaptive log-weight is adaptive\n")
@@ -99,7 +119,9 @@ function test_multicanonical_ensemble_constructor()
 
     # mismatched domains
     other_lw = BinnedObject(0.0:1.0:5.0, 0.0)
-    threw = try; MulticanonicalEnsemble(lw, other_lw); false; catch err; err isa AssertionError; end
+    threw = try; AdaptiveLogWeight(:E, lw, other_lw,
+                                   MonteCarloX.Multicanonical(length(values(lw)))); false
+    catch err; err isa AssertionError; end
     pass &= check(threw, "mismatched domains throw\n")
 
     # logweight methods
@@ -113,12 +135,11 @@ function test_wang_landau_ensemble_constructor()
     pass = true
 
     bins = 0.0:1.0:4.0
-    lw = BinnedObject(bins, 0.0)
-    ens1 = WangLandauEnsemble(lw)
-    pass &= check(values(ens1) === values(lw), "from BinnedObject\n")
+    ens1 = WangLandauEnsemble(bins)
+    pass &= check(all(iszero, values(ens1)), "from bins\n")
     pass &= check(isapprox(gain(ens1), 1.0), "default logf=1.0\n")
 
-    ens2 = WangLandauEnsemble(lw; logf=0.5)
+    ens2 = WangLandauEnsemble(bins; logf=0.5)
     pass &= check(isapprox(gain(ens2), 0.5), "custom logf\n")
 
     ens3 = WangLandauEnsemble(bins)
@@ -201,19 +222,18 @@ end
         @test set_values!(ens, f) === nothing
         @test values(ens) ≈ f.(centers(ens))
         if constructor === MulticanonicalEnsemble
-            @test d_logweight(ens) ≈ diff(values(ens))
+            @test ens.protocol.d_logweight ≈ diff(values(ens))
         end
         @test set_values!(ens, (-1.0, 1.0), x -> x^2) === nothing
         bin_centers = centers(ens)
         expected = [(-1 <= x <= 1) ? x^2 : f(x) for x in bin_centers]
         @test values(ens) ≈ expected
         if constructor === MulticanonicalEnsemble
-            @test d_logweight(ens) ≈ diff(expected)
+            @test ens.protocol.d_logweight ≈ diff(expected)
         end
     end
 
-    weights = BinnedObject(-2.0:0.5:2.0, 0.0)
-    MonteCarloX.set_values!(weights, x -> x^2)
-    ens = MulticanonicalEnsemble(weights)
-    @test d_logweight(ens) ≈ diff(values(ens))
+    ens = MulticanonicalEnsemble(-2.0:0.5:2.0)
+    set_values!(ens, x -> x^2)
+    @test ens.protocol.d_logweight ≈ diff(values(ens))
 end

@@ -59,11 +59,18 @@ end
 
 # ── Histogram flatness ─────────────────────────────────────────────────────────
 
+@inline _window(w::AbstractRange) = (first(w), last(w))
+@inline _window(w::Tuple{Real,Real}) = w
+_window(w) = throw(ArgumentError(
+    "a flatness domain is a range (`min:max`) or a pair `(min, max)`; got $(typeof(w)). " *
+    "For expected bins that are not an interval, index the counts: flatness(Histogram(x).weights[m])"))
+
 """
-    flatness(counts::AbstractVector; criterion=:max_over_mean)
-    flatness(histogram::BinnedObject, x_min, x_max; criterion=:max_over_mean)
+    flatness(counts::AbstractArray; criterion=:max_over_mean)
+    flatness(histogram::BinnedObject[, window]; criterion=:max_over_mean)
 
 Flatness ratio of the counts, `>= 1`, with `1` perfectly flat. `Inf` when nothing was sampled.
+A `window` -- a range `min:max` or a `(min, max)` pair -- measures part of the coordinate only.
 
 **An empty bin counts.** It is a bin the walker has not reached, so it makes the histogram
 unflat -- infinitely so under `:mean_over_min`, where the minimum is zero. That is what the
@@ -83,7 +90,10 @@ flatness(Histogram(sampler).weights[isfinite.(values(exact))])
 - `:mean_over_min` — `mean(h) / min(h)`; one empty bin gives `Inf`, so convergence requires every
   expected bin to be reached
 """
-function flatness(histogram::BinnedObject, x_min::Real, x_max::Real; criterion::Symbol=:max_over_mean)
+flatness(histogram::BinnedObject; kwargs...) = flatness(values(histogram); kwargs...)
+
+function flatness(histogram::BinnedObject, window; criterion::Symbol=:max_over_mean)
+    x_min, x_max = _window(window)
     cs = centers(histogram, 1)
     n = length(cs)
     idx_left = clamp(searchsortedfirst(cs, x_min), 1, n)
@@ -92,7 +102,7 @@ function flatness(histogram::BinnedObject, x_min::Real, x_max::Real; criterion::
     return flatness(view(histogram.values, idx_left:idx_right); criterion)
 end
 
-function flatness(counts::AbstractVector; criterion::Symbol=:max_over_mean)
+function flatness(counts::AbstractArray; criterion::Symbol=:max_over_mean)
     isempty(counts) && throw(ArgumentError("no bins to measure"))
     total = sum(counts)
     total > 0 || return Inf                      # nothing sampled yet: maximally unflat

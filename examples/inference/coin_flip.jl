@@ -71,7 +71,7 @@ draws_simple = rand(posterior_exact, 100_000)
 # weights in log space; `weights(iw)` turns them into posterior-weighted samples.
 
 θs = rand(Beta(2, 2), 100_000)
-iw = reweight(θs, logprior, logposterior)      # source = prior, target = posterior
+iw = reweight(θs, logprior => logposterior)
 (; method = "importance", mean = mean(θs, weights(iw)), ess = round(Int, ess(iw)))
 
 # The bonus is the **evidence**. Because the weights are exactly

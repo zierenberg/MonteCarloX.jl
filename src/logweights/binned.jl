@@ -1,3 +1,5 @@
+abstract type AbstractBinnedLogWeight <: AbstractLogWeight end
+
 """
     BinnedLogWeight([obs,] logweight)
 
@@ -5,8 +7,6 @@ Tabulated log-weight over a [`BinnedObject`](@ref); `logweight` may also be bin 
 and `values` / `centers` reach the values, so the weights can be read and set in place.
 Nonlinear: acceptance needs both endpoints.
 """
-abstract type AbstractBinnedLogWeight <: AbstractLogWeight end
-
 struct BinnedLogWeight{name,BO<:BinnedObject} <: AbstractBinnedLogWeight
     logweight::BO
 end

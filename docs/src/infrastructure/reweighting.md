@@ -32,7 +32,7 @@ xs  = rand(rng, q, 200_000)
 tilt(a) = x -> logpdf(q, x) + a * x        # target ∝ q(x)·e^{ax}  =  Normal(a, 1)
 
 map([0.0, 1.0, 2.0, 3.0]) do a
-    iw = reweight(xs, q, tilt(a))          # source = q, target = tilted density
+    iw = reweight(xs, q => tilt(a))        # source = q, target = tilted density
     (; a,
        mean_x = round(mean(xs, weights(iw)); digits = 3),   # exact: a
        logZ   = round(log_normalization(iw); digits = 3),   # exact: a²/2
@@ -59,8 +59,7 @@ the name are set out under [Diagnostics](diagnostics.md#Effective-sample-size). 
 source → target:
 
 ```julia
-reweight(energies, BoltzmannEnsemble(β = 0.40), BoltzmannEnsemble(β = 0.44))
-reweight(energies, BoltzmannEnsemble(β = 0.40) => BoltzmannEnsemble(β = 0.44))   # same
+reweight(energies, BoltzmannEnsemble(β = 0.40) => BoltzmannEnsemble(β = 0.44))
 ```
 
 With no target the source bias is simply **stripped**, `wᵢ ∝ exp(-logweight(source, argᵢ))`,

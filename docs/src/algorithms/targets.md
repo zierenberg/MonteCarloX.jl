@@ -323,6 +323,8 @@ logweight(lw::AbstractLogWeight)
 AdaptiveLogWeight
 isadaptive
 record!(lw, x)
+record!(lw::AdaptiveLogWeight, x)
+merge_statistics!(lw::AdaptiveLogWeight, other::AdaptiveLogWeight)
 StatsBase.Histogram(lw::AdaptiveLogWeight)
 MonteCarloX.histogram
 sampled
@@ -333,7 +335,8 @@ WangLandauEnsemble
 SAMCEnsemble
 set_values!
 adapt!(lw::AbstractLogWeight; kwargs...)
-MonteCarloX.boundary_verb
+adapt!(lw::AdaptiveLogWeight; kwargs...)
+reset!(lw::AdaptiveLogWeight)
 gain
 set_gain!
 extend!

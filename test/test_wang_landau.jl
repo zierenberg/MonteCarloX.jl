@@ -7,15 +7,14 @@ function test_wang_landau_accept_and_reset()
     pass = true
 
     bins = 0.0:1.0:4.0
-    lw = BinnedObject(bins, 0.0)
 
     # default RNG constructor
-    wl_default = MetropolisHastingsSampler(Random.default_rng(), WangLandauEnsemble(lw; logf=log(2.0)))
+    wl_default = MetropolisHastingsSampler(Random.default_rng(), WangLandauEnsemble(bins; logf=log(2.0)))
     pass &= check(wl_default.rng === Random.GLOBAL_RNG, "default RNG is GLOBAL_RNG\n")
 
     # accept/reject loop with flat weights
     rng = MersenneTwister(42)
-    sampler = MetropolisHastingsSampler(rng, WangLandauEnsemble(lw))
+    sampler = MetropolisHastingsSampler(rng, WangLandauEnsemble(bins))
 
     step = 0.1
     function update!(x::Float64, sampler)::Float64
@@ -45,14 +44,14 @@ function test_wang_landau_update_mechanics()
     pass = true
 
     bins = 0.0:1.0:4.0
-    lw = BinnedObject(bins, 0.0)
-    wl = MetropolisHastingsSampler(MersenneTwister(780), WangLandauEnsemble(lw; logf=log(2.0)))
+    wl = MetropolisHastingsSampler(MersenneTwister(780), WangLandauEnsemble(bins; logf=log(2.0)))
 
     # accept! decrements logweight by logf
     x = 1.2
-    w0 = lw[x]
+    ens = logweight(wl)
+    w0 = logweight(ens, x)
     pass &= check(accept!(wl, x => x) == true, "self-move accepted\n")
-    pass &= check(lw[x] == w0 - gain(logweight(wl)), "weight updated by logf\n")
+    pass &= check(logweight(ens, x) == w0 - gain(ens), "weight updated by logf\n")
 
     # update! halves logf
     logf0 = gain(logweight(wl))
