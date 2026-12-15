@@ -32,6 +32,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Parked: the box/range log-weight's final name, and `@ensemble` formula syntax.
 
 ### Added
+- **Error analysis**, in the new `src/analysis/`: `block_samples` cuts a trace into contiguous
+  blocks (views, back-aligned so a partial block costs the oldest samples), and the three
+  estimators all take that one
+  list and answer to one return contract — `(; estimate, stderror) = <any of them>`:
+  `blocking` for the mean, `jackknife` and `bootstrap` for anything nonlinear. Each keeps its
+  literature name (Flyvbjerg & Petersen; Busing et al.; Efron), so none carries an `_error`
+  suffix — the resampling pair return a bias-corrected `estimate` alongside a `naive` one, which
+  an `_error` name would misdescribe. `blocking` has no `naive` field (it corrects nothing) and
+  takes no `f` (per-block evaluation of a nonlinear statistic carries an O(1/blocksize) bias,
+  which is what the jackknife exists to remove). `jackknife` is the delete-`m_j` estimator, so
+  unequal block lengths are exact and it collapses onto the textbook delete-1 formula when the
+  blocks are equal — one function instead of two, and the only one of the three that accepts the
+  unequal blocks `group_samples` produces, which `blocking` rejects rather than silently
+  mis-weighting. `bootstrap` adds order statistics (medians, quantiles) and returns its
+  `resamples`. The mean also has a closed form that needs no blocks at all —
+  `sqrt(2 * tau_int(x)) * sem(x)` with `StatsBase.sem` — which stays documented rather than
+  wrapped, and agreeing with `blocking` is the standard check that the block length is long
+  enough. New docs page `infrastructure/error_analysis.md`.
 - `examples/benchtimes.jl`: per-machine wall-clock timing of every example, recorded under
   `benchmarks/timings/` as a reference across API changes.
 - `benchmarks/regression.jl`: one entry point for the API-change gate — the four unit suites,
@@ -44,6 +62,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `histogram` collides with Plots).
 
 ### Changed
+- **Post-hoc statistics split out of `src/measurements/` into `src/analysis/`.** Two different
+  things were both called "diagnostics": online monitors carried *during* a run (the sampler
+  counters, `Roundtrips`, `flatness`, `exchange_statistics`) and statistics computed *after* it
+  from a recorded trace. The latter now live together — `analysis/autocorrelation.jl`
+  (`tau_int`), `analysis/convergence.jl` (`ess`, `rhat`), `analysis/errors.jl` — while the
+  online monitors stay in `infrastructure/monitoring.jl`. `measurements/measurements.jl` moved
+  to `infrastructure/measurements.jl`, where the docs already filed it, and `src/measurements/`
+  is gone. No exported name changed. The docs page splits in two along the same line:
+  Diagnostics ("should I believe it?") and Error analysis ("how well do I know it?").
 - **`*Algorithm` → `*Sampler` throughout.** `AbstractAlgorithm` → `AbstractSampler`,
   `AbstractAcceptAlgorithm`/`AbstractSelectAlgorithm` → `AbstractAcceptSampler`/`AbstractSelectSampler`,
   `MetropolisHastingsAlgorithm`, `MetropolisAlgorithm`, `GlauberAlgorithm`, `GibbsAlgorithm`,

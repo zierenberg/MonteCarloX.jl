@@ -1,13 +1,14 @@
 # Infrastructure
 
 The [algorithms](../algorithms/index.md) make the sampling decision. Infrastructure is
-everything around it: recording what happened, judging whether to believe it, reusing it for
-a different ensemble, and surviving a dead cluster node.
+everything around it: recording what happened, judging whether to believe it, putting an error
+bar on it, reusing it for a different ensemble, and surviving a dead cluster node.
 
 | Concern | Page | Core question |
 |---|---|---|
 | record observables on a schedule | [Measurements](measurements.md) | what did the chain do? |
 | judge the result | [Diagnostics](diagnostics.md) | should I believe it? |
+| put an error bar on it | [Error analysis](error_analysis.md) | how well do I know it? |
 | reuse samples in another ensemble | [Reweighting](reweighting.md) | what else can these samples tell me? |
 | survive an interruption | [Checkpointing](checkpointing.md) | can this run resume? |
 | bin a coordinate | [Binned data](binned.md) | where do tables and histograms live? |

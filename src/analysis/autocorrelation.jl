@@ -11,15 +11,15 @@ for a scalar time series `samples` where C(t) is the normalized autocorrelation 
 
 Implementation notes:
 - Uses a direct lag loop over centered samples.
-- Truncates the sum using a self-consistent window (`lag > c * tau`).
+- Truncates the sum using a self-consistent lag (`lag > c * tau`).
 - Also truncates if the estimated normalized autocorrelation becomes
   non-positive.
 
 # Arguments
 - `samples`: scalar time series (e.g. energy trace at fixed beta).
-- `max_lag`: optional hard cap for the lag window. Must satisfy
+- `max_lag`: optional hard cap for the lag. Must satisfy
   `1 <= max_lag <= floor(length(samples)/2)`.
-- `c`: positive windowing constant for the self-consistent cutoff.
+- `c`: positive constant for the self-consistent cutoff.
 
 # Returns
 - Estimated integrated autocorrelation time as `Float64`.

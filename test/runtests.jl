@@ -33,6 +33,7 @@ end
     include("test_step_size.jl")
     include("test_log_density_problems.jl")
     include("test_diagnostics.jl")
+    include("test_error_analysis.jl")
     include("test_multicanonical.jl")
     include("test_reweighting.jl")
     include("test_independent.jl")

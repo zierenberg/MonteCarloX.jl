@@ -108,6 +108,7 @@ makedocs(;
             "Overview"       => "infrastructure/index.md",
             "Measurements"   => "infrastructure/measurements.md",
             "Diagnostics"    => "infrastructure/diagnostics.md",
+            "Error analysis" => "infrastructure/error_analysis.md",
             "Reweighting"    => "infrastructure/reweighting.md",
             "Checkpointing"  => "infrastructure/checkpointing.md",
             "Binned data"    => "infrastructure/binned.md",

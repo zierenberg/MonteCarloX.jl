@@ -9,6 +9,9 @@ it. Three questions, in the order they usually need asking:
 | How much independent information is in the run? | [`tau_int`](@ref), [`ess`](@ref) |
 | Has the chain found the whole target? | [`rhat`](@ref), [`Roundtrips`](@ref), [`flatness`](@ref) |
 
+A fourth question — *what error bar does the estimate carry?* — follows from the same
+``\tau_\mathrm{int}`` and has its own page: [Error analysis](error_analysis.md).
+
 None of these is computed for you. A sampler counts its own accept/reject decisions, but
 nothing inspects a trace, and nothing declares a run converged — the verdict stays with you.
 
@@ -35,31 +38,15 @@ temperature, not by a step size, and is read rather than tuned.
 instead. Under [`RejectionSampling`](@ref) the rate is not a mixing diagnostic at all: it
 estimates ``Z_\text{target}/M``, the efficiency of the envelope.
 
-## Autocorrelation and error bars
+## Autocorrelation and effective sample size
 
-Successive states of a Markov chain are correlated, so ``N`` recorded samples carry fewer
-than ``N`` samples' worth of information. [`tau_int`](@ref) estimates the integrated
-autocorrelation time in the Sokal convention,
-
-```math
-\tau_\mathrm{int} = \frac{1}{2} + \sum_{t\ge 1} C(t),
-```
-
-with ``C(t)`` the normalized autocorrelation function of the trace. The standard error of a
-Monte Carlo mean is then
-
-```math
-\sigma_{\bar A} = \sqrt{\frac{2\,\tau_\mathrm{int}\,\mathrm{var}(A)}{N}},
-```
-
-which reduces to the textbook ``\sqrt{\mathrm{var}/N}`` exactly when the samples are
-independent (``\tau_\mathrm{int} = 1/2``). Ignoring ``\tau_\mathrm{int}`` does not widen an
-error bar — it shrinks it, which is the dangerous direction.
-
-An Ising chain just below ``\beta_c`` makes the size of the effect concrete:
+Successive states of a Markov chain are correlated, so ``N`` recorded samples carry fewer than
+``N`` samples' worth of information. [`tau_int`](@ref) estimates the integrated autocorrelation
+time in the Sokal convention, ``\tau_\mathrm{int} = \tfrac{1}{2} + \sum_{t\ge 1} C(t)``, and
+[`ess`](@ref) turns it into the honest count of independent draws behind an estimate:
 
 ```@example diag
-using Random, Statistics, MonteCarloX, MCXSpins
+using Random, StatsBase, MonteCarloX, MCXSpins
 
 L, β = 16, 0.44
 sys  = IsingSystem([L, L]); init!(sys, :random, rng = Xoshiro(42))
@@ -75,39 +62,19 @@ for _ in 1:20_000
 end
 
 E = data(obs, :E)
-τ = tau_int(E)
 
 (; acceptance = round(acceptance_rate(mcmc); digits = 3),
-   tau_int     = round(τ; digits = 1),
-   ess         = round(Int, ess(E)),
-   mean_E      = round(mean(E); digits = 2),
-   err         = round(std(E) * sqrt(2τ / length(E)); digits = 2),   # honest
-   err_naive   = round(std(E) / sqrt(length(E)); digits = 2))        # wrong by √(2τ)
+   tau_int     = round(tau_int(E); digits = 1),
+   samples     = length(E),
+   ess         = round(Int, ess(E)))
 ```
 
-Twenty thousand sweeps carry about five hundred independent energies, and the naive error
-bar understates the real one roughly sixfold. Near a critical point this gap widens with
-system size (critical slowing down), which is the entire motivation for
-[flat-histogram methods](../algorithms/targets.md#Adaptive-log-weights),
-[replica exchange](../algorithms/catalogue/replica_exchange.md), and non-local moves such as
-the Wolff and Swendsen–Wang cluster updates `MCXSpins` provides.
+Twenty thousand sweeps carry about five hundred independent energies. **The error bar that
+follows from ``\tau_\mathrm{int}``** — and the blocking and resampling estimators that go with
+it — is a question of its own, and lives on the [Error analysis](error_analysis.md) page.
 
-**Units are whatever you recorded in.** The ``\tau_\mathrm{int}`` above is in sweeps because
-`measure!` was called once per sweep. Measuring every tenth sweep divides it by ten and
-changes nothing physical, so quote the measurement interval alongside it.
-
-The estimator truncates the sum with a self-consistent window (stop once
-`lag > c * tau`, default `c = 5.0`) and also stops if ``C(t)`` turns non-positive, capping
-the lag at `floor(n/2)`. Short traces give noisy estimates; a trace shorter than roughly
-``100\,\tau_\mathrm{int}`` should be treated as an order of magnitude, not a number. Passing
-a vector of traces returns one estimate per trace, with `NaN` where a trace has fewer than
-`min_points` samples — the form [`optimize_exchange_interval!`](@ref) consumes when tuning a
-replica-exchange ladder.
-
-## Effective sample size
-
-[`ess`](@ref) answers "how many independent draws is this worth?", and MonteCarloX gives it
-two distinct meanings depending on what you hand it:
+`ess` answers "how many independent draws is this worth?", and MonteCarloX gives it two
+distinct meanings depending on what you hand it:
 
 | Call | Measures | Range |
 |---|---|---|
@@ -115,9 +82,9 @@ two distinct meanings depending on what you hand it:
 | `ess(iw)` on [`ImportanceWeights`](@ref) | weight concentration (Kish) | `1` (one sample dominates) to `N` (uniform) |
 
 They are not interchangeable. The first says a chain decorrelates slowly; the second says a
-[reweighting](reweighting.md) target lies too far from its source. A run can score well on
-one and badly on the other, and the fix differs: longer or better-mixing chains for the
-first, a closer source ensemble for the second.
+[reweighting](reweighting.md) target lies too far from its source. A run can score well on one
+and badly on the other, and the fix differs: longer or better-mixing chains for the first, a
+closer source ensemble for the second.
 
 ## Several chains: R̂
 
@@ -206,10 +173,10 @@ post-exchange sweep count from the per-index autocorrelation times.
 
 ## What is not provided
 
-No blocking, jackknife, or bootstrap error estimator ships with MonteCarloX; the
-``\sqrt{2\tau_\mathrm{int}\,\mathrm{var}/N}`` route above is the supported one. Nothing
-decides that a run has converged, and no diagnostic is computed unless you call it —
-`acceptance_rate` is the only one available without a recorded trace.
+Nothing decides that a run has converged, and no diagnostic is computed unless you call it —
+`acceptance_rate` is the only one available without a recorded trace. Error estimators
+([`blocking`](@ref), [`jackknife`](@ref), [`bootstrap`](@ref)) do ship, on the
+[Error analysis](error_analysis.md) page, but they too only run when you call them.
 
 ## API reference
 
@@ -224,7 +191,6 @@ acceptance_rate
 ### Trace diagnostics
 
 ```@docs
-tau_int
 ess(samples::AbstractVector{<:Real})
 rhat
 ```

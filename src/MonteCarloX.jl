@@ -115,7 +115,7 @@ export  Roundtrips,
 
 # ── Measurements ────────────────────────────────────────────────────────────
 
-include("measurements/measurements.jl")
+include("infrastructure/measurements.jl")
 export  Measurement,
         labels,
         Measurements,
@@ -128,12 +128,24 @@ export  Measurement,
         measure!,
         is_complete
 
-include("measurements/autocorrelations.jl")
+# ── Analysis ────────────────────────────────────────────────────────────────
+#
+# Post-hoc statistics of a recorded trace: how much independent information it holds, whether
+# several chains agree, and what error bar the estimate carries. Distinct from the online
+# monitors in `infrastructure/monitoring.jl`, which judge a run while it is still going.
+
+include("analysis/autocorrelation.jl")
 export  tau_int
 
-include("measurements/diagnostics.jl")
+include("analysis/convergence.jl")
 export  rhat,
         ess
+
+include("analysis/errors.jl")
+export  block_samples,
+        blocking,
+        jackknife,
+        bootstrap
 
 # ── Reweighting ─────────────────────────────────────────────────────────────
 
