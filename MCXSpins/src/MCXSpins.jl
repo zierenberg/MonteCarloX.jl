@@ -51,7 +51,7 @@ using MonteCarloX: AbstractAcceptSampler,
 
 import MonteCarloX
 import MonteCarloX: modify!, partners, local_alternatives, nsites
-import MonteCarloX: logweight_terms, obsname, observables
+import MonteCarloX: logweight_terms, observable, observables
 using MonteCarloX: assert_linear
 
 # -- Abstractions ---------------------------------------------------------------

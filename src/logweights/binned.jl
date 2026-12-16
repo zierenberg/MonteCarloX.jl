@@ -18,7 +18,7 @@ BinnedLogWeight(obs::Symbol, bins; init::Real=0.0, boundary::AbstractBoundary=Ne
 BinnedLogWeight(logweight::BinnedObject) = BinnedLogWeight(DEFAULT_OBSERVABLE, logweight)
 BinnedLogWeight(bins; kwargs...) = BinnedLogWeight(DEFAULT_OBSERVABLE, bins; kwargs...)
 
-@inline obsname(::BinnedLogWeight{name}) where {name} = name
+@inline observable(::BinnedLogWeight{name}) where {name} = name
 
 @inline logweight(lw::BinnedLogWeight, x) = lw.logweight(x)
 @inline _binned_object(lw::BinnedLogWeight) = lw.logweight

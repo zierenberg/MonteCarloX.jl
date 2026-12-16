@@ -63,7 +63,7 @@ end
 # over every term, anything else is one term's own observable.
 @inline MonteCarloX.delta_observable(sys::SpinSystem, ::Val{:E}, i, s_new) =
     energy(sys.interactions, delta_interactions(sys, i, s_new))
-@inline MonteCarloX.delta_observable(sys::SpinSystem, ::Val{:arg}, i, s_new) =
+@inline MonteCarloX.delta_observable(sys::SpinSystem, ::Val{:x}, i, s_new) =
     MonteCarloX.delta_observable(sys, Val(:E), i, s_new)   # MonteCarloX's unnamed default
 
 @inline function MonteCarloX.delta_observable(sys::SpinSystem, ::Val{name}, i, s_new) where {name}

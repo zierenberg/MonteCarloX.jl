@@ -1,12 +1,12 @@
 """
     BoxLogWeight([obs,] lo, hi)
 
-`0` inside `[lo, hi]`, `-Inf` outside — the log of a box indicator.
+`0` inside `[lo, hi]`, `-Inf` outside consistent with the log of a box indicator.
 `MicrocanonicalEnsemble(; center, halfwidth)` is this on `:E`.
 
 Its delta rule returns the **new-state value**, not a difference, since `-Inf - (-Inf)` is
-`NaN`. That is correct exactly while the chain starts inside the box, which
-[`validate`](@ref) checks.
+`NaN`. That is correct exactly while the chain starts inside the box, which the caller is
+assumed to ensure.
 """
 struct BoxLogWeight{name,T<:Real} <: AbstractLogWeight
     lo::T
@@ -21,18 +21,6 @@ end
 BoxLogWeight(obs::Symbol, lo::Real, hi::Real) = BoxLogWeight{obs}(lo, hi)
 BoxLogWeight(lo::Real, hi::Real) = BoxLogWeight{DEFAULT_OBSERVABLE}(lo, hi)
 
-@inline obsname(::BoxLogWeight{name}) where {name} = name
+@inline observable(::BoxLogWeight{name}) where {name} = name
 @inline isinside(lw::BoxLogWeight, x) = lw.lo <= x <= lw.hi
 @inline logweight(lw::BoxLogWeight, x) = isinside(lw, x) ? 0.0 : -Inf
-
-"""
-    validate(lw, x)
-
-Check that `x` is a usable starting point. Boxes need the chain to start inside; everything
-else accepts any `x`.
-"""
-validate(::AbstractLogWeight, _x) = nothing
-validate(lw::BoxLogWeight, x) =
-    isinside(lw, x) ? nothing : throw(ArgumentError(
-        "the chain must start inside the box [$(lw.lo), $(lw.hi)]; got $x"))
-validate(lw::CompositeLogWeight, x) = (foreach(t -> validate(t, x), logweight_terms(lw)); nothing)

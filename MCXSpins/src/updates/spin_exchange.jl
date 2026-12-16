@@ -21,15 +21,15 @@ Identity swaps (equal spins) are skipped without counting an attempt.
 @inline exchange_delta(sys, δs, ::Val{:E}) = energy(sys.interactions, δs)
 @inline exchange_value(sys, δs, ::Val{:M}) = magnetization(sys)
 @inline exchange_delta(sys, δs, ::Val{:M}) = zero(magnetization(sys))
-@inline exchange_value(sys, δs, ::Val{:arg}) = exchange_value(sys, δs, Val(:E))
-@inline exchange_delta(sys, δs, ::Val{:arg}) = exchange_delta(sys, δs, Val(:E))
+@inline exchange_value(sys, δs, ::Val{:x}) = exchange_value(sys, δs, Val(:E))
+@inline exchange_delta(sys, δs, ::Val{:x}) = exchange_delta(sys, δs, Val(:E))
 
 @inline exchange_delta(sys, δs, ::Val{name}) where {name} = throw(ArgumentError(
-    "a spin exchange has no rule for observable :$(name); it serves (:arg, :E, :M)"))
+    "a spin exchange has no rule for observable :$(name); it serves (:x, :E, :M)"))
 @inline exchange_value(sys, δs, v::Val) = exchange_delta(sys, δs, v)
 
 @inline function exchange_entry(t, sys, δs)
-    v = Val(obsname(t))
+    v = Val(observable(t))
     Δ = exchange_delta(sys, δs, v)
     islinear(t) && return Δ
     x = exchange_value(sys, δs, v)

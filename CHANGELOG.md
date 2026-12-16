@@ -62,6 +62,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `histogram` collides with Plots).
 
 ### Changed
+- **`obsname` → `observable`, and the unnamed default observable is `:x` (was `:arg`).** The
+  singular accessor names the observable *one term* acts on; `observables(lw)` stays the target's
+  key set — the field names `accept!` takes — and is always `map(observable, logweight_terms(lw))`,
+  which `CompositeLogWeight` keeps in its type so the lookup folds away. Neither is exported, so
+  the old name is a hard `UndefVarError`; MCXSpins, which extends it for interactions as well as
+  log-weights, renames with it. The default is `:x` because the layer writes its coordinate as `x`
+  throughout (`π(x) ∝ exp(lw(x))`), which makes `delta_observable(sys, ::Val{:x}, i, s_new)` read
+  as the coordinate adapter it is. Composing an unnamed term with named ones is no longer
+  rejected: the default participates like any other name, so
+  `BoltzmannEnsemble(:E; β) + MulticanonicalEnsemble(bins)` spans `(:E, :x)` and `accept!` takes
+  both fields.
 - **Post-hoc statistics split out of `src/measurements/` into `src/analysis/`.** Two different
   things were both called "diagnostics": online monitors carried *during* a run (the sampler
   counters, `Roundtrips`, `flatness`, `exchange_statistics`) and statistics computed *after* it
@@ -228,6 +239,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   overrides to declare that a local delta suffices.
 
 ### Removed
+- `validate(lw, x)`, the start-point check. It had no caller anywhere — not in `src/`, the
+  tests, the examples or MCXSpins — and for a composite spanning several observables it handed
+  the same scalar `x` to every term, so it silently approved a start it never checked (and threw
+  a `MethodError` when given the named-tuple coordinate that target actually takes).
+  `BoxLogWeight` and `MicrocanonicalEnsemble` now state that the initial state is assumed to lie
+  inside the box; the check can come back, routed per observable, once something calls it.
 - `MulticanonicalAlgorithm` and `WangLandauAlgorithm` — under the new design they said nothing
   the log-weight does not. Write `MetropolisHastingsSampler(rng, MulticanonicalEnsemble(bins))`.
 - Wang-Landau's bespoke `accept!` specialization: the per-visit decrement is the protocol's

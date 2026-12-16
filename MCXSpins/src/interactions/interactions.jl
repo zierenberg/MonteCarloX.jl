@@ -81,7 +81,7 @@ end
 # Default observable name per interaction type: the coupling-free sum the term caches IS an
 # observable, it just needs saying. A model carrying two terms of the same type must name them
 # at construction -- `SpinSystem(spintype, (E_nn = …, E_nnn = …), N)`.
-function obsname end
+function observable end
 
 # CONSTRUCTION-TIME SHAPE AGREEMENT: a term's data lives either in spin space (a uniform
 # field) or per site (a site-dependent field, a coupling matrix), and only the assembled system
@@ -97,7 +97,7 @@ _in_spin_space(spintype, h) = applicable(_dot, one_state(spintype), h)
 
 named_interactions(ints::NamedTuple) = ints
 function named_interactions(ints::Tuple)
-    names = map(obsname, ints)
+    names = map(observable, ints)
     allunique(names) || throw(ArgumentError(
         "two interactions share the default observable name; name them at construction, " *
         "e.g. SpinSystem(spintype, (E_nn = pair1, E_nnn = pair2), N). Got $(names)."))

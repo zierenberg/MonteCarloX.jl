@@ -67,8 +67,8 @@ recompute!(t::PerSiteField, spins) =
 
 # A uniform field caches Σσ -- the magnetization it couples to. A site-dependent field caches
 # Σ⟨hᵢ,σᵢ⟩ instead, a different quantity with its own name.
-obsname(::UniformField) = :M
-obsname(::PerSiteField) = :E_field
+observable(::UniformField) = :M
+observable(::PerSiteField) = :E_field
 
 # Shape agreement (checked once, at system construction).
 function check_shape(t::UniformField, spintype, N)

@@ -24,4 +24,4 @@ recompute!(t::CrystalField, spins) = (t.cache.val = sum(s -> Int(s)^2, spins); n
     (Int(s_new[2])^2 - Int(@inbounds spins[ij[2]])^2)
 
 # the observable this term caches
-obsname(::CrystalField) = :M2
+observable(::CrystalField) = :M2

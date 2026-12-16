@@ -156,8 +156,8 @@ end
 # for any. Both branches are resolved from the term's type, so neither test survives codegen.
 @inline function _term_logratio(t, Δ::Real)
     islinear(t) || throw(ArgumentError(
-        "observable :$(obsname(t)) got a bare delta, but $(typeof(t)) is not linear; " *
-        "pass the endpoints for it: ($(obsname(t)) = old => new,)"))
+        "observable :$(observable(t)) got a bare delta, but $(typeof(t)) is not linear; " *
+        "pass the endpoints for it: ($(observable(t)) = old => new,)"))
     return logweight(t, Δ)
 end
 @inline _term_logratio(t, p::Pair) = logweight(t, p.second) - logweight(t, p.first)
@@ -169,7 +169,7 @@ end
 @inline _deltas_logratio(::Tuple{}, _deltas) = false
 
 @inline function _field(t, deltas::NamedTuple)
-    n = obsname(t)
+    n = observable(t)
     haskey(deltas, n) || throw(ArgumentError(
         "no entry for observable :$n; the move supplied $(keys(deltas))"))
     return getfield(deltas, n)
@@ -187,8 +187,6 @@ end
 end
 @inline _record_deltas!(::Tuple{}, _deltas, _accepted) = nothing
 
-@inline _coordinate(t, x::NamedTuple) = getproperty(x, obsname(t))
-@inline _coordinate(_t, x) = x
 @inline function _record_terms!(ts::Tuple, x)
     t = first(ts)
     isadaptive(t) && record!(t, _coordinate(t, x))

@@ -19,24 +19,24 @@
 
 # What a single-site flip changes, by name. The system owns the caches; the move owns the
 # delta rules, because only the move knows what it perturbs. The log-weight says which names it
-# needs (`logweight_terms`, `obsname`, `islinear`), so nothing unasked-for is computed -- all resolved at
+# needs (`logweight_terms`, `observable`, `islinear`), so nothing unasked-for is computed -- all resolved at
 # compile time from the log-weight's type.
 #
-# `:arg` is MonteCarloX's unnamed default and means "the natural coordinate of this system",
+# `:x` is MonteCarloX's unnamed default and means "the natural coordinate of this system",
 # which for spins is the energy. That assumption lives here, in the model package where it is
 # true, never in MonteCarloX.
 
 @inline flip_value(sys, site, s_new, δs, ::Val{:E}) = energy(sys)
 @inline flip_delta(sys, site, s_new, δs, ::Val{:E}) = energy(sys.interactions, δs)
 
-@inline flip_value(sys, site, s_new, δs, ::Val{:arg}) = flip_value(sys, site, s_new, δs, Val(:E))
-@inline flip_delta(sys, site, s_new, δs, ::Val{:arg}) = flip_delta(sys, site, s_new, δs, Val(:E))
+@inline flip_value(sys, site, s_new, δs, ::Val{:x}) = flip_value(sys, site, s_new, δs, Val(:E))
+@inline flip_delta(sys, site, s_new, δs, ::Val{:x}) = flip_delta(sys, site, s_new, δs, Val(:E))
 
 # Anything an interaction term caches is an observable, reachable by its name: the delta is
 # already in δs, the absolute value is the term's cache.
 @inline function flip_delta(sys, site, s_new, δs, ::Val{name}) where {name}
     haskey(δs, name) || throw(ArgumentError(
-        "a site flip has no rule for observable :$(name); it serves (:arg, :E, :M) and the " *
+        "a site flip has no rule for observable :$(name); it serves (:x, :E, :M) and the " *
         "interaction terms $(keys(δs)). A move that CONSERVES an observable says so with a " *
         "zero delta, not by omitting it."))
     return δs[name]
@@ -46,7 +46,7 @@ end
 
 # One term's entry: the delta where that term is linear, the endpoints where it is not.
 @inline function flip_entry(t, sys, site, s_new, δs)
-    v = Val(obsname(t))
+    v = Val(observable(t))
     Δ = flip_delta(sys, site, s_new, δs, v)
     islinear(t) && return Δ
     x = flip_value(sys, site, s_new, δs, v)

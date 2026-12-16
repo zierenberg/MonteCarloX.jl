@@ -1,9 +1,9 @@
 """
     FunctionLogWeight([obs,] f; dimension=nothing)
 
-Log-weight from an arbitrary callable — a Bayesian log-posterior, or any `x -> ln w(x)`.
-Unnormalized by construction. Accepted directly wherever a log-weight is expected, so
-`MetropolisHastingsSampler(rng, logposterior)` needs no wrapper at the call site.
+Log-weight from an arbitrary callable, e.g., a Bayesian log-posterior or any `x -> ln w(x)`.
+Unnormalized by construction. A callable passed where a log-weight is expected is wrapped in one
+automatically, so `MetropolisHastingsSampler(rng, logposterior)` needs no wrapper at the call site.
 
 `dimension` is only for the `LogDensityProblems` bridge, which gradient-based samplers
 (AdvancedHMC, DynamicHMC) require; MonteCarloX's own samplers never need it.
@@ -13,11 +13,15 @@ struct FunctionLogWeight{name,F} <: AbstractLogWeight
     dimension::Union{Int,Nothing}
 end
 
-FunctionLogWeight(obs::Symbol, f; dimension::Union{Integer,Nothing}=nothing) =
-    FunctionLogWeight{obs,typeof(f)}(f, dimension === nothing ? nothing : Int(dimension))
+function FunctionLogWeight(obs::Symbol, f; dimension::Union{Integer,Nothing}=nothing)
+    isempty(methods(f)) && throw(ArgumentError(
+        "a log-weight or a callable is expected; got $(typeof(f)). A constant slope is " *
+        "BoltzmannEnsemble(β = …) or LinearLogWeight(slope), a table BinnedLogWeight(bins)."))
+    return FunctionLogWeight{obs,typeof(f)}(f, dimension === nothing ? nothing : Int(dimension))
+end
 FunctionLogWeight(f; kwargs...) = FunctionLogWeight(DEFAULT_OBSERVABLE, f; kwargs...)
 
-@inline obsname(::FunctionLogWeight{name}) where {name} = name
+@inline observable(::FunctionLogWeight{name}) where {name} = name
 @inline logweight(lw::FunctionLogWeight, x) = lw.f(x)
 @inline dimension(lw::FunctionLogWeight) = lw.dimension
 

@@ -139,7 +139,7 @@ end
         @test sampled(wl) == Bool[1, 1, 0, 1, 0]                    # cumulative, survives reset!
 
         fixed = BinnedLogWeight(wl)
-        @test MonteCarloX.obsname(fixed) === :E
+        @test MonteCarloX.observable(fixed) === :E
         @test values(fixed) == values(wl)
         @test values(fixed) !== values(wl)
         values(wl)[1] = 123.0

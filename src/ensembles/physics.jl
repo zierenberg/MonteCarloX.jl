@@ -27,7 +27,7 @@ Constrain state to a shell of width `2*halfwidth` around `center` in the observa
 `BoxLogWeight(obs, center - halfwidth, center + halfwidth)`, i.e., flat inside and forbidden outside.
 The default is the exact shell `obs == center`, which is what a discrete spectrum wants; a continuous
 one needs a `halfwidth`, since exact float equality is never satisfied.
-Initialization must be within the shell, see [`validate`](@ref).
+The initial state is assumed to lie within the shell.
 """
 MicrocanonicalEnsemble(obs::Symbol=:E; center::Real, halfwidth::Real=zero(center)) =
     BoxLogWeight(obs, center - halfwidth, center + halfwidth)

@@ -1,23 +1,12 @@
-#### The log-weight layer ####
-#
-# A log-weight maps one observable to an unnormalized log weight; a named ensemble is a
-# combination of them (src/ensembles/presets.jl). Every log-weight is callable, so
-# the object and its partial application are the same thing: lw(x) == logweight(lw, x).
-#
-# The observable name exists only to route the fields of a multi-observable move. With a single
-# coordinate there is nothing to route, so the name defaults to :arg and is required only
-# where a CompositeLogWeight spans more than one coordinate.
-
 """
     AbstractLogWeight
 
-Base type of the target layer: an unnormalized score over one named observable,
-`logweight(lw, x)`, with the target `π(x) ∝ exp(logweight(x))`. Unnormalized is the point --
-that is what separates a log-weight from a `logpdf`, and it is why `-βE` and a log-posterior
-are the same kind of object here.
+The unnormalized log-weight of a sampling target, `π(x) ∝ exp(lw(x))`. Carrying no normalization
+is what makes the layer broad: one type covers a normalized `logpdf`, an ensemble weight such as
+`-βE`, and a log-posterior alike.
 
 Every log-weight is callable, so `lw(x) == logweight(lw, x)`. Adding them composes
-(`CompositeLogWeight`), which is the only composition rule: `ln w = Σ f_k(O_k)`. Two traits
+(`CompositeLogWeight`), which is the only composition rule: `ln w = Σ fₖ(Oₖ)`. Two traits
 decide how a sampler may use one: [`islinear`](@ref), whether a bare difference determines the
 acceptance, and [`isadaptive`](@ref), whether it learns from what it sees.
 
@@ -27,30 +16,55 @@ names such as [`BoltzmannEnsemble`](@ref) are constructors over these, never sep
 """
 abstract type AbstractLogWeight end
 
-const DEFAULT_OBSERVABLE = :arg
+#### Evaluating a log-weight ####
 
+"""
+    logweight(lw, x) -> Real
+
+The log weight at `x`. Unnormalized: that is what separates it from a `logpdf`.
+"""
+function logweight end
 @inline (lw::AbstractLogWeight)(x) = logweight(lw, x)
+@inline logweight(lw::AbstractLogWeight) = lw # identify the logweight itself, for composition and dispatch
+@inline _as_logweight(lw::AbstractLogWeight) = lw # conversion to logweight needed for FunctionLogWeight
+
+function Base.:(==)(a::T, b::T) where {T<:AbstractLogWeight}
+    all(getfield(a, f) == getfield(b, f) for f in fieldnames(T))
+end
 
 """
-    logweight(lw) -> lw
+    logweight_terms(lw) -> Tuple
 
-Every log-weight is callable, so the object and its partial application are the same thing.
-""" 
-@inline logweight(lw::AbstractLogWeight) = lw
+The log-weights a [`CompositeLogWeight`](@ref) sums; a one-tuple for anything else.
+"""
+logweight_terms(lw::AbstractLogWeight) = (lw,)
+
+# How one term finds its own coordinate in `x` (compiles away)
+@inline _coordinate(lw::AbstractLogWeight, x::NamedTuple) = getproperty(x, observable(lw))
+@inline _coordinate(::AbstractLogWeight, x) = x
+
+#### The observables a log-weight is defined over ####
+
+const DEFAULT_OBSERVABLE = :x
 
 """
-    obsname(lw) -> Symbol
+    observable(lw) -> Symbol
 
-The observable this log-weight acts on; `:arg` unless one was given.
+The single observable one term acts on; `:x` unless one was given. A target built from several
+terms answers [`observables`](@ref) instead.
 """
-obsname(::AbstractLogWeight) = DEFAULT_OBSERVABLE
+observable(::AbstractLogWeight) = DEFAULT_OBSERVABLE
 
 """
     observables(lw) -> Tuple{Symbol}
 
-The observables a move must supply deltas for, in declaration order.
+The observables a move must supply deltas for, in declaration order: the field names of the
+named tuple `accept!` takes. Always `map(observable, logweight_terms(lw))`, which a
+[`CompositeLogWeight`](@ref) keeps in its type so the lookup folds away.
 """
-observables(lw::AbstractLogWeight) = (obsname(lw),)
+observables(lw::AbstractLogWeight) = (observable(lw),)
+
+#### Traits and the gate they guard ####
 
 """
     islinear(lw) -> Bool
@@ -60,20 +74,10 @@ determines the acceptance. Structural, never a flag.
 """
 islinear(::AbstractLogWeight) = false
 
-# A fixed log-weight has nothing to learn. Say so, instead of a MethodError:
-# both verbs exist on the whole layer, and only an adaptive weight answers them.
-_not_adaptive(lw, verb::AbstractString) = throw(ArgumentError(
-    "$(nameof(typeof(lw))) is not adaptive -- isadaptive(lw) is false -- so $verb has nothing to " *
-    "act on. Flat-histogram targets come from MulticanonicalEnsemble, WangLandauEnsemble or " *
-    "SAMCEnsemble."))
-
-"""
-    adapt!(lw; kwargs...)
-
-Advance the adaptation schedule of an adaptive log-weight. Multicanonical reshapes its values;
-Wang-Landau advances its gain. SAMC adapts per visit and has no iteration-boundary operation.
-"""
-adapt!(lw::AbstractLogWeight; kwargs...) = _not_adaptive(lw, "adapt!")
+# Construction-time gate for the samplers that factorize weights from differences alone
+assert_linear(lw, what) =
+    islinear(lw) ? nothing : throw(ArgumentError(
+        "$what needs a linear log-weight; got $(typeof(lw))"))
 
 """
     isadaptive(lw) -> Bool
@@ -83,47 +87,24 @@ Whether the log-weight accumulates visit statistics (multicanonical, Wang-Landau
 isadaptive(::AbstractLogWeight) = false
 
 """
-    logweight(lw, x) -> Real
-
-The log weight at `x`. Unnormalized: that is what separates it from a `logpdf`.
-"""
-function logweight end
-
-"""
-    logweight_terms(lw) -> Tuple
-
-The log-weights a [`CompositeLogWeight`](@ref) sums; a one-tuple for anything else.
-"""
-logweight_terms(lw::AbstractLogWeight) = (lw,)
-
-@inline _as_logweight(lw::AbstractLogWeight) = lw
-
-function Base.:(==)(a::T, b::T) where {T<:AbstractLogWeight}
-    all(getfield(a, f) == getfield(b, f) for f in fieldnames(T))
-end
-
-"""
-    MonteCarloX.assert_linear(lw, what)
-
-Construction-time gate for the samplers that factorize weights from differences alone — the
-heat-bath conditional, local event rates, cluster bond probabilities. Not exported; `accept!`
-states its own requirement inline.
-"""
-assert_linear(lw, what) =
-    islinear(lw) ? nothing : throw(ArgumentError(
-        "$what needs a linear log-weight (e.g. BoltzmannEnsemble(β = 0.4)); got $(typeof(lw))"))
-
-#### Adaptive log-weights ####
-#
-# Declared here, implemented by the log-weights that learn their table (multicanonical,
-# Wang-Landau). `isadaptive` above is the trait that says whether `record!` has anything to do.
-
-"""
     record!(lw, x)
 
 Record a visit at `x`. A no-op unless [`isadaptive`](@ref) holds.
 """
-@inline record!(_lw, _x) = nothing
+@inline record!(::AbstractLogWeight, _x) = nothing
+
+"""
+    adapt!(lw; kwargs...)
+
+Advance the adaptation schedule of an adaptive log-weight. Multicanonical reshapes its values;
+Wang-Landau advances its gain. SAMC adapts per visit and has no iteration-boundary operation.
+
+A fixed log-weight has nothing to learn, and says so instead of raising a MethodError.
+"""
+adapt!(lw::AbstractLogWeight; kwargs...) = throw(ArgumentError(
+    """$(nameof(typeof(lw))) is not adaptive so adapt! has nothing to act on.
+    Flat-histogram targets come from MulticanonicalEnsemble, WangLandauEnsemble or SAMCEnsemble.
+    """))
 
 """
     MonteCarloX.histogram(lw)

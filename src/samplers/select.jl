@@ -130,7 +130,7 @@ end
 @inline function (conditional::HeatBathConditional)(sys, i)
     lw = conditional.logweight
     alternatives = conditional.alternatives(sys, i)
-    changes = map(s -> conditional.change(sys, Val(obsname(lw)), i, s), alternatives)
+    changes = map(s -> conditional.change(sys, Val(observable(lw)), i, s), alternatives)
     weights = map(Δ -> logweight(lw, Δ), changes)
     current_weight = isempty(weights) ? logweight(lw, 0) : zero(first(weights))
     return (states=(conditional.current(sys, i), alternatives...),
@@ -218,7 +218,7 @@ function select!(
 )
     states = alternatives(sys)
     changes = map(
-        state -> change(sys, Val(obsname(logweight(sampler))), i, state),
+        state -> change(sys, Val(observable(logweight(sampler))), i, state),
         states,
     )
     return select!(sampler, states, changes)

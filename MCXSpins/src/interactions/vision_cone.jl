@@ -44,4 +44,4 @@ delta(::VisionConeInteraction, spins, ::NTuple{2,Int}, ::NTuple{2}) =
     error("two-site exchange: not defined for the vision-cone dynamics")
 
 # the observable this term caches
-obsname(::VisionConeInteraction) = :E_cone
+observable(::VisionConeInteraction) = :E_cone

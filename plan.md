@@ -36,7 +36,7 @@ been run by hand (4-rank MPI / `-t 4`). Wang–Landau, cluster updates, `NFoldRa
 **Settled shape: the move owns the delta rules, MonteCarloX owns nothing about moves.**
 `spin_flip!` *is* the move — it already calls `accept!` inside and alone knows what it
 perturbs — so the per-observable dispatch lives in its own file and builds the payload the
-log-weight declares. MonteCarloX gained **zero** new code for this: `terms`, `obsname`,
+log-weight declares. MonteCarloX gained **zero** new code for this: `terms`, `observable`,
 `islinear`, `observables` were already exported, and `accept!(sampler, ::NamedTuple)` already
 existed.
 
@@ -62,7 +62,7 @@ and system-side, three entry points where there were nine:
 ```julia
 delta_interactions(sys, i, s_new)              # NamedTuple, one per term  (was delta_sys)
 delta_observable(sys, ::Val{:E},   i, s_new)   # the walk over all terms
-delta_observable(sys, ::Val{:arg}, i, s_new)   # one-line alias (MCX's unnamed default)
+delta_observable(sys, ::Val{:x},   i, s_new)   # one-line alias (MCX's unnamed default)
 delta_observable(sys, ::Val{name}, i, s_new)   # lookup: delta(sys.interactions[name], …)
 ```
 

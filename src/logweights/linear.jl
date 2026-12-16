@@ -1,8 +1,8 @@
 """
     LinearLogWeight([obs,] slope)
 
-`logweight(x) = slope * x`. The one log-weight for which a bare delta suffices.
-`BoltzmannEnsemble(β)` is this with `slope = -β` on `:E`.
+A linear log-weight is a log-weight of the form `logweight(x) = slope * x`, e.g. `logweight(x) = -β * E` for a Boltzmann distribution (`BoltzmannEnsemble(β)`).
+This is the simplest form of a log-weight, and the one for which a bare delta suffices.
 """
 struct LinearLogWeight{name,T<:Real} <: AbstractLogWeight
     slope::T
@@ -11,7 +11,7 @@ end
 LinearLogWeight(obs::Symbol, slope::Real) = LinearLogWeight{obs,typeof(slope)}(slope)
 LinearLogWeight(slope::Real) = LinearLogWeight(DEFAULT_OBSERVABLE, slope)
 
-@inline obsname(::LinearLogWeight{name}) where {name} = name
+@inline observable(::LinearLogWeight{name}) where {name} = name
 @inline islinear(::LinearLogWeight) = true
 """
     coef(lw)

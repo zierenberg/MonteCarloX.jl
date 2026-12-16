@@ -300,10 +300,9 @@ BoxLogWeight
 FunctionLogWeight
 CompositeLogWeight
 logweight_terms
-obsname
+observable
 observables
 coef
-validate
 ```
 
 ### Named ensembles
@@ -319,10 +318,9 @@ GrandCanonicalEnsemble
 ```@docs
 islinear
 logweight
-logweight(lw::AbstractLogWeight)
 AdaptiveLogWeight
 isadaptive
-record!(lw, x)
+record!(lw::AbstractLogWeight, x)
 record!(lw::AdaptiveLogWeight, x)
 merge_statistics!(lw::AdaptiveLogWeight, other::AdaptiveLogWeight)
 StatsBase.Histogram(lw::AdaptiveLogWeight)

@@ -118,7 +118,7 @@ end
                         (PairInteraction(1.0, MCXSpins._init_partners([4, 4]), MCXSpins.Cache(0.0)),
                          ExternalField(SVector(0.0, 0.0, 0.5))), 16)
     @test keys(hfield.interactions) == (:E_pair, :M)
-    @test MCXSpins.obsname(hfield.interactions.M) == :M
+    @test MCXSpins.observable(hfield.interactions.M) == :M
     @test energy(hfield) ≈ -2.0 * 16 - 0.5 * 16          # aligned along +z: pair + field
     init!(hfield, :random, rng=rng)
     @test finite_diff_dev(hfield, MersenneTwister(14), 100) < 1e-9
@@ -126,7 +126,7 @@ end
 
     # the same numbers spelled per site must stay the site-dependent kind
     hpersite = ExternalField(fill(SVector(0.0, 0.0, 0.5), 16))
-    @test MCXSpins.obsname(hpersite) == :E_field
+    @test MCXSpins.observable(hpersite) == :E_field
     @test SpinSystem(HeisenbergSpin(),
                      (PairInteraction(1.0, MCXSpins._init_partners([4, 4]), MCXSpins.Cache(0.0)),
                       hpersite), 16) isa SpinSystem

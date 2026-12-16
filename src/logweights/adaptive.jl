@@ -31,7 +31,7 @@ end
 AdaptiveLogWeight(logweight::BinnedObject, histogram::BinnedObject, protocol::AbstractProtocol) =
     AdaptiveLogWeight(DEFAULT_OBSERVABLE, logweight, histogram, protocol)
 
-@inline obsname(::AdaptiveLogWeight{name}) where {name} = name
+@inline observable(::AdaptiveLogWeight{name}) where {name} = name
 @inline isadaptive(::AdaptiveLogWeight) = true
 @inline logweight(lw::AdaptiveLogWeight, x) = lw.logweight(x)
 @inline histogram(lw::AdaptiveLogWeight) = lw.histogram
@@ -48,7 +48,7 @@ Freeze an adaptive log-weight as a fixed binned term. The bins and values are de
 later learning of `lw` cannot change the returned log-weight.
 """
 BinnedLogWeight(lw::AdaptiveLogWeight) =
-    BinnedLogWeight(obsname(lw), deepcopy(lw.logweight))
+    BinnedLogWeight(observable(lw), deepcopy(lw.logweight))
 
 """
     sampled(lw) -> BitArray

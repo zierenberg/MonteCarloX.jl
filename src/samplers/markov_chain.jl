@@ -39,7 +39,7 @@ end
 The log-weight acting on `obs`. Errors if there is none, or more than one.
 """
 function logweight(sampler::AbstractSampler, obs::Symbol)
-    sel = filter(t -> obsname(t) === obs, logweight_terms(logweight(sampler)))
+    sel = filter(t -> observable(t) === obs, logweight_terms(logweight(sampler)))
     isempty(sel) && throw(ArgumentError(
         "no log-weight on :$obs; observables are $(observables(logweight(sampler)))"))
     length(sel) == 1 || throw(ArgumentError(
@@ -58,7 +58,7 @@ function _adaptive_logweight(sampler::AbstractMarkovChainSampler,
             throw(ArgumentError("target carries multiple adaptive log-weights; name one"))
         return only(adaptive)
     end
-    selected = filter(t -> obsname(t) === obs, adaptive)
+    selected = filter(t -> observable(t) === obs, adaptive)
     isempty(selected) && throw(ArgumentError(
         ":$obs is not adaptive; it carries no statistics"))
     length(selected) == 1 || throw(ArgumentError(

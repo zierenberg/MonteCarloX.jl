@@ -75,7 +75,7 @@ delta(::PairInteractionMatrix{TJ,AsymmetricCoupling}, spins, ::NTuple{2,Int}, ::
     error("two-site exchange: asymmetric J_ij has no Hamiltonian")
 
 # the observable this term caches
-obsname(::PairInteractionMatrix) = :E_pair
+observable(::PairInteractionMatrix) = :E_pair
 
 # Shape agreement (checked once, at system construction).
 function check_shape(t::PairInteractionMatrix, spintype, N)

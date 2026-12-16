@@ -54,4 +54,4 @@ partners(t::PairInteraction, i) = t.partners[i]
 end
 
 # the observable this term caches
-obsname(::PairInteraction) = :E_pair
+observable(::PairInteraction) = :E_pair

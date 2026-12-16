@@ -63,7 +63,7 @@ NFoldRates(
 
 @inline (rates::NFoldRates)(sys, i, s_new) = transition_rate(rates.balance,
     logweight(rates.logweight,
-              rates.change(sys, Val(obsname(rates.logweight)), i, s_new)))
+              rates.change(sys, Val(observable(rates.logweight)), i, s_new)))
 
 """
     SiteEvents(sys, rates; n_sites, alternatives, affected, apply!)
