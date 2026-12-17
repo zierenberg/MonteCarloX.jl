@@ -9,9 +9,11 @@ sampling, Markov-chain Monte Carlo, and kinetic Monte Carlo:
 | Markov-chain Monte Carlo | accept a transition or select from a conditional |
 | kinetic Monte Carlo | select an event together with its waiting time |
 
-At the interface level, MCMC has accept and select paths. Kinetic Monte Carlo is a select
-process in continuous time. A model remains responsible for generating proposals or candidates,
-applying changes, and recording observations.
+At the interface level the Markov-chain family splits by the primitive of its update: accept a
+proposal, select a candidate, or step to the next event. Continuous time is the third of these,
+not a special case of the second — an event queue pops the earliest event and selects nothing. A
+model remains responsible for generating proposals or candidates, applying changes, and recording
+observations.
 
 ![Sampler workflows](../assets/sampler_workflows.svg)
 
@@ -195,13 +197,19 @@ from an equilibrium target and balance rule.
 
 | Call | Result |
 |---|---|
-| `next(sampler, source)` | `(dt, event)` without advancing sampler time |
-| `step!(sampler, source)` | `(new_time, event)` and advances sampler time |
-| `advance!(sampler, source, final_time; modify!)` | run the corresponding kinetic template |
+| `step!(sampler, source)` | `(new_time, event)`, advancing the clock to the event |
+| `step!(sampler, sys)` | the same, with `sampler.source(sys)` asked for the source first |
+| `step!(sampler, λ, λ_max)` | a rate varying in time, sampled exactly by thinning |
+| `advance!(sampler, sys, final_time; modify!)` | run the corresponding kinetic template |
 
-The event source may be a rate vector, a time-dependent callback, an event queue, or a
-specialized event handler. `advance!` requires a `modify!` callback because only the model knows
-how an event changes its state. See [Targets](targets.md#Event-rates).
+The source may be a rate vector, an event queue, or a specialized event handler; the sampler's
+own `source` closure maps a system to one. `advance!` requires a `modify!` callback because only
+the model knows how an event changes its state. See [Targets](targets.md#Event-rates).
+
+Rates handed to the two-argument `step!` are held **fixed between events**. That is exact when
+they change only *at* events — i.e. with the state, which is the usual case — and wrong for a
+rate that varies continuously in time. The latter has its own method, which thins candidates
+against a dominating `λ_max` (Lewis & Shedler 1979) and so needs no such assumption.
 
 For fixed rates:
 
@@ -213,9 +221,20 @@ for _ in 1:n
 end
 ```
 
-For state-dependent rates, recompute or maintain the event source before each step. Event times
-are irregular: fixed-time measurement must include all checkpoints crossed by a waiting
-interval, and time averages must be weighted by the waiting time rather than by event count.
+For state-dependent rates, store the map from the system to its source and hand `step!` the
+system — the closure is asked once per step, so a source may be maintained in place or rebuilt:
+
+```julia
+sampler = KineticSampler(rng, model_specific_rates)
+t, event = step!(sampler, sys)
+```
+
+This is the kinetic twin of a `GibbsSampler`'s conditional: the sampler stores the caller's
+closure, and MonteCarloX asks nothing of the system beyond what that closure reads.
+
+Event times are irregular: fixed-time measurement must include all checkpoints crossed by a
+waiting interval, and time averages must be weighted by the waiting time rather than by event
+count.
 
 The n-fold way uses the same kinetic sampler with rates derived from a linear log-weight and a
 balance rule. See the [n-fold-way recipe](catalogue/n_fold_way.md).
@@ -246,6 +265,7 @@ GlauberSampler
 GibbsSampler
 heat_bath_logweights
 KineticSampler
+MonteCarloX.NoSource
 GillespieSampler
 sample!
 accept!
@@ -270,5 +290,5 @@ MetropolisBalance
 GlauberBalance
 balance
 acceptance_probability
-MonteCarloX.transition_rate
+transition_rate
 ```

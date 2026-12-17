@@ -1,105 +1,139 @@
-@doc """
-    EventQueue{T}([start_time::Float64])
-
-Ordered time-event queue storing `(time, event)` tuples.
-
-# API implemented
-- `length(event_handler)`
-- `getindex(event_handler, index)`
-- `popfirst!(event_handler)`
-- `add!(event_handler, tuple_time_event)`
-- `time(event_handler)`
-- `set_time!(event_handler, time)`
 """
-mutable struct EventQueue{T} <: AbstractEventHandlerTime{T}
-    sorted_list::Vector{Tuple{Float64,T}}
-    time::Float64
+    EventQueue{T}([start_time])
 
-    function EventQueue{T}(start_time::Number) where T
-        sorted_list = Vector{Tuple{Float64,T}}()
-        new(sorted_list, Float64(start_time))
+Time-ordered queue of `(time, event)` pairs: the source for dynamics whose events are
+**scheduled** rather than drawn from a rate — spike propagation along axonal delays, renewal
+processes, self-exciting cascades. [`step!`](@ref) pops the earliest event and moves the clock
+to it.
+
+The queue is held as a binary min-heap on time, so both [`push!`](@ref) and
+[`popfirst!`](@ref) cost `O(log N)` — which is what makes a long backlog of pending events
+affordable. Events scheduled at exactly equal times pop in unspecified order.
+
+The model owns the queue and writes into it, typically from the same `modify!` that applies the
+event that caused the new one:
+
+```julia
+mutable struct Network
+    queue::EventQueue{Int}
+    ⋮
+end
+
+function MonteCarloX.modify!(net::Network, spiking::Int, t)
+    for j in postsynaptic(net, spiking)
+        net.v[j] += weight(net, spiking, j)
+        net.v[j] > net.θ && push!(net.queue, (t + delay(net, spiking, j), j))
     end
 end
 
-EventQueue{T}() where T = EventQueue{T}(0.0)
+advance!(KineticSampler(rng, net -> net.queue), net, T; modify! = modify!)
+```
+
+# API implemented
+- `length`, `isempty`, `first` (peek the earliest, without popping)
+- `push!(queue, (time, event))`, `popfirst!(queue)`
+- `time(queue)`, `set_time!(queue, time)`
+"""
+mutable struct EventQueue{T} <: AbstractEventHandlerTime{T}
+    heap::Vector{Tuple{Float64,T}}   # binary min-heap, ordered on time
+    time::Float64                    # time of the event that fired last
+end
+
+EventQueue{T}(start_time::Number = 0.0) where T =
+    EventQueue{T}(Tuple{Float64,T}[], Float64(start_time))
 
 """
-    time(event_handler::EventQueue) -> Float64
+    time(queue::EventQueue) -> Float64
 
-The queue's current simulation time: the time at which the last event fired.
+The queue's current simulation time: the time at which the last event fired. Set by
+[`popfirst!`](@ref), so the clock needs no separate bookkeeping.
 """
-Base.time(event_handler::EventQueue) = event_handler.time
+Base.time(queue::EventQueue) = queue.time
 
 """
-    set_time!(event_handler, time)
+    set_time!(queue, time)
 
 Move the queue's clock to `time`. Scheduling an event before the clock is an error, so this is
 how a restored or externally driven run states where in time it resumes.
 """
-function set_time!(event_handler::EventQueue, time::Number)
-    event_handler.time = Float64(time)
+set_time!(queue::EventQueue, time::Number) = (queue.time = Float64(time))
+
+Base.length(queue::EventQueue) = length(queue.heap)
+Base.isempty(queue::EventQueue) = isempty(queue.heap)
+
+"""
+    first(queue::EventQueue) -> (time, event)
+
+The earliest pending `(time, event)`, without popping it — the peek a loop needs when it races
+the queue against another source, such as a background rate.
+"""
+Base.first(queue::EventQueue) = first(queue.heap)
+
+"""
+    push!(queue, (time, event))
+
+Schedule `event` at absolute `time`, in `O(log N)`. Throws if `time` lies before the queue's own
+clock — an event in the past is a modelling error, not something to drop silently.
+"""
+function Base.push!(queue::EventQueue{T}, timed_event::Tuple{Number,T}) where T
+    t = Float64(first(timed_event))
+    t < queue.time && throw(ArgumentError(
+        "cannot schedule an event at t = $t: the queue's clock already stands at " *
+        "$(queue.time), and an event in the past is a modelling error"))
+    push!(queue.heap, (t, last(timed_event)))
+    _sift_up!(queue.heap, length(queue.heap))
+    return queue
 end
 
-function Base.length(event_handler::EventQueue)
-    return length(event_handler.sorted_list)
-end
+"""
+    popfirst!(queue) -> (time, event)
 
-function Base.getindex(event_handler::EventQueue, index::Int64)
-    if 0 < index <= length(event_handler.sorted_list)
-        return event_handler.sorted_list[index]
-    else
-        return nothing
+Remove and return the earliest pending event, in `O(log N)`, advancing the queue's own clock to
+its time.
+"""
+function Base.popfirst!(queue::EventQueue)
+    isempty(queue.heap) && throw(ArgumentError("no event to pop: the queue is empty"))
+    earliest = @inbounds queue.heap[1]
+    refilled = pop!(queue.heap)
+    if !isempty(queue.heap)
+        @inbounds queue.heap[1] = refilled
+        _sift_down!(queue.heap, 1)
     end
+    queue.time = first(earliest)
+    return earliest
 end
 
-function Base.popfirst!(event_handler::EventQueue)
-    first_event = first(event_handler.sorted_list)
-    deleteat!(event_handler.sorted_list, 1)
-    return first_event
-end
-
-function binary_search_insert_position(list::Vector{Tuple{Float64,T}}, time::Float64) where T
-    left = 1
-    right = length(list)
-
-    while left <= right
-        mid = (left + right) >>> 1
-        mid_time = first(list[mid])
-        if mid_time < time
-            left = mid + 1
-        else
-            right = mid - 1
+# Binary-heap sift operations. Both carry the moving item through the walk and write it once at
+# its resting place, rather than swapping at every level.
+function _sift_up!(heap::Vector, i::Int)
+    item = @inbounds heap[i]
+    while i > 1
+        parent = i >> 1
+        if first(@inbounds heap[parent]) <= first(item)
+            break
         end
+        @inbounds heap[i] = heap[parent]
+        i = parent
     end
-
-    return left
+    @inbounds heap[i] = item
+    return nothing
 end
 
-"""
-    add!(event_handler, (time, event))
-
-Schedule `event` at absolute `time`, keeping the queue sorted. Throws if `time` lies before the
-queue's own clock -- an event in the past is a modelling error, not something to drop silently.
-"""
-function add!(event_handler::EventQueue, tuple_time_event::Tuple{Float64,T}) where T
-    time = first(tuple_time_event)
-    if time < Base.time(event_handler)
-        throw(ErrorException("added event to queue with time in the past"))
+function _sift_down!(heap::Vector, i::Int)
+    n = length(heap)
+    item = @inbounds heap[i]
+    while true
+        child = 2i
+        child > n && break
+        if child < n && first(@inbounds heap[child + 1]) < first(@inbounds heap[child])
+            child += 1
+        end
+        if first(@inbounds heap[child]) >= first(item)
+            break
+        end
+        @inbounds heap[i] = heap[child]
+        i = child
     end
-
-    if isempty(event_handler.sorted_list)
-        push!(event_handler.sorted_list, tuple_time_event)
-        return event_handler
-    end
-
-    if time <= first(event_handler.sorted_list[1])
-        pushfirst!(event_handler.sorted_list, tuple_time_event)
-    elseif time >= first(event_handler.sorted_list[end])
-        push!(event_handler.sorted_list, tuple_time_event)
-    else
-        position = binary_search_insert_position(event_handler.sorted_list, time)
-        insert!(event_handler.sorted_list, position, tuple_time_event)
-    end
-
-    return event_handler
+    @inbounds heap[i] = item
+    return nothing
 end

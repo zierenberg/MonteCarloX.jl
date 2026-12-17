@@ -12,13 +12,13 @@ produces a simulation.
     AbstractSampler
     ├─ IndependentSampler               independent draws       independent.jl
     │                                   (importance or rejection mode)
-    ├─ AbstractMarkovChainSampler       a chain                 markov_chain.jl
-    │    ├─ AbstractAcceptSampler       accept!                 accept.jl
-    │    │    └─ AcceptSampler
-    │    └─ AbstractSelectSampler       select!                 select.jl
-    │         └─ GibbsSampler
-    └─ AbstractKineticSampler           step!, with a clock     kinetic.jl
-         └─ KineticSampler
+    └─ AbstractMarkovChainSampler       a chain                 markov_chain.jl
+         ├─ AbstractAcceptSampler       accept!                 accept.jl
+         │    └─ AcceptSampler
+         ├─ AbstractSelectSampler       select!                 select.jl
+         │    └─ GibbsSampler
+         └─ AbstractKineticSampler      step!, with a clock     kinetic.jl
+              └─ KineticSampler
 """
 abstract type AbstractSampler end
 function Base.:(==)(a::T, b::T) where {T<:AbstractSampler}

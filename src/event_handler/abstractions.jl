@@ -3,21 +3,29 @@
 # Containers feeding the kinetic Monte Carlo loop. Two families:
 #
 #   AbstractEventHandlerRate{T} — events with RATES; the KMC step draws a Poissonian waiting
-#       time from `total_rate` and an event of type T from `next_event`. Members:
-#         ListEventRateSimple     O(N) linear scan; the honest baseline for small/static N
-#         ListEventRateActiveMask O(N) scan over ACTIVE events only; for models where events
-#                                 switch on/off (e.g. contact processes)
-#         EventRateTree           O(log N) Fenwick tree; the scaling path when events change
-#                                 a few rates per step (n-fold way)
+#       time from `total_rate` and an event of type T from `next_event`. Shipped:
+#         EventRateTree           O(log N) Fenwick tree; update a few rates per event and
+#                                 sample in one descent (the n-fold way's container)
+#       A plain Vector{Float64} is the honest baseline and needs no handler at all.
 #   AbstractEventHandlerTime{T} — events with SCHEDULED TIMES (EventQueue); the KMC step pops
 #       the earliest event and advances the clock to it.
 #
-# Contract for a new rate handler: subtype AbstractEventHandlerRate{T} and provide either
-#   total_rate(h), next_event(rng, h), length(h), h.noevent      (own sampling — cf. the tree)
-# or the index protocol the generic scan in kinetic.jl walks:
-#   first_index(h), last_index(h), next_index(h, i), previous_index(h, i),
-#   h.list_rate, length(h), h.noevent                            (cf. ListEventRateActiveMask)
+# Contract for a new rate handler: subtype AbstractEventHandlerRate{T} and provide
+#   total_rate(h), next_event(rng, h), length(h)
+# That is the whole of it -- a handler samples itself, so the core carries no scan over a
+# handler's internals.
 
+"""
+    AbstractEventHandler{T}
+
+Container of events of type `T` feeding the kinetic Monte Carlo loop. The two families differ in
+what they hold, and so in how [`step!`](@ref) advances the clock:
+[`AbstractEventHandlerRate`](@ref) holds **rates**, from which a waiting time is drawn, and
+[`AbstractEventHandlerTime`](@ref) holds **scheduled times**, to which the clock jumps.
+
+A handler holds numbers, never a system: it is the kinetic path's target, the twin of a
+log-weight, and the model that writes into it stays the caller's own.
+"""
 abstract type AbstractEventHandler{T} end
 
 """
@@ -34,30 +42,27 @@ abstract type AbstractEventHandlerTime{T} <: AbstractEventHandler{T} end
 
 Event source holding events with **rates**: the kinetic step draws a waiting time from
 [`total_rate`](@ref) and an event of type `T` from [`next_event`](@ref).
-[`ListEventRateSimple`](@ref) is the `O(N)` baseline, [`ListEventRateActiveMask`](@ref) scans
-only active events, [`EventRateTree`](@ref) is the `O(log N)` Fenwick tree for dynamics that
-touch a few rates per step.
 
-A new handler either does its own sampling (`total_rate`, `next_event`, `length`, `noevent`) or
-exposes the index protocol the generic scan walks (`first_index`, `last_index`, `next_index`,
-`previous_index`, `list_rate`, `length`, `noevent`).
+A plain `Vector{Float64}` is the baseline and needs no handler at all — both generics accept
+one, and `O(N)` per step is the honest cost of rates the model rebuilds anyway. A handler earns
+its place by maintaining them better: [`EventRateTree`](@ref) is the shipped one, a Fenwick tree
+whose update and draw are both `O(log N)`, which is what lets the n-fold way scale.
+
+A new handler provides `total_rate`, `next_event` and `length`, and nothing else — it samples
+itself, so no generic reaches into its internals.
 """
 abstract type AbstractEventHandlerRate{T} <: AbstractEventHandler{T} end
-
-function Base.getindex(event_handler::AbstractEventHandlerRate, index::Int64)
-    return event_handler.list_rate[index]
-end
 
 #### Sampling a source ####
 
 """
     total_rate(source) -> Float64
 
-Total event rate ΣR of an event source: a plain rate vector or an `AbstractEventHandlerRate`
-(list handlers sum their rate list; `EventRateTree` reads its Fenwick root).
+Total event rate ΣR of an event source: a plain rate vector sums itself, and each
+`AbstractEventHandlerRate` answers from whatever it maintains (`EventRateTree` reads its Fenwick
+root in O(1)). Half the contract a new rate handler implements; `next_event` is the other half.
 """
 total_rate(rates::AbstractVector) = sum(rates)
-total_rate(event_handler::AbstractEventHandlerRate) = sum(event_handler.list_rate)
 
 """
     next_event(rng, rates::AbstractVector) -> Int
@@ -94,32 +99,3 @@ function next_event(rng::AbstractRNG, rates::AbstractVector)::Int
     end
 end
 @inline next_event(rng::AbstractRNG, rate::Number) = 1
-
-# Same two-sided scan over a rate handler whose live events need index indirection
-# (ListEventRateActiveMask); ListEventRateSimple below maps back to its event labels.
-function next_event(rng::AbstractRNG, event_handler::AbstractEventHandlerRate{T})::T where T
-    ne = length(event_handler)
-    ne == 0 && return event_handler.noevent
-    ne == 1 && return first_index(event_handler)
-    sum_rates = total_rate(event_handler)
-    theta::Float64 = rand(rng) * sum_rates
-    index_last = last_index(event_handler)
-    index_first = first_index(event_handler)
-
-    if theta < 0.5 * sum_rates
-        index = index_first
-        cumulated_rates = event_handler.list_rate[index]
-        while cumulated_rates < theta && index < index_last
-            index = next_index(event_handler, index)
-            @inbounds cumulated_rates += event_handler.list_rate[index]
-        end
-    else
-        index = index_last
-        cumulated_rates_lower = sum_rates - event_handler.list_rate[index]
-        while cumulated_rates_lower > theta && index > index_first
-            index = previous_index(event_handler, index)
-            @inbounds cumulated_rates_lower -= event_handler.list_rate[index]
-        end
-    end
-    return index
-end

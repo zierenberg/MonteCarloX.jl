@@ -132,6 +132,7 @@ makedocs(;
                 "Poisson Process (Gillespie)"         => "generated/kmc_poisson.md",
                 "Contact Process (Gillespie)"         => "generated/contact_process.md",
                 "Hawkes Process"                      => "generated/hawkes_process.md",
+                "Spiking Network (event queue)"       => "generated/spiking_network.md",
             ],
             "Inference" => [
                 "Coin Flip"                           => "generated/coin_flip.md",

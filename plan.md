@@ -31,14 +31,26 @@ been run by hand (4-rank MPI / `-t 4`). Wang–Landau, cluster updates, `NFoldRa
 
 ## TODO
 
-### 0b. Revisit the kinetic source: store the function, not the source
+### 0b. The kinetic path  *(done — see CHANGELOG "the kinetic path, sorted")*
 
-`KineticSampler` holds an optional `source`, which the model may mutate in place — two owners of
-one handler. The cleaner shape is to hold `sys -> source` (the `event_source` protocol as a
-callable), matching how `AcceptSampler` holds a log-weight and `GibbsSampler` a conditional; the
-blocker is dispatch, since `step!(sampler, x)` resolves `x` by type and a system argument would
-need an `::Any` fallback. Settle it against a real example whose source must be rebuilt per step
-rather than in the abstract.
+Settled and built. `AbstractKineticSampler` is a third sibling under `AbstractMarkovChainSampler`
+(split by primitive: `accept!` / `select!` / `step!`), not a select sampler — an `EventQueue`
+selects nothing. The sampler holds the caller's closure (`KineticSampler(rng, sys -> sys.rates)`)
+and the `event_source` protocol generic is gone; the dispatch blocker noted here was already
+solved by the `::Any` fallback.
+
+The governing invariant for the sources: **a core event source holds numbers, not systems.** That
+left four (rate vector, `EventRateTree`, `EventQueue`, `(λ, λ_max)`), moved `SiteEvents`/
+`NFoldRates` to MCXSpins, retired `ReactionEvents` into an example, dropped both list handlers
+(one redundant, one with an off-by-one that could index past the array), and put the queue on a
+heap. Time dependence got its own `step!` method, which thins — the old `Function` source froze
+the rate and was silently biased.
+
+Still open in this area, deliberately not built:
+- an **indexed queue** (`update!(q, id, t)`, `delete!(q, id)`) for Gibson–Bruck next-reaction and
+  for spikes that cancel or reschedule pending events — wants a concrete script first;
+- a **hybrid rates + queue source** (background rate plus scheduled events); the two-line
+  `min(next_time, first(queue))` recipe is enough until something asks for more.
 
 ### 0. Amortize the local conditional in MCXSpins  *(enabled by the index protocol)*
 
@@ -126,8 +138,9 @@ mismatch, currently a loud error.
 
 ### 3. Remaining algorithm surface
 
-- `select!` + Suwa–Todo — the select family has `resample!` and `Gillespie`; the general
-  weighted-selection primitive is missing.
+- `select!` + Suwa–Todo — the general weighted-selection primitive now exists
+  (`_weighted_index` behind `select!`); Suwa–Todo itself (rejection-minimizing, non-reversible)
+  is still unbuilt.
 - `BoxLogWeight` + `MicrocanonicalEnsemble` — both exist; unused and untested by any example.
 - `resample!` + population annealing — needs §2 first.
 - N-dimensional WHAM — `wham` asserts `length(h.bins) == 1`. Everything else already

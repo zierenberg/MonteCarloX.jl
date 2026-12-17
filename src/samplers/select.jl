@@ -1,9 +1,9 @@
 """
     AbstractSelectSampler <: AbstractMarkovChainSampler
 
-Sampler family whose primitive is **candidate selection**: sampling from a weighted distribution over candidates. There is
-nothing to refuse, hence no `accepted` counter — which is why this is a sibling of
-[`AbstractAcceptSampler`](@ref).
+Sampler family whose primitive is **candidate selection**: sampling from a weighted distribution
+over candidates. There is nothing to refuse, hence no `accepted` counter — which is why this is a
+sibling of [`AbstractAcceptSampler`](@ref) rather than a refinement of it.
 
 [`GibbsSampler`](@ref) draws from a conditional the system supplies, of which
 [`heat_bath_logweights`](@ref) builds the heat-bath set.

@@ -16,7 +16,7 @@
 # CORRECTNESS — decides the exit code. Immune to the machine, the load and who runs it,
 # because every example and benchmark is seeded:
 #   * all four unit suites pass (MonteCarloX, MCXSpins, MCXSoftMatter, MCXLatticeMatter) --
-#     the only coverage of Wang-Landau, Wolff, NFoldRates, RejectionSampling and the
+#     the only coverage of Wang-Landau, Wolff, SiteEvents/NFoldRates (MCXSpins), RejectionSampling and the
 #     BalanceFunctions, none of which any gated example exercises
 #   * every example runs to completion
 #   * every regenerated example cache is byte-identical  (examples/benchtimes.jl --compare)
@@ -71,7 +71,7 @@ function run_examples()
 end
 
 # The unit suites are the ONLY systematic coverage of several API-change paths that no
-# gated example touches at all: Wang-Landau, Wolff/cluster_update, NFoldRates,
+# gated example touches at all: Wang-Landau, Wolff/cluster_update, SiteEvents/NFoldRates,
 # RejectionSampling, ConstantEnsemble and every BalanceFunction. Pass/fail only -- no
 # reference, no timing, so they are pure correctness and cheap to keep green.
 const TEST_PKGS = ["." => "MonteCarloX", "MCXSpins" => "MCXSpins",

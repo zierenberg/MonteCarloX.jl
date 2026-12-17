@@ -11,10 +11,10 @@
 # equation by drawing the time to the next reaction event from an exponential
 # distribution and selecting the reaction channel proportionally to its rate.
 #
-# We implement the same simulation twice: first **handwritten**, where the
-# propensities are handed to `step!` as a plain rate function, and then with
-# the core **`ReactionEvents`** generator, which maintains the propensities in
-# a persistent ledger behind the same loop.
+# We implement the same simulation twice: first **handwritten**, with the
+# propensities and the state update written out for this one model, and then as
+# a **general reaction network** driven by a stoichiometry matrix, which keeps
+# the propensities in a persistent ledger behind the same loop.
 
 using Random, StatsBase, Plots
 using MonteCarloX
@@ -56,62 +56,108 @@ make_measurements() = Measurements((A = (s -> s.A) => Int[], B = (s -> s.B) => I
 # ## Version 1: handwritten rate function
 #
 # The propensities are a plain function of the state, rebuilt from scratch at
-# every step and handed to `step!` as a rate function of time (a `Function` is
-# a valid event source; the time argument is unused here but allows explicitly
-# time-dependent rates). Nothing is maintained between events — at the cost of
-# evaluating and allocating the full propensity vector for every single one.
+# every step. The sampler stores that function as its `source`, so `step!` is
+# handed the *system* and asks for the rates itself — once per step, which is
+# what lets them follow the state. Nothing is maintained between events, at the
+# cost of evaluating and allocating the full propensity vector for every one.
 # Measurements are recorded **before** `modify!` fires the channel, so each
 # sample reflects the state during the inter-event interval.
 
 ## propensities: rates at which each reaction fires
-reaction_rates(sys::ReversibleDimerModel, t) = [
+reaction_rates(sys::ReversibleDimerModel) = [
     sys.k_on  * sys.A * sys.B,   ## association
     sys.k_off * sys.AB,          ## dissociation
 ]
 
 sys1  = ReversibleDimerModel(30, 20, 0, 0.01, 0.5)
-kmc1  = KineticSampler(Xoshiro(23))
+kmc1  = KineticSampler(Xoshiro(23), reaction_rates)
 meas1 = make_measurements()
 
 measure!(meas1, sys1, time(kmc1))        ## record initial state
 while time(kmc1) <= T
-    t_new, event = step!(kmc1, t -> reaction_rates(sys1, t))
+    t_new, event = step!(kmc1, sys1)
     measure!(meas1, sys1, t_new)        ## before modify!
     modify!(sys1, event, t_new)         ## fire the channel
 end
 
 println("Handwritten : A=$(sys1.A), B=$(sys1.B), AB=$(sys1.AB) after $(kmc1.steps) events")
 
-# ## Version 2: the `ReactionEvents` generator
+# ## Version 2: a general reaction network
 #
-# `ReactionEvents` maintains the propensities in a persistent ledger instead of
-# rebuilding them per event. The system plugs in through the reaction
-# interface — `nreactions` plus a per-channel rate rule — and the generator's
-# *own* `modify!` fires the channel on the system and re-evaluates the rule.
-# The loop is the same standard KMC pair `step!`/`modify!`.
+# Writing the propensities and the state update by hand stops scaling once a
+# network has more than a couple of channels. The general form is the
+# **stoichiometry matrix** ``S``, one column per reaction, giving how each
+# reaction changes each species — from which both mass action and the state
+# update follow, so neither is written per model:
+#
+# ```math
+# a_r(n) = k_r \prod_i \binom{n_i}{\nu^-_{ir}}, \qquad n \mathrel{+}= S_{:,r}
+# ```
+#
+# That is about twenty lines over an `EventRateTree`, which keeps the
+# propensities in a persistent ledger (`O(\log R)` per update and per draw)
+# instead of rebuilding the vector every event. MonteCarloX deliberately ships
+# no such type: it would have to hold the system, and a core event source holds
+# numbers only. Written here, it stays yours to shape.
 
-MonteCarloX.nreactions(::ReversibleDimerModel) = 2
-
-## mass action again, now as a per-channel rule
-propensity(sys::ReversibleDimerModel, r::Int) =
-    r == 1 ? sys.k_on * sys.A * sys.B : sys.k_off * sys.AB
-
-sys2  = ReversibleDimerModel(30, 20, 0, 0.01, 0.5)
-src   = ReactionEvents(sys2, propensity)
-kmc2  = KineticSampler(Xoshiro(23))
-meas2 = make_measurements()
-
-measure!(meas2, sys2, time(kmc2))
-while time(kmc2) <= T
-    t_new, event = step!(kmc2, src)
-    measure!(meas2, sys2, t_new)
-    modify!(src, event, t_new)
+struct ReactionNetwork{T}
+    counts::Vector{Int}       ## species populations
+    reactants::Matrix{Int}    ## species × reactions, consumed
+    stoich::Matrix{Int}       ## species × reactions, net change
+    k::Vector{Float64}        ## rate constants
+    rates::T                  ## the ledger (an EventRateTree)
 end
 
-println("Generator   : A=$(sys2.A), B=$(sys2.B), AB=$(sys2.AB) after $(kmc2.steps) events")
+function ReactionNetwork(counts, reactants, products, k)
+    net = ReactionNetwork(collect(counts), reactants, products .- reactants,
+                          collect(k), EventRateTree(length(k)))
+    return refresh!(net)
+end
+
+## mass action: k_r times the number of distinct reactant combinations
+propensity(net::ReactionNetwork, r::Int) =
+    net.k[r] * prod(binomial(net.counts[i], net.reactants[i, r])
+                    for i in eachindex(net.counts))
+
+function refresh!(net::ReactionNetwork)
+    for r in eachindex(net.k)
+        net.rates[r] = propensity(net, r)
+    end
+    return net
+end
+
+## firing a channel IS its stoichiometry column -- no per-model update to write
+function fire!(net::ReactionNetwork, r::Int, t)
+    @views net.counts .+= net.stoich[:, r]
+    refresh!(net)
+    return nothing
+end
+
+#  species A, B, AB  ×  reactions  (A + B -> AB, AB -> A + B)
+reactants = [1 0;
+             1 0;
+             0 1]
+products  = [0 1;
+             0 1;
+             1 0]
+
+net   = ReactionNetwork([30, 20, 0], reactants, products, [0.01, 0.5])
+kmc2  = KineticSampler(Xoshiro(23), net -> net.rates)
+meas2 = Measurements((A = (n -> n.counts[1]) => Int[], B = (n -> n.counts[2]) => Int[],
+                      AB = (n -> n.counts[3]) => Int[]), measurement_times)
+
+measure!(meas2, net, time(kmc2))
+while time(kmc2) <= T
+    t_new, event = step!(kmc2, net)
+    measure!(meas2, net, t_new)
+    fire!(net, event, t_new)
+end
+
+println("Network     : A=$(net.counts[1]), B=$(net.counts[2]), AB=$(net.counts[3]) " *
+        "after $(kmc2.steps) events")
 
 # Under the shared seed both loops draw identical waiting times and channels —
-# the generator performs exactly the bookkeeping written out above, so the two
+# the network performs exactly the bookkeeping written out above, so the two
 # trajectories coincide event by event.
 
 # ## Trajectory
@@ -144,7 +190,7 @@ equilibrium_ratio(meas) =
     (mean(meas[:A].data[i_eq:end]) * mean(meas[:B].data[i_eq:end]))
 
 println("Mass-action ratio — handwritten: ", round(equilibrium_ratio(meas1); digits=4),
-        "  generator: ",                     round(equilibrium_ratio(meas2); digits=4),
+        "  network: ",                       round(equilibrium_ratio(meas2); digits=4),
         "  exact: ",                         round(sys1.k_on / sys1.k_off;   digits=4))
 
 # ## References

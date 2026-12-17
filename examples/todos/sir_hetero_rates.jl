@@ -47,8 +47,6 @@ function SIRHetero(rng, R0, k, mu; I0=1)
     return SIRHetero(rng, lambdas, sum(lambdas), mu, P_lambda, rates, I0)
 end
 
-MonteCarloX.event_source(sys::SIRHetero) = sys.rates
-
 function MonteCarloX.modify!(sys::SIRHetero, event::Int, t)
     if event == 1   # recovery: remove a random infector
         idx = rand(sys.rng, 1:sys.I)
@@ -78,7 +76,7 @@ end
 
 function run_trajectory(rng, R0, k, mu, threshold; T_max=100_000.0)
     sys = SIRHetero(rng, R0, k, mu)
-    mcmc = KineticSampler(rng)
+    mcmc = KineticSampler(rng, sys -> sys.rates)
     total = 1
     while true
         t, event = step!(mcmc, sys.rates)

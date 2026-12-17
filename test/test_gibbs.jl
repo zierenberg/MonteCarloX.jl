@@ -131,3 +131,58 @@ end
         @test_throws ArgumentError select!(GibbsSampler(Xoshiro(1), (_, _) -> bad), nothing, 1)
     end
 end
+
+# A non-interacting paramagnet σᵢ ∈ {−1,+1} with E = h Σσ has the exact equilibrium
+# magnetization ⟨σ⟩ = −tanh(βh), which is what pins the heat-bath conditional below.
+mutable struct ToyParamagnet
+    spins::Vector{Int8}
+    h::Float64
+end
+
+MonteCarloX.nsites(sys::ToyParamagnet) = length(sys.spins)
+MonteCarloX.local_state(sys::ToyParamagnet, i) = @inbounds sys.spins[i]
+MonteCarloX.local_alternatives(sys::ToyParamagnet, i) = (Int8(-sys.spins[i]),)
+# the toy serves the unnamed default coordinate :x (and :E, the same thing here)
+MonteCarloX.delta_observable(sys::ToyParamagnet, ::Val{:x}, i, s_new) =
+    sys.h * (Int(s_new) - Int(sys.spins[i]))
+MonteCarloX.delta_observable(sys::ToyParamagnet, ::Val{:E}, i, s_new) =
+    MonteCarloX.delta_observable(sys, Val(:x), i, s_new)
+MonteCarloX.modify!(sys::ToyParamagnet, i::Int, s_new::Int8) = (sys.spins[i] = s_new; nothing)
+MonteCarloX.partners(::ToyParamagnet, i) = ()
+
+@testset "select! (heat bath over the site interface)" begin
+    β, h, N = 0.7, 0.8, 64
+    sys = ToyParamagnet(ones(Int8, N), h)
+    lw = BoltzmannEnsemble(β=β)
+    # the system solves its own conditional: both local states, the current one at Δ = 0
+    local_states(sys, i) = (sys.spins[i], Int8(-sys.spins[i]))
+    conditional(sys, i) = heat_bath_logweights(lw, (0.0, delta_observable(sys, Val(:E), i,
+                                                                         Int8(-sys.spins[i]))))
+    sampler = GibbsSampler(MersenneTwister(11), conditional)
+    heat_bath_update!(sampler, sys) = begin                              # the MCMC template:
+        i = rand(sampler.rng, 1:nsites(sys))                             # pick, decide, apply
+        s_new = local_states(sys, i)[select!(sampler, sys, i)]
+        s_new == sys.spins[i] || modify!(sys, i, s_new)                  # null move: nothing to do
+    end
+    for _ in 1:20_000                                                # thermalize
+        heat_bath_update!(sampler, sys)
+    end
+    m_sum, nsamp = 0.0, 200_000
+    for _ in 1:nsamp
+        heat_bath_update!(sampler, sys)
+        m_sum += sum(Int, sys.spins)
+    end
+    @test abs(m_sum / nsamp / N - (-tanh(β * h))) < 0.02
+    @test sampler.steps == 220_000
+
+    # decide-only contract: select! returns an index and does NOT modify
+    s_before = copy(sys.spins)
+    sites = [rand(sampler.rng, 1:N) for _ in 1:200]
+    rets = [select!(sampler, sys, i) for i in sites]
+    @test sys.spins == s_before
+    @test all(k -> k in (1, 2), rets)
+    @test any(==(1), rets) && any(==(2), rets)    # the current state and a flip both come up
+
+    # the conditional is formed from differences, so it needs a linear log-weight
+    @test_throws ArgumentError heat_bath_logweights(FunctionLogWeight(x -> -x^2), (0.0, 1.0))
+end

@@ -8,9 +8,15 @@ by the primitive of the update:
 |--------|-----------|---------|----------|
 | [`AbstractAcceptSampler`](@ref) | [`accept!`](@ref) | yes/no on one proposal | `steps`, `accepted` |
 | [`AbstractSelectSampler`](@ref) | [`select!`](@ref) | which candidate is taken | `steps` |
+| [`AbstractKineticSampler`](@ref) | [`step!`](@ref) | which event fires, and when | `steps`, `time` |
+
+A continuous-time chain belongs here: a Markov jump process is still a chain, indexed by time
+rather than by step, and the clock is what the third row adds. It is not a special case of
+selection — an [`EventQueue`](@ref) pops the earliest event and selects nothing.
 
 The target is not part of the split: Multicanonical and Wang-Landau are the same engine with an
-adaptive log-weight, reached through the accessors below.
+adaptive log-weight, reached through the accessors below. A kinetic sampler carries no target at
+all; its rates are the model.
 """
 abstract type AbstractMarkovChainSampler <: AbstractSampler end
 

@@ -42,7 +42,9 @@ conditional. A sampled value may equal the current state.
 ## Kinetic Monte Carlo
 
 Use kinetic sampling when a model defines rates rather than a transition proposal. The sampler
-selects an event proportional to its rate and draws the waiting time:
+selects an event proportional to its rate and draws the waiting time. Rates that vary in time,
+rather than with the state, take `step!(sampler, λ, λ_max)` so that they are thinned rather than
+frozen:
 
 ```julia
 new_time, event = step!(sampler, rates)

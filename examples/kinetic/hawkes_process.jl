@@ -11,19 +11,19 @@
 # giving mean intensity ``\langle\lambda\rangle = \lambda_0\,/\,(1 - \alpha\tau)``.
 #
 # We simulate using the inhomogeneous Poisson **thinning algorithm**
-# (Lewis & Shedler 1979) via MonteCarloX's `next_time`.
+# (Lewis & Shedler 1979), which `step!` applies when given a rate and a bound that dominates it.
+# The excitation only ever decays between events, so its value *now* is that bound.
 using Random, Plots
-using MonteCarloX: next_time
+using MonteCarloX
 # ## Simulation
 function hawkes_thinning(τ, λ0, α; T_max=100.0, seed=42)
-    rng     = Xoshiro(seed)
+    kmc     = KineticSampler(Xoshiro(seed))
     samples = Float64[]
     while true
-        t_now      = isempty(samples) ? 0.0 : samples[end]
+        t_now      = time(kmc)
         excitation = sum(α * exp(-(t_now - t) / τ) for t in samples; init=0.0)
-        λ_max      = λ0 + excitation
-        λ_elapsed(s) = λ0 + excitation * exp(-s / τ)
-        t_next     = t_now + next_time(rng, λ_elapsed, λ_max)
+        λ(t)       = λ0 + excitation * exp(-(t - t_now) / τ)
+        t_next, _  = step!(kmc, λ, λ0 + excitation)
         t_next > T_max && break
         push!(samples, t_next)
     end

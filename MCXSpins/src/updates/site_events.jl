@@ -1,18 +1,22 @@
 # ── SiteEvents: the local-transition event generator ─────────────────────────
 #
-# An event GENERATOR: an event handler that maintains its own rate ledger from a model
-# callback, instead of being maintained by user-owned passive containers.
-# First member of the generator family, covering every "sites change their local states"
-# dynamics — the n-fold way on spin systems, contact processes, ecological lattice models:
+# An event source that maintains its own rate ledger from a model callback, covering every
+# "sites change their local states" dynamics — the n-fold way on spin systems, contact
+# processes, ecological lattice models:
 #
 #     events         (site i, target state s) for s in local_alternatives(sys, i)
 #     rates          rates(sys, i, s) — the pluggable RATE RULE (see below)
 #     locality       applying an event invalidates only site i and partners(sys, i)
 #
-# Rates live in an EventRateTree (O(log N) update and sampling, never copied). The generator
-# plugs into the ordinary KMC loop as any other event source: `next` draws `(dt, (i, s_new))`,
-# and its event-application method refreshes the invalidated rates after calling the model-owned
-# `apply!` callback.
+# It lives HERE rather than in MonteCarloX because it holds a system: the core's event sources
+# hold numbers only, and refreshing the rates a move invalidated is model knowledge — which
+# sites are neighbours, what local states exist. MonteCarloX supplies the two pieces that are
+# not: `EventRateTree` (O(log N) update and sampling) and `transition_rate`, the continuous-time
+# reading of a balance function.
+#
+# The generator plugs into the ordinary KMC loop as any other event source: `step!` draws
+# `(t, (i, s_new))`, and its event-application method refreshes the invalidated rates after
+# calling the model-owned `apply!` callback.
 #
 # The rate rule is any callable `(sys, i, s_new) -> rate`:
 #   • intrinsic dynamics — write the physics directly (infection/recovery rates, …);
@@ -20,8 +24,8 @@
 #     way, i.e. rejection-free {Metropolis|Glauber} dynamics. The n-fold way IS a Gillespie
 #     algorithm: the kinetic sampler's clock over balance-induced local-transition rates.
 #
-# Existing model packages can use the optional site adapter names. Custom models can instead
-# pass n_sites, alternatives, affected, apply!, and (for NFoldRates) change callables.
+# Spin systems use the site adapter names they already implement. Any other model can pass
+# n_sites, alternatives, affected, apply!, and (for NFoldRates) change callables instead.
 
 """
     NFoldRates(logweight; balance=MetropolisBalance(), change)
@@ -50,7 +54,6 @@ struct NFoldRates{E,B<:BalanceFunction,C}
     )
         assert_linear(lw, "n-fold rates")
         e = _as_logweight(lw)
-        @warn "NFoldRates is still experimental; the API may change."
         return new{typeof(e),typeof(balance),typeof(change)}(e, balance, change)
     end
 end
@@ -76,10 +79,10 @@ source:
     src = SiteEvents(sys, NFoldRates(β=β))
     advance!(KineticSampler(rng), src, total_time; modify! = modify!, observe!)
 
-The generator maintains its rates itself (in an [`EventRateTree`](@ref)). By default it uses the
-optional `local_alternatives`, `partners`, `nsites`, and `modify!` adapter names. Supply
-`alternatives`, `affected`, `n_sites`, and `apply!` to use a model-owned API instead. If you
-modify `sys` outside the loop, reconstruct the generator (O(N)).
+The generator maintains its rates itself, in a MonteCarloX `EventRateTree`. By default it uses
+the `local_alternatives`, `partners`, `nsites`, and `modify!` adapter names a spin system already
+implements. Supply `alternatives`, `affected`, `n_sites`, and `apply!` to use a model-owned API
+instead. If you modify `sys` outside the loop, reconstruct the generator (O(N)).
 """
 struct SiteEvents{S,R,V,A,P,F} <: AbstractEventHandlerRate{Tuple{Int,V}}
     sys::S
@@ -107,7 +110,6 @@ function SiteEvents(
     for i in 1:n_sites
         _refresh_site!(le, i)
     end
-    @warn "SiteEvents is still experimental; the API may change."
     return le
 end
 

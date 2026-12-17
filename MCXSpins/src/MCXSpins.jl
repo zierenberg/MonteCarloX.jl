@@ -26,8 +26,8 @@ lattice), a `SimpleGraph`, or a sparse J_ij matrix:
 
 # Updates
 `spin_flip!` (Metropolis/Glauber/heat bath), `cluster_update!` (`Wolff`, `SwendsenWang` schemes),
-`spin_exchange!` (Kawasaki); the composed systems implement the core local-states interface,
-so `SiteEvents(sys, NFoldRates(β=β))` under `KineticSampler` gives the n-fold way out of the box.
+`spin_exchange!` (Kawasaki), and `SiteEvents(sys, NFoldRates(β=β))` under MonteCarloX's
+`KineticSampler` for the n-fold way (rejection-free, continuous time).
 
 # Observables
 `energy`, `magnetization`, `structure_factor`, `correlation_length`
@@ -49,10 +49,18 @@ using MonteCarloX: AbstractAcceptSampler,
                    heat_bath_logweights,
                    logweight,
                    islinear,
-                   logistic
+                   logistic,
+                   AbstractEventHandlerRate,
+                   EventRateTree,
+                   BalanceFunction,
+                   MetropolisBalance,
+                   transition_rate,
+                   delta_observable,
+                   _as_logweight
 
 import MonteCarloX
 import MonteCarloX: modify!, partners, local_alternatives, nsites
+import MonteCarloX: total_rate, next_event
 import MonteCarloX: logweight_terms, observable, observables
 using MonteCarloX: assert_linear
 
@@ -140,6 +148,13 @@ export  cluster_update!,
 
 include("updates/spin_exchange.jl")
 export  spin_exchange!
+
+# The n-fold way (Bortz-Kalos-Lebowitz): rejection-free local-transition dynamics. It holds a
+# system, so it belongs with the models rather than in MonteCarloX's event sources -- see the
+# file header. MonteCarloX contributes `EventRateTree` and `transition_rate`.
+include("updates/site_events.jl")
+export  SiteEvents,
+        NFoldRates
 
 # -- Exact results ---------------------------------------------------------------------
 

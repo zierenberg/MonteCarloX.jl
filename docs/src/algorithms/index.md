@@ -52,7 +52,7 @@ conditionals, source–target pairs, and event rates.
 
 ### Samplers
 
-Samplers make the stochastic draw or decision: independent, accept, select, or kinetic select.
+Samplers make the stochastic draw or decision: independent, accept, select, or kinetic.
 See [Samplers](samplers.md) for the interfaces, loop shapes, and links to detailed method pages.
 
 ### Populations

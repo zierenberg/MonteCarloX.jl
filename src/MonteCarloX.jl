@@ -158,19 +158,14 @@ export  ImportanceWeights,
 # ── Event handlers (non-equilibrium) ────────────────────────────────────────
 
 include("event_handler/abstractions.jl")
-export  AbstractEventHandlerRate,
-        AbstractEventHandlerTime
-
-include("event_handler/list_event_rate_simple.jl")
-export  ListEventRateSimple
-
-include("event_handler/list_event_rate_active_mask.jl")
-export  ListEventRateActiveMask
+export  AbstractEventHandler,
+        AbstractEventHandlerRate,
+        AbstractEventHandlerTime,
+        total_rate
 
 include("event_handler/event_queue.jl")
 export  EventQueue,
-        set_time!,
-        add!
+        set_time!
 
 # ── Markov-chain Monte Carlo ────────────────────────────────────────────────
 
@@ -178,7 +173,8 @@ include("samplers/balance.jl")
 export  BalanceFunction,
         MetropolisBalance,
         GlauberBalance,
-        acceptance_probability
+        acceptance_probability,
+        transition_rate
 
 include("samplers/markov_chain.jl")
 export  AbstractMarkovChainSampler
@@ -224,7 +220,6 @@ export  AbstractKineticSampler,
         step!,
         next_time,
         next_event,
-        event_source,
         observe!,
         advance!,
         KineticSampler,
@@ -234,17 +229,6 @@ export  AbstractKineticSampler,
 # `total_rate`/`next_event` generics it overloads already exist.
 include("event_handler/event_rate_tree.jl")
 export  EventRateTree
-
-# Event generator family: sources that maintain their own rate ledger from a model
-# interface. SiteEvents covers local-transition dynamics (n-fold way, contact processes);
-# NFoldRates is the balance-induced rate rule (rejection-free Metropolis/Glauber).
-include("event_handler/site_events.jl")
-export  SiteEvents,
-        NFoldRates
-
-include("event_handler/reaction_events.jl")
-export  ReactionEvents,
-        nreactions
 
 # ── Independent sampling ───────────────────────────────────────────────────
 

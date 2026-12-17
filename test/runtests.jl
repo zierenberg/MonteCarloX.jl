@@ -23,7 +23,6 @@ end
     include("test_event_handler.jl")
     include("test_event_rate_tree.jl")
     include("test_kinetic.jl")
-    include("test_site_events.jl")
     include("test_gibbs.jl")
     include("test_measurements.jl")
     include("test_message_backend.jl")

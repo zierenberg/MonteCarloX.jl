@@ -220,70 +220,47 @@ event_time, event = step!(KineticSampler(rng), rates)
 Rates can be intrinsic model dynamics or be induced from a log-weight and balance rule. Event
 handlers store and update rates efficiently:
 
-| Handler | Purpose |
+| Source | Purpose |
 |---|---|
-| `ListEventRateSimple` | user-managed event/rate list |
-| `ListEventRateActiveMask` | event list with active/inactive mask |
-| `EventRateTree` | efficient indexed updates and weighted selection |
+| `Vector{Float64}` / `Number` | the baseline: rates the model maintains itself |
+| `EventRateTree` | `O(log N)` indexed updates and weighted selection |
 | `EventQueue` | explicitly scheduled event times |
-| `ReactionEvents` | reaction channels with state-dependent propensities |
-| `SiteEvents` | local-state events with state-dependent rates |
+| `(λ, λ_max)` | a rate varying in time, sampled exactly by thinning |
 
-The lists and tree store rates; the model updates them. `ReactionEvents` and `SiteEvents` can
-accept model-owned callbacks and refresh rates after applying an event.
+A source holds **numbers, not systems**: it is the kinetic path's target, the twin of a
+log-weight, and the model that reads or writes it stays the caller's own. The sampler's `source`
+closure is what maps a system to one — see [`KineticSampler`](@ref).
 
-### Reaction events
+### Rates induced from a log-weight
 
-For reaction channels, provide the number of reactions, a propensity rule, and an event-application
-function:
-
-```julia
-source = ReactionEvents(
-    sys,
-    (state, reaction) -> model_specific_propensity(state, reaction);
-    n_reactions = 2,
-    apply! = model_specific_apply_event!,
-)
-new_time, reaction = step!(KineticSampler(rng), source)
-modify!(source, reaction, new_time)
-```
-
-### Site events
-
-For local-state transitions, provide candidate states and rate-refresh dependencies:
+Rates may be intrinsic model dynamics, or induced from an equilibrium target and a balance rule.
+The second is the n-fold way, and it needs nothing but
+[`transition_rate`](@ref) — the continuous-time reading of the same
+[`BalanceFunction`](@ref) the Metropolis accept step applies:
 
 ```julia
-source = SiteEvents(
-    sys,
-    rates;
-    n_sites,
-    alternatives = model_specific_alternatives,
-    affected = model_specific_affected_sites,
-    apply! = model_specific_apply_event!,
-)
+rate(sys, i, s_new) = transition_rate(balance, logweight(lw, Δ_observable(sys, i, s_new)))
 ```
 
-The legacy MCXSpins-oriented hook names remain defaults for compatible companion packages.
-Models may use callbacks with their own naming throughout. `NFoldRates` combines a linear
-log-weight and a balance function with `SiteEvents` to construct rejection-free transition rates.
+Maintaining those rates — which ones an event invalidates, what local states a site has — is
+model knowledge, so a generator that does it holds a system and belongs with the model. MCXSpins
+ships `SiteEvents` for spin systems; for a reaction network, see the
+[dimerization example](../generated/gillespie_dimerization.md), which builds one over an
+[`EventRateTree`](@ref) in about twenty lines.
 
 ### Event-handler API
 
 ```@docs
+AbstractEventHandler
 AbstractEventHandlerRate
 AbstractEventHandlerTime
-ListEventRateSimple
-ListEventRateActiveMask
 EventQueue
-SiteEvents
-NFoldRates
-ReactionEvents
+Base.push!(queue::EventQueue{T}, timed_event::Tuple{Number,T}) where T
+Base.popfirst!(queue::EventQueue)
+Base.first(queue::EventQueue)
 EventRateTree
-nreactions
-MonteCarloX.total_rate
-event_source
+total_rate
 observe!
-add!
 time
 set_time!
 ```

@@ -63,17 +63,18 @@ new_time, event = step!(sampler, rates)
 isnothing(event) || model_specific_apply_event!(state, event, new_time)
 ```
 
-For maintained rate structures, use an event handler. Adapter callbacks make the event
-application model-owned:
+To let the sampler ask for the rates instead, give it the map from your state to them. Nothing
+is required of the state itself — the closure is the whole interface, as a `GibbsSampler`'s
+conditional is:
 
 ```julia
-source = ReactionEvents(
-    state,
-    model_specific_propensity;
-    n_reactions,
-    apply! = model_specific_apply_event!,
-)
+sampler = KineticSampler(rng, model_specific_rates)
+new_time, event = step!(sampler, state)
 ```
+
+For a maintained rate structure, have that closure return it: an `EventRateTree` for `O(log N)`
+updates when an event touches few rates, or an `EventQueue` the model pushes future events into.
+A rate that varies continuously in time takes `step!(sampler, λ, λ_max)`, which thins.
 
 `advance!` is an optional loop template. It requires an event-application callback; `step!`
 remains the fully explicit primitive.

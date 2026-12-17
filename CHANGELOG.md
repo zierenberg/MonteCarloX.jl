@@ -7,6 +7,65 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## ongoing
 
+### Changed — the kinetic path, sorted
+- **`AbstractKineticSampler <: AbstractMarkovChainSampler`**, a third sibling beside the accept
+  and select families rather than a refinement of select. Three places in the tree disagreed
+  about this: `abstract_sampler.jl` drew it as a sibling of `AbstractMarkovChainSampler`,
+  `kinetic.jl` declared it `<: AbstractSelectSampler`, and `samplers.md` called it "a select
+  process in continuous time". The split at that level is by the **primitive of the update**
+  (`accept!` / `select!` / `step!`), and a continuous-time chain is still a chain — indexed by
+  time instead of by step, which is what the third row adds. It is not selection: an `EventQueue`
+  pops the earliest event and selects nothing.
+- **A core event source holds numbers, not systems.** One invariant, and it decided every
+  container. What is left is a rate vector (or scalar), an `EventRateTree`, an `EventQueue`, and
+  `(λ, λ_max)` for thinning — the kinetic path's target, the twin of a log-weight.
+- **Time-dependent rates are exact.** `step!(sampler, λ, λ_max)` thins (Lewis & Shedler 1979),
+  in scalar and vector-valued form; `λ(t)` is read in **absolute** time, since the sampler owns
+  the clock, while `next_time(rng, rate, rate_upper)` keeps its elapsed-time argument.
+  **This fixes a silent bias**: the removed `step!(sampler, ::Function)` evaluated `f(time(sampler))`
+  and drew a plain exponential from the frozen rate, while `kmc_poisson.jl` told the reader
+  thinning "is implemented internally" and defined a `rate_max` it never used. Rates handed to
+  the two-argument `step!` are still held fixed between events, which is exact when they change
+  only *at* events, i.e. with the state — now stated rather than assumed.
+- **The sampler stores the caller's closure.** `KineticSampler(rng, sys -> sys.rates)`, matching
+  `GibbsSampler(rng, conditional)`; the `event_source` protocol generic is **removed**, so there
+  is one less name a system must extend. A sampler built without a source passes real sources
+  through and reports a system with a message naming both ways out. (Closes `plan.md` TODO 0b;
+  the dispatch "blocker" was already solved by the `::Any` fallback.)
+- **`EventQueue` is a binary min-heap.** `push!` and `popfirst!` are `O(log N)` instead of the
+  `O(N)` of `insert!`/`deleteat!(l, 1)` — measured at 42.6 → 102 ns/event as the backlog grows
+  from 10³ to 10⁵, against 105.8 → 7811.8 ns for the sorted vector (**77× at a 10⁵ backlog**,
+  which is spiking-network territory). `popfirst!` now advances the queue's own clock, so `step!`
+  no longer syncs two of them, and `set_time!` is left for checkpoint restore. `add!` → `push!`,
+  `first(queue)` peeks, and `getindex` is gone (a heap cannot honour sorted position).
+- **Dropped `ListEventRateSimple` and `ListEventRateActiveMask`**, with the index protocol
+  (`first_index` / `last_index` / `next_index` / `previous_index`) and the generic handler scan
+  that walked it. The simple one was a `Vector` plus a label map; the masked one was superseded
+  by the tree **and broken** — `next_index` could never return the last index
+  (`while index < length(list_rate) - 1`) and `previous_index` never index 1 (`while index > 2`),
+  so a sparse run could index past the array. No test activated a sparse subset, and no example
+  ever constructed either. A rate handler's whole contract is now `total_rate`, `next_event`,
+  `length`; `noevent` is gone, since exhaustion is reported as `(Inf, nothing)` by `step!`.
+- **`SiteEvents` and `NFoldRates` moved to MCXSpins** (`src/updates/site_events.jl`), its only
+  real consumer and already the home of all four adapters. They hold a system and refresh the
+  rates a move invalidated, which is model knowledge. MonteCarloX keeps the two pieces that are
+  not — `EventRateTree` and `transition_rate` (now exported) — which is all the n-fold way needs;
+  the catalogue page writes the refresh loop out in ten lines and reproduces the exact Boltzmann
+  weights to 9e-4. `ReactionEvents` is **removed** in favour of a general stoichiometric network
+  in `gillespie_dimerization.jl`, where the stoichiometry matrix gives both mass action and the
+  state update (it reproduces the handwritten trajectory event for event). This also retires the
+  third meaning of `modify!`: `modify!(source, event, t)` is gone, leaving
+  `modify!(sys, event, t)` and `modify!(sys, i, s_new)`.
+- **Exported** `total_rate` and `AbstractEventHandler` (half the handler contract was reachable
+  only as `MonteCarloX.total_rate`), and `transition_rate`.
+
+### Added
+- **`examples/kinetic/spiking_network.jl`** — the event queue's first example anywhere (it
+  appeared in no example or benchmark before). Leak-free integrate-and-fire neurons on a random
+  graph, with background input and synaptic arrivals both scheduled in one model-owned queue and
+  pushed from the model's own `modify!`. Reproduces the branching-ratio law
+  `r = r₀/(1 − m)`, `m = Kw/θ`, to 3–4 digits at m = 0, 0.25, 0.5, 0.75.
+
 ### Planned — API redesign (open work tracked in `plan.md`)
 - **Log-weight is the central object**, not "ensemble": `AbstractLogWeight` with
   `LinearLogWeight`, `BinnedLogWeight`, `FunctionLogWeight`, `CompositeLogWeight`, each carrying the
