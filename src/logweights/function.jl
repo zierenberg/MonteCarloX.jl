@@ -3,7 +3,7 @@
 
 Log-weight from an arbitrary callable, e.g., a Bayesian log-posterior or any `x -> ln w(x)`.
 Unnormalized by construction. A callable passed where a log-weight is expected is wrapped in one
-automatically, so `MetropolisHastingsSampler(rng, logposterior)` needs no wrapper at the call site.
+automatically, so `MetropolisSampler(rng, logposterior)` needs no wrapper at the call site.
 
 `dimension` is only for the `LogDensityProblems` bridge, which gradient-based samplers
 (AdvancedHMC, DynamicHMC) require; MonteCarloX's own samplers never need it.

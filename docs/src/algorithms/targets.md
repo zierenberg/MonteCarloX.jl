@@ -214,7 +214,7 @@ time-dependent callbacks are sufficient for small models:
 
 ```julia
 rates = [0.2, 0.1]
-event_time, event = step!(Gillespie(rng), rates)
+event_time, event = step!(KineticSampler(rng), rates)
 ```
 
 Rates can be intrinsic model dynamics or be induced from a log-weight and balance rule. Event
@@ -244,7 +244,7 @@ source = ReactionEvents(
     n_reactions = 2,
     apply! = model_specific_apply_event!,
 )
-new_time, reaction = step!(Gillespie(rng), source)
+new_time, reaction = step!(KineticSampler(rng), source)
 modify!(source, reaction, new_time)
 ```
 

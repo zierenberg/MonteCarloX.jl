@@ -20,7 +20,7 @@ MonteCarloX.modify!(s::Position, i, x) = (s.x = x; nothing)
 
 sys = Position(0.0)
 source = SiteEvents(sys, NFoldRates(BoltzmannEnsemble(β=1.0)))
-kmc = Gillespie(Xoshiro(42))
+kmc = KineticSampler(Xoshiro(42))
 times, states = [0.0], [sys.x]
 for _ in 1:100
     t, event = step!(kmc, source)

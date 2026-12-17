@@ -111,7 +111,7 @@ scatter!(p1, βwin, E_sh; ms = 3, color = 1, label = "reweighted")
 # whole spectrum and reweight to any β.
 
 sys_m = IsingSystem([L, L]); init!(sys_m, :random, rng = Xoshiro(seed))
-mcmc_m = MetropolisHastingsSampler(Xoshiro(seed), MulticanonicalEnsemble(E_centers))
+mcmc_m = MetropolisSampler(Xoshiro(seed), MulticanonicalEnsemble(E_centers))
 for _ in 1:muca_iter
     sweep!(sys_m, mcmc_m, sweeps_therm)
     reset!(mcmc_m)

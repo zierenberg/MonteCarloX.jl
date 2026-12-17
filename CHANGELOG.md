@@ -20,8 +20,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `MulticanonicalLogWeight` / `WangLandauLogWeight` wrap a `BinnedLogWeight` and add
   `record!` / `adapt!` / `merge_state!`, with `isadaptive` as a trait.
 - Four `accept!` shapes: a `Real` delta, a tracked `Ref` plus delta, an `old => new` pair, or
-  a `NamedTuple` over several observables — replacing `accept!(alg, new, old)`, whose removal
-  is a hard error rather than a deprecation (the argument order inverts).
+  a `NamedTuple` over several observables — replacing `accept!(alg, new, old)`, whose argument
+  order inverts.
 - Two abstract driver types, one per primitive: `AbstractAcceptSampler` (`accept!`) and
   `AbstractSelectSampler` (`select!`).
 - Convenience constructors that *build* a log-weight are removed
@@ -62,6 +62,102 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `histogram` collides with Plots).
 
 ### Changed
+- **The kinetic path draws once per step and reads absolute times.** Two silent wrong answers,
+  both older than this rework and both now covered by tests:
+  `advance!` resolved `event_source(sys)` **once** before the loop, so a system whose rates are a
+  function of its state sampled forever with the initial ones — a birth-death process with per
+  capita death rate `μ` kept the death rate it had at `t0`, losing the restoring force; the
+  sampler now holds `event_source` as a callable and asks it every step, and the test pins
+  `⟨n⟩ = λ/μ`. And a **scheduled** event was applied as an offset (`t_new = time(sampler) +
+  (event_time - time(queue))`), correct only while the sampler's clock and the queue's agreed,
+  which `advance!` arranged and a bare `step!` did not: an `EventQueue` event at `t = 12` drawn by
+  a sampler at `t = 10` landed at `22`. A queue now *sets* the clock, since it carries the time
+  itself.
+- **`next` folded into `step!`**, which dispatches on the source and shares one `_advance!` tail;
+  `total_rate` and `next_event` moved from the sampler to `event_handler/`, beside the contract
+  they implement, so the sampler no longer reads `list_rate`, `first_index` or `noevent`. The
+  rng-less `Gillespie()` and `next_event(handler)` are gone: a kinetic run states its RNG like
+  every other sampler. `reset!` returns `nothing`.
+- **Samplers are named for their primitive, algorithms for their recipe.** Three renames that
+  follow one rule — a type carries what it *is*, while an algorithm (a sampler plus a target,
+  source or conditional) is named in the docs catalogue:
+
+  | was | is | the algorithm name now lives in |
+  |-----|----|--------------------------------|
+  | `MetropolisHastingsSampler` | `AcceptSampler` | `MetropolisSampler` / `GlauberSampler` (balance) |
+  | `HeatBathSampler` (MonteCarloX type) | `GibbsSampler` + conditional | `HeatBathSampler` (MCXSpins constructor) |
+  | `Gillespie` | `KineticSampler` | `GillespieSampler` (rate source), `catalogue/gillespie.md` |
+
+  `KineticSampler` additionally stores an optional `source`, so `step!(sampler)` draws from it;
+  `step!(sampler, src)` remains the primitive and `advance!` still asks `event_source(sys)`, so
+  the explicit source always wins. `GillespieSampler(rng, rates)` accepts only a rate source (a
+  vector or an `AbstractEventHandlerRate`) — an `EventQueue` is not the direct method.
+- **Selection returns an index, and the system owns the conditional.** `select!(sampler,
+  logweights)` draws by tower sampling over a tuple or vector of log-weights and returns the
+  **index** of the candidate taken; a conditional that returns a distribution still yields the
+  value drawn (`rand(rng, dist)`). The `(states = …, logweight = …)` protocol is gone, and with
+  it every reason for MonteCarloX to touch a state: candidates may now be of any type, need not
+  be collected, and large ones are never copied through the sampler. `HeatBathConditional` and
+  its adapter wiring (`local_state`, `local_alternatives`, `delta_observable`,
+  `Val(observable(lw))`) leave MonteCarloX; what stays is the physics as numbers in, numbers out
+  — `heat_bath_logweights(lw, changes)`, the conditional log-weights of candidates whose changes
+  the system supplies, with the reference state's entry at `Δ = 0` and linearity gated by a
+  type-level trait that folds away. MCXSpins owns the spin-system side: it enumerates
+  `states(sys.spintype)`, builds the changes, and `spin_flip!` maps the index back, so
+  `HeatBathSampler(rng, lw)` now lives there. Measured on `select!` alone: 11.5 ns per Ising site
+  and 26.4 ns per Blume-Capel site, allocation-free — the ~2 ns Ising cost against the previous
+  in-package conditional is the current state's change, which the system now computes like any
+  other instead of MonteCarloX knowing it is zero.
+- **`HeatBathSampler` retired into `GibbsSampler` + `HeatBathConditional`**, as its docstring
+  anticipated; the name survives as the constructor `HeatBathSampler(rng, logweight) =
+  GibbsSampler(rng, HeatBathConditional(lw))`, so call sites are unchanged. The narrow type was
+  kept for speed and for returning `nothing` on a null move, and neither held up: `spin_flip!`
+  already treated `nothing` and the re-drawn current state identically, and with `_weighted_draw`
+  given a tuple method (each weight exponentiated once, the scan unrolled) the general path
+  measures 9.7 ns vs 11.5 ns per site on Ising and 25.8 ns vs 22.3 ns on Blume-Capel, both
+  allocation-free. What is left of the gap is the max-subtraction the narrow path skipped — and
+  skipping it was wrong: at `β = 1000` an overwhelming alternative overflowed to `Inf`, every
+  segment compared false, and `select!` reported a null move instead of the certain flip.
+  Consequences: `select!(sampler, alternatives, changes)` is gone (pass a conditional returning
+  `(states, logweight)` instead), the heat-bath path now also asks the model for `local_state`,
+  and `logweight(sampler)` works for a `GibbsSampler` whose conditional carries a log-weight.
+- **`MetropolisHastingsSampler` → `AcceptSampler`, and its `balance` is now required.** The type
+  was misnamed twice: with `GlauberBalance` it is Glauber/Barker dynamics, which nobody calls
+  Metropolis–Hastings, and the Hastings content — the proposal-ratio correction for an asymmetric
+  move — lives in `accept!`'s `correction` keyword, available under every balance. What the type
+  actually is, is the sampler whose primitive is `accept!`, so it now carries the name of its
+  family (`AbstractAcceptSampler`, which stays: MCXSpins dispatches `spin_flip!`,
+  `spin_exchange!` and `cluster_update!` on it). Dropping the `balance=MetropolisBalance()`
+  default removes the redundancy that came with it — `MetropolisHastingsSampler(rng, target)` and
+  `MetropolisSampler(rng, target)` built the identical object. The engine now always states its
+  dynamics, and [`MetropolisSampler`](@ref) / [`GlauberSampler`](@ref) are the single spellings
+  for the two named points.
+- **The target accessors answer instead of refusing.** `logweight(sampler, :obs)` returns the sum
+  of the terms acting on `:obs` — several terms on one observable *are* one log-weight, by the
+  composition rule — where it used to error above one; a single term still comes back untouched.
+  `Histogram(sampler)` no longer demands a name when the target spans several observables but
+  carries exactly one adaptive weight, which is the shape of every muca example here
+  (`BoltzmannEnsemble(:E_pair) + MulticanonicalEnsemble(:M2, bins)`); uniqueness of the adaptive
+  term was always the real criterion, and the old hint pointed at the non-adaptive observable.
+  With several adaptive terms the error now lists them by name.
+- **Sampler accessors now answer or refuse, never guess.** `accepted` is one guarded accessor on
+  `AbstractSampler`, parallel to `steps` (the `hasfield` test is type-level, so it folds away),
+  replacing a bare declaration plus per-family methods. `acceptance_rate` reads `accepted` before
+  the step count, so a sampler that counts none fails identically at 0 steps and at 1000 — it
+  used to return a plausible `0.0` until the first step and only then throw. `logweight(sampler)`
+  refuses with an `ArgumentError` naming the reason, instead of a raw `FieldError`, when the
+  sampler carries no target (`Gillespie`, whose rates are the model). Selection samplers
+  (`GibbsSampler`, `HeatBathSampler`, `Gillespie`) refuse `accepted` with a message saying every
+  step takes a candidate. `_zero_counters!` and both `_reset!` overrides are gone: one `_reset!`
+  zeroes `:steps` and, where the type has one, `:accepted`.
+- **`IndependentSampler` takes `proposal => target` only**, matching `reweight(args, source =>
+  target)`; the three-positional-argument forms of `IndependentSampler`, `ImportanceSampling` and
+  `RejectionSampling` are gone. It counts every kept proposal, so under importance sampling
+  `accepted == steps` and the rate is `1`, where the accessor used to throw a `MethodError`. Its
+  fields say what they hold — `proposal` (what `rand` draws from), `logweight_proposal` and
+  `logweight_target` (the pair coerced once at construction) — replacing `proposal`/`source`/
+  `target`, where `source` was the same object as `proposal` in another form with nothing saying
+  so.
 - **`obsname` → `observable`, and the unnamed default observable is `:x` (was `:arg`).** The
   singular accessor names the observable *one term* acts on; `observables(lw)` stays the target's
   key set — the field names `accept!` takes — and is always `map(observable, logweight_terms(lw))`,
@@ -208,13 +304,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   one field per name the target declares, each field a delta or endpoints depending on whether
   that observable's log-weights are linear. Extra fields are ignored; a positional tuple is an
   error.
-- Accessors follow one rule: the unnamed form is defined only for a single-observable target,
-  otherwise name the observable — `histogram(alg, :M2)`, `adapt!(alg, :M2)`,
-  `logweight(alg, :M2)`.
+- Accessors name the observable where the target leaves a genuine choice —
+  `Histogram(sampler, :M2)`, `logweight(sampler, :M2)` — and answer without it where there is
+  none, including a multi-observable target with a single adaptive weight.
 - `accept!(alg, new, old)` → **`accept!(alg, old => new)`** — the endpoints are now a `Pair` in
-  flow order, matching `reweight`'s `source => target`. The old three-argument form raises an
-  `ArgumentError` that names the reversal, since an inverted log-ratio samples the wrong
-  distribution silently.
+  flow order, matching `reweight`'s `source => target`. Note the reversal: an inverted log-ratio
+  samples the wrong distribution silently, and the three-argument form no longer exists, so it
+  is a `MethodError`.
 - `accept!(alg, Δ)` states its requirement where it is read: an explicit linearity check that
   names the offending log-weight and points at the pair form.
 - Flat-histogram log-weights unified into one `AdaptiveLogWeight{name,BO,HBO,P}` — a weight
@@ -246,7 +342,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `BoxLogWeight` and `MicrocanonicalEnsemble` now state that the initial state is assumed to lie
   inside the box; the check can come back, routed per observable, once something calls it.
 - `MulticanonicalAlgorithm` and `WangLandauAlgorithm` — under the new design they said nothing
-  the log-weight does not. Write `MetropolisHastingsSampler(rng, MulticanonicalEnsemble(bins))`.
+  the log-weight does not. Write `AcceptSampler(rng, MulticanonicalEnsemble(bins))`.
 - Wang-Landau's bespoke `accept!` specialization: the per-visit decrement is the protocol's
   `onvisit!` hook, reached through the generic `record!` path.
 - The `(rng; β)` convenience constructors `MetropolisSampler`, `GlauberSampler`,

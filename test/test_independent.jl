@@ -11,7 +11,7 @@ Random.rand(rng::AbstractRNG, ::InvalidProposal) = rand(rng)
 @testset "Importance sampling" begin
     proposal = Normal(0, 2)
     target = Normal()
-    sampler = ImportanceSampling(MersenneTwister(1), proposal, target)
+    sampler = ImportanceSampling(MersenneTwister(1), proposal => target)
     xs, iw = sample!(sampler, 1000)
     @test length(xs) == length(iw) == steps(sampler) == 1000
     @test iw.logw ≈ reweight(xs, proposal => target).logw
@@ -28,13 +28,13 @@ Random.rand(rng::AbstractRNG, ::InvalidProposal) = rand(rng)
     @test sampler isa AbstractSampler
     @test sampler isa IndependentSampler
     @test IndependentSampler(MersenneTwister(1), proposal => target) isa typeof(sampler)
-    @test_throws MethodError accepted(sampler)
+    @test accepted(sampler) == steps(sampler) == 0
 end
 
 @testset "Rejection sampling" begin
     proposal = Normal(0, 2)
     target = Normal()
-    sampler = RejectionSampling(MersenneTwister(20), proposal, target; logM=log(2))
+    sampler = RejectionSampling(MersenneTwister(20), proposal => target; logM=log(2))
     @test logweight(sampler)(0.0) ≈ logpdf(target, 0.0)
     xs = sample!(sampler, 100_000)
     @test 0 < length(xs) < steps(sampler) == 100_000
@@ -49,19 +49,19 @@ end
 
 @testset "Invalid importance weights" begin
     proposal = Normal()
-    sampler = ImportanceSampling(MersenneTwister(1), proposal, _ -> -Inf)
+    sampler = ImportanceSampling(MersenneTwister(1), proposal => (_ -> -Inf))
     @test_throws ArgumentError sample!(sampler, 10)
-    @test_throws ArgumentError sample!(ImportanceSampling(MersenneTwister(1), proposal, _ -> NaN), 10)
-    @test_throws ArgumentError sample!(ImportanceSampling(MersenneTwister(1), proposal, _ -> Inf), 10)
-    @test_throws ArgumentError sample!(ImportanceSampling(MersenneTwister(1), InvalidProposal(), _ -> 0.0), 10)
+    @test_throws ArgumentError sample!(ImportanceSampling(MersenneTwister(1), proposal => (_ -> NaN)), 10)
+    @test_throws ArgumentError sample!(ImportanceSampling(MersenneTwister(1), proposal => (_ -> Inf)), 10)
+    @test_throws ArgumentError sample!(ImportanceSampling(MersenneTwister(1), InvalidProposal() => (_ -> 0.0)), 10)
 
     huge = floatmax(Float64)
     source(x) = iszero(x) ? 0.0 : -huge
     target(x) = iszero(x) ? 0.0 : huge
-    overflow = ImportanceSampling(MersenneTwister(1), source, target)
+    overflow = ImportanceSampling(MersenneTwister(1), source => target)
     @test_throws ArgumentError MonteCarloX._sample!(overflow, [0.0, 1.0])
     @test steps(overflow) == 0
-    underflow = ImportanceSampling(MersenneTwister(1), target, source)
+    underflow = ImportanceSampling(MersenneTwister(1), target => source)
     _, iw = MonteCarloX._sample!(underflow, [0.0, 1.0])
     @test iw.logw == [0.0, -Inf]
     @test steps(underflow) == 2
@@ -70,7 +70,7 @@ end
 @testset "Multivariate importance sampling" begin
     proposal = MvNormal(zeros(2), [2.0 0.0; 0.0 2.0])
     target = MvNormal(zeros(2), [1.0 0.0; 0.0 1.0])
-    sampler = ImportanceSampling(MersenneTwister(11), proposal, target)
+    sampler = ImportanceSampling(MersenneTwister(11), proposal => target)
     xs, iw = sample!(sampler, 100)
     @test length(xs) == length(iw) == 100
     @test all(x -> length(x) == 2, xs)
@@ -81,20 +81,16 @@ end
     q = Normal(0, 2)
     p = Normal()
     logp(x) = logpdf(p, x)
-    for target in (p, logp)
-        paired = ImportanceSampling(MersenneTwister(12), q => target)
-        separate = ImportanceSampling(MersenneTwister(12), q, target)
-        xs, iw = sample!(paired, 100)
-        ys, jw = sample!(separate, 100)
-        @test xs == ys
-        @test iw.logw == jw.logw ≈ reweight(xs, q => target).logw
-        @test steps(paired) == 100
+    for target in (p, logp)   # a Distribution and a bare callable must agree
+        sampler = ImportanceSampling(MersenneTwister(12), q => target)
+        xs, iw = sample!(sampler, 100)
+        @test iw.logw ≈ reweight(xs, q => target).logw
+        @test steps(sampler) == accepted(sampler) == 100
 
-        paired = RejectionSampling(MersenneTwister(12), q => target; logM=log(2))
-        separate = RejectionSampling(MersenneTwister(12), q, target; logM=log(2))
-        @test sample!(paired, 100) == sample!(separate, 100)
-        @test steps(paired) == 100
-        @test accepted(paired) == accepted(separate)
+        rejection = RejectionSampling(MersenneTwister(12), q => target; logM=log(2))
+        ys = sample!(rejection, 100)
+        @test steps(rejection) == 100
+        @test length(ys) == accepted(rejection)
     end
     @test_throws ArgumentError RejectionSampling(MersenneTwister(1), q => p; logM=Inf)
     invalid = RejectionSampling(MersenneTwister(1), q => p; logM=-10.0)
@@ -109,7 +105,7 @@ end
     ys, jw = sample!(named_importance, 100)
     @test xs == ys
     @test iw.logw == jw.logw
-    @test_throws MethodError accepted(importance)
+    @test accepted(importance) == steps(importance) == 100   # every proposal kept
     reset!(importance)
     @test steps(importance) == 0
 

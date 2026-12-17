@@ -18,7 +18,7 @@ using MonteCarloX
 λ = 1.2
 T = 10.0
 
-kmc = Gillespie(Xoshiro(7))
+kmc = KineticSampler(Xoshiro(7))
 arrivals = Float64[]
 
 while time(kmc) < T
@@ -38,7 +38,7 @@ println("Mean inter-arrival — exact      : ", round(1/λ;                 digi
 
 println("\nBenchmark: step! interface")
 @btime begin
-    kmc = Gillespie(Xoshiro(7))
+    kmc = KineticSampler(Xoshiro(7))
     arr = Float64[]
     while time(kmc) < $T
         t_new, _ = step!(kmc, [$λ])
@@ -72,7 +72,7 @@ end
 rate_fn(t)       = [0.6 + 0.3*sin(t),  0.7 + 0.2*cos(t)]
 rate_max         = [1.0, 1.0]           ## dominating rates per channel
 
-kmc    = Gillespie(Xoshiro(21))
+kmc    = KineticSampler(Xoshiro(21))
 T      = 20.0
 counts = zeros(Int, 2)
 event_times = Float64[]

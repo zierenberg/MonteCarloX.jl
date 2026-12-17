@@ -57,7 +57,7 @@ represented consistently, and at least one log-weight must be finite.
 ## Kinetic update
 
 ```julia
-sampler = Gillespie(rng)
+sampler = KineticSampler(rng)
 rates = model_specific_rates(state)
 new_time, event = step!(sampler, rates)
 isnothing(event) || model_specific_apply_event!(state, event, new_time)

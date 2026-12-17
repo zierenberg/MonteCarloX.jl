@@ -28,23 +28,16 @@ end
 
 #### Reaching the target through the sampler ####
 
-@inline _single_observable(sampler) =
-    allequal(observables(logweight(sampler))) ? nothing : throw(ArgumentError(
-        "this target spans $(observables(logweight(sampler))); name the observable, " *
-        "e.g. Histogram(sampler, :$(first(observables(logweight(sampler)))))"))
-
 """
     logweight(sampler, obs::Symbol)
 
-The log-weight acting on `obs`. Errors if there is none, or more than one.
+The log-weight acting on `obs`, which is their sum where several terms do. Errors if none does.
 """
 function logweight(sampler::AbstractSampler, obs::Symbol)
     sel = filter(t -> observable(t) === obs, logweight_terms(logweight(sampler)))
     isempty(sel) && throw(ArgumentError(
         "no log-weight on :$obs; observables are $(observables(logweight(sampler)))"))
-    length(sel) == 1 || throw(ArgumentError(
-        "$(length(sel)) log-weights act on :$obs; reach them with logweight_terms(logweight(sampler))"))
-    return only(sel)
+    return reduce(+, sel)
 end
 
 function _adaptive_logweight(sampler::AbstractMarkovChainSampler,
@@ -53,9 +46,9 @@ function _adaptive_logweight(sampler::AbstractMarkovChainSampler,
     isempty(adaptive) && throw(ArgumentError(
         "$(typeof(sampler)) carries no adaptive log-weight"))
     if obs === nothing
-        _single_observable(sampler)
-        length(adaptive) == 1 ||
-            throw(ArgumentError("target carries multiple adaptive log-weights; name one"))
+        length(adaptive) == 1 || throw(ArgumentError(
+            "target carries adaptive log-weights on $(map(observable, adaptive)); name one, " *
+            "e.g. Histogram(sampler, :$(observable(first(adaptive))))"))
         return only(adaptive)
     end
     selected = filter(t -> observable(t) === obs, adaptive)

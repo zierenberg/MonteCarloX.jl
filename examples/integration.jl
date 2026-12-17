@@ -78,7 +78,7 @@ function wl_integral(f, bins; seed=3, rounds=10, steps_per_round=20_000,
                      burnin=10_000, production=100_000)
     rng = Xoshiro(seed)
     ensemble = WangLandauEnsemble(bins; boundary=NegInfBoundary())
-    mcmc = MetropolisHastingsSampler(rng, ensemble)
+    mcmc = MetropolisSampler(rng, ensemble)
     x = rand(rng)
     y = f(x)
     for _ in 1:rounds
@@ -97,7 +97,7 @@ function wl_integral(f, bins; seed=3, rounds=10, steps_per_round=20_000,
 
     # Freeze the learned log-weight: no Wang–Landau visit updates during production.
     frozen = BinnedLogWeight(ensemble)
-    mcmc_prod = MetropolisHastingsSampler(rng, frozen)
+    mcmc_prod = MetropolisSampler(rng, frozen)
     values = Float64[]
     sizehint!(values, production)
     for i in 1:(burnin + production)

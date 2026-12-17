@@ -154,7 +154,7 @@ end
 # Each chain runs a multicanonical sampler; after each iteration we merge
 # histograms to root, refine the logweight on root, and distribute the
 # new logweight back to all chains.
-pmuca_algs = [MetropolisHastingsSampler(Xoshiro(3000 + i), MulticanonicalEnsemble(Ebins))
+pmuca_algs = [MetropolisSampler(Xoshiro(3000 + i), MulticanonicalEnsemble(Ebins))
               for i in distribute(nchains, backend)]
 pmuca_sys  = [System(0.0) for _ in distribute(nchains, backend)]
 pmuca      = Population(backend, pmuca_algs, pmuca_sys)

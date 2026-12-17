@@ -66,7 +66,7 @@ import MonteCarloX: total_rate
     end
 
     @testset "drives a kinetic Monte Carlo step" begin
-        sampler = Gillespie(MersenneTwister(7))
+        sampler = KineticSampler(MersenneTwister(7))
         h = EventRateTree(3)
         h[1] = 1.0; h[2] = 0.0; h[3] = 3.0
         dt, ev = step!(sampler, h)

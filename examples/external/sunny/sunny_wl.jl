@@ -89,7 +89,7 @@ isflat(mcmc) = flatness(Histogram(mcmc).weights[sampled(logweight(mcmc))]; crite
 
 function run_wl_bridge()
     sys = SunnyIsing(L)
-    mcmc = MetropolisHastingsSampler(Xoshiro(SEED), WangLandauEnsemble(-2L^2:4:2L^2))
+    mcmc = MetropolisSampler(Xoshiro(SEED), WangLandauEnsemble(-2L^2:4:2L^2))
     for it in 1:n_iters
         for _ in 1:max_hchecks_per_iter
             sweep!(sys, mcmc, nsweeps_per_check)
@@ -110,7 +110,7 @@ end
 function run_wl_mcx()
     sys = IsingSystem([L, L])
     init!(sys, :up)
-    mcmc = MetropolisHastingsSampler(Xoshiro(SEED), WangLandauEnsemble(-2L^2:4:2L^2))
+    mcmc = MetropolisSampler(Xoshiro(SEED), WangLandauEnsemble(-2L^2:4:2L^2))
     for it in 1:n_iters
         for _ in 1:max_hchecks_per_iter
             sweep!(sys, mcmc, nsweeps_per_check)

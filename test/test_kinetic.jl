@@ -4,6 +4,14 @@ using StatsBase
 using Test
 import MonteCarloX: total_rate, next
 
+# `step!` both draws and advances; these tests want the draw alone, so start from a zeroed
+# clock -- recovering dt as t - t0 would round once the clock has grown.
+function draw!(sampler, source)
+    set_time!(sampler, 0.0)
+    return step!(sampler, source)
+end
+
+
 mutable struct ExplicitSourceTestSystem
     N::Int
 end
@@ -12,8 +20,8 @@ MonteCarloX.event_source(sys::ExplicitSourceTestSystem) = [0.42, 0.40]
 
 function test_gillespie_constructors()
     rng = MersenneTwister(42)
-    sampler = Gillespie(rng)
-    sampler_default = Gillespie()
+    sampler = KineticSampler(rng)
+    sampler_default = KineticSampler(Random.default_rng())
 
     pass = true
     pass &= check(sampler.rng === rng, "rng stored\n")
@@ -48,7 +56,7 @@ end
 
 function test_kmc_next_distribution()
     rng = MersenneTwister(1234)
-    sampler = Gillespie(rng)
+    sampler = KineticSampler(rng)
 
     rates = [0.1, 0.2, 0.7]
     total_rate = sum(rates)
@@ -58,7 +66,7 @@ function test_kmc_next_distribution()
     counts = zeros(Int, length(rates))
 
     for i in 1:n_samples
-        dt, event = next(sampler, rates)
+        dt, event = draw!(sampler, rates)
         times[i] = dt
         counts[event] += 1
     end
@@ -81,17 +89,17 @@ function test_kmc_next_event_handler_consistency()
     simple = ListEventRateSimple{Int}(collect(1:length(rates)), rates, 0.0, 0)
     mask = ListEventRateActiveMask{Int}(collect(1:length(rates)), rates, 0.0, 0)
 
-    sampler_vec = Gillespie(MersenneTwister(2024))
-    sampler_weights = Gillespie(MersenneTwister(2024))
-    sampler_simple = Gillespie(MersenneTwister(2024))
-    sampler_mask = Gillespie(MersenneTwister(2024))
+    sampler_vec = KineticSampler(MersenneTwister(2024))
+    sampler_weights = KineticSampler(MersenneTwister(2024))
+    sampler_simple = KineticSampler(MersenneTwister(2024))
+    sampler_mask = KineticSampler(MersenneTwister(2024))
 
     pass = true
     for _ in 1:100
-        dt_vec, ev_vec = next(sampler_vec, rates)
-        dt_w, ev_w = next(sampler_weights, weights)
-        dt_simple, ev_simple = next(sampler_simple, simple)
-        dt_mask, ev_mask = next(sampler_mask, mask)
+        dt_vec, ev_vec = draw!(sampler_vec, rates)
+        dt_w, ev_w = draw!(sampler_weights, weights)
+        dt_simple, ev_simple = draw!(sampler_simple, simple)
+        dt_mask, ev_mask = draw!(sampler_mask, mask)
 
         pass &= dt_vec == dt_w == dt_simple == dt_mask
         pass &= ev_vec == ev_w == ev_simple == ev_mask
@@ -106,19 +114,19 @@ function test_kmc_single_rate()
     rate = 1.2
     n_samples = 1_000
 
-    sampler = Gillespie(MersenneTwister(seed))
+    sampler = KineticSampler(MersenneTwister(seed))
     rng_naive = MersenneTwister(seed)
 
     pass = true
     for _ in 1:n_samples
-        dt, event = next(sampler, rate)
+        dt, event = draw!(sampler, rate)
         dt_ref = randexp(rng_naive) / rate
         pass &= dt == dt_ref
         pass &= event == 1
     end
     pass = check(pass, "single-rate matches naive randexp/rate\n")
 
-    sampler = Gillespie(MersenneTwister(seed))
+    sampler = KineticSampler(MersenneTwister(seed))
     t_new, event = step!(sampler, rate)
     pass &= check(t_new > 0 && event == 1, "step! accepts a scalar rate\n")
     pass &= check(event_source(rate) === rate, "scalar event source passes through\n")
@@ -128,7 +136,7 @@ end
 
 function test_kmc_advance_and_statistics()
     rates = [0.1, 0.2, 0.3]
-    sampler = Gillespie(MersenneTwister(11))
+    sampler = KineticSampler(MersenneTwister(11))
 
     callback_count = Ref(0)
     function modify_rates!(r, event, t)
@@ -147,7 +155,7 @@ function test_kmc_advance_and_statistics()
     pass &= check(sampler.steps == 0, "steps reset\n")
     pass &= check(time(sampler) == 0.0, "time reset\n")
 
-    dt, event = next(sampler, [0.0])
+    dt, event = draw!(sampler, [0.0])
     pass &= check(dt == Inf, "zero rate dt == Inf\n")
     pass &= check(event === nothing, "zero rate event == nothing\n")
 
@@ -156,7 +164,7 @@ end
 
 function test_advance_time_event_queue_empty()
     rng = MersenneTwister(79)
-    sampler = Gillespie(rng)
+    sampler = KineticSampler(rng)
     q = EventQueue{Int}()
 
     t_final = advance!(sampler, q, 5.0; modify! = (_, _, _) -> nothing)
@@ -171,7 +179,7 @@ end
 
 function test_advance_time_event_queue_progress()
     rng = MersenneTwister(80)
-    sampler = Gillespie(rng)
+    sampler = KineticSampler(rng)
     q = EventQueue{Int}()
     add!(q, (1.0, 1))
     add!(q, (2.5, 2))
@@ -193,7 +201,7 @@ end
 function test_kmc_advance_with_explicit_rates_callback()
     sys = ExplicitSourceTestSystem(10)
 
-    sampler = Gillespie(MersenneTwister(99))
+    sampler = KineticSampler(MersenneTwister(99))
     measured_N = Int[]
     modified_N_before = Int[]
 
@@ -227,7 +235,7 @@ function test_kmc_advance_with_explicit_rates_callback()
 end
 
 function test_step_helper_rates_callback()
-    sampler = Gillespie(MersenneTwister(12))
+    sampler = KineticSampler(MersenneTwister(12))
     local_rates(t) = [0.42, 0.40]
 
     t_new, event = step!(sampler, local_rates)
@@ -272,7 +280,7 @@ function test_kmc_next_event_special_cases()
     # empty handler
     simple_empty = ListEventRateSimple{Int}(Int[], Float64[], 0.0, -1)
     pass &= check(next_event(MersenneTwister(23), simple_empty) == -1, "empty handler returns default\n")
-    pass &= check(next_event(simple_empty) == -1, "empty handler no-rng returns default\n")
+    pass &= check(next_event(MersenneTwister(24), simple_empty) == -1, "empty handler returns its noevent\n")
 
     return pass
 end
@@ -295,14 +303,14 @@ function test_kmc_event_handler_edge_cases()
 
     simple = ListEventRateSimple{Int}([10, 20], [1.0, 0.0], 0.0, -1)
     Random.seed!(2026)
-    pass &= check(next_event(simple) == 10, "simple no-rng selects active\n")
+    pass &= check(next_event(MersenneTwister(25), simple) == 10, "simple handler selects the active event\n")
     pass &= check(next_event(MersenneTwister(2026), simple) == 10, "simple with-rng selects active\n")
 
     return pass
 end
 
 function test_kmc_zero_rate_advance()
-    sampler = Gillespie(MersenneTwister(2029))
+    sampler = KineticSampler(MersenneTwister(2029))
     seen = Any[]
     t_adv = advance!(
         sampler,
@@ -327,7 +335,7 @@ function test_kmc_time_event_handler_paths()
     add!(queue, (0.3, 11))
     add!(queue, (0.9, 22))
 
-    sampler = Gillespie(MersenneTwister(4040))
+    sampler = KineticSampler(MersenneTwister(4040))
     t1, e1 = step!(sampler, queue)
     pass &= check(isapprox(t1, 0.3; atol = 1e-12), "first step t == 0.3\n")
     pass &= check(e1 == 11, "first step event == 11\n")
@@ -348,7 +356,7 @@ function test_kmc_time_event_handler_paths()
 
     queue2 = EventQueue{Int}(0.0)
     add!(queue2, (1.2, 7))
-    sampler2 = Gillespie(MersenneTwister(4041))
+    sampler2 = KineticSampler(MersenneTwister(4041))
     observed = Tuple{Int, Float64}[]
 
     t_final = advance!(sampler2, queue2, 10.0;
@@ -365,8 +373,50 @@ function test_kmc_time_event_handler_paths()
     return pass
 end
 
+# A system whose rates ARE its state: births at λ, each individual dying at μ, so the source has
+# to be rebuilt every step. Caching it once (as `advance!` used to) freezes the death rate at its
+# initial value and removes the restoring force, so the time average drifts instead of sitting at
+# the exact mean λ/μ.
+mutable struct BirthDeath
+    n::Int
+end
+MonteCarloX.event_source(sys::BirthDeath) = [2.0, 0.2 * sys.n]
+bd_modify!(sys::BirthDeath, event, t) = (sys.n += event == 1 ? 1 : -1; nothing)
+
+function test_state_dependent_source()
+    sys = BirthDeath(10)                       # start at the mean to skip the transient
+    sampler = KineticSampler(Xoshiro(7))
+    integral, t_last = Ref(0.0), Ref(0.0)
+    weigh!(s, event, t) = (integral[] += s.n * (t - t_last[]); t_last[] = t; nothing)
+
+    t_final = advance!(sampler, sys, 5_000.0; modify! = bd_modify!, observe! = weigh!)
+    mean_n = integral[] / t_final
+
+    pass = check(sampler.steps > 10_000, "state-dependent source keeps firing\n")
+    pass &= check(isapprox(mean_n, 10.0; atol = 0.5), "time-averaged n == λ/μ (got $mean_n)\n")
+
+    # the same sampler refuses to step without a system, since its source is the protocol
+    threw = try; step!(sampler); false; catch err; err isa ArgumentError; end
+    pass &= check(threw, "a protocol-source sampler refuses a bare step!\n")
+
+    # a scheduled event sets the clock: the queue carries absolute times, not offsets
+    queue = EventQueue{Int}()
+    add!(queue, (12.0, 1))
+    late = KineticSampler(Xoshiro(9))
+    set_time!(late, 10.0)
+    t_q, ev_q = step!(late, queue)
+    pass &= check(t_q == 12.0 && ev_q == 1, "a queued event lands at its scheduled time\n")
+    pass &= check(time(late) == 12.0, "the sampler clock follows the queue\n")
+
+    # a fixed source needs no system
+    fixed = GillespieSampler(Xoshiro(8), [1.0, 2.0])
+    t, event = step!(fixed)
+    pass &= check(t > 0 && event in (1, 2), "GillespieSampler steps from its stored source\n")
+    return pass
+end
+
 @testset "Kinetic Monte Carlo" begin
-    @testset "Gillespie constructors" begin
+    @testset "KineticSampler constructors" begin
         @test test_gillespie_constructors()
     end
     @testset "Core helpers" begin
@@ -378,6 +428,9 @@ end
     end
     @testset "event handler consistency" begin
         @test test_kmc_next_event_handler_consistency()
+    end
+    @testset "state-dependent source" begin
+        @test test_state_dependent_source()
     end
     @testset "single-rate" begin
         @test test_kmc_single_rate()

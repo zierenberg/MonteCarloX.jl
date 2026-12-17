@@ -61,3 +61,11 @@ function reset_sum_rate(event_handler::AbstractEventHandlerRate)
         @inbounds event_handler.list_rate.sum += event_handler.list_rate[i]
     end
 end
+
+function next_event(rng::AbstractRNG, event_handler::ListEventRateSimple{T})::T where T
+    length(event_handler) > 0 || return event_handler.noevent
+    index = next_event(rng, event_handler.list_rate)
+    return event_handler.list_event[index]
+end
+
+

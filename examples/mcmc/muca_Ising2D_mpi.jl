@@ -38,7 +38,7 @@ nothing #hide
 # script runs unchanged over a ThreadsBackend.
 backend   = init(:MPI)
 nreplicas = size(backend)
-chains  = [MetropolisHastingsSampler(Xoshiro(1000 + i - 1),
+chains  = [MetropolisSampler(Xoshiro(1000 + i - 1),
                                          MulticanonicalEnsemble(centers(exact_logdos)))
              for i in distribute(nreplicas, backend)]
 sys_list  = [init!(IsingSystem([L, L]), :random; rng = mcmc.rng) for mcmc in chains]

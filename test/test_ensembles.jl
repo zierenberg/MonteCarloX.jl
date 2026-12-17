@@ -14,7 +14,7 @@ function test_abstract_ensemble_constructor()
     pass &= check(threw, "logweight(BadEnsemble, x) is a MethodError\n")
 
     threw = try; adapt!(ens); false; catch err; err isa ArgumentError; end
-    pass &= check(threw, "adapt!(BadEnsemble) is an ArgumentError naming isadaptive\n")
+    pass &= check(threw, "adapt!(BadEnsemble) is an ArgumentError\n")
 
     # check default implementations of isadaptive and record!
     pass &= check(MonteCarloX.isadaptive(ens) == false, "isadaptive(BadEnsemble) returns false\n")

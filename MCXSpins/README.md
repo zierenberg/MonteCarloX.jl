@@ -91,7 +91,7 @@ println("Acceptance rate: ", acceptance_rate(sampler))
 - `cluster_update!(sys, sampler, scheme)`: `Wolff()` or `SwendsenWang()` cluster moves
   (embedded-Ising reflections for XY/Heisenberg)
 - `spin_exchange!(sys, sampler)`: Kawasaki two-site exchange (conserved Σσ)
-- rejection-free: `SiteEvents(sys, NFoldRates(β=β))` under `Gillespie` — the n-fold way
+- rejection-free: `SiteEvents(sys, NFoldRates(β=β))` under `KineticSampler` — the n-fold way
   through the core local-states interface (standard KMC `step!`/`modify!` pair, or
   `advance!` with time-weighted observation)
 

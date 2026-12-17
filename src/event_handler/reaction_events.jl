@@ -32,7 +32,7 @@ propensities `rates(sys, r)` — mass action written as a plain callable. Feed t
 loop like any event source:
 
     src = ReactionEvents(sys, (s, r) -> r == 1 ? s.k_on * s.A * s.B : s.k_off * s.AB)
-    advance!(Gillespie(rng), src, total_time; modify! = modify!, observe!)
+    advance!(KineticSampler(rng), src, total_time; modify! = modify!, observe!)
 
 The generator maintains its propensities itself. By default it uses the optional `nreactions`
 and `modify!` adapter names; `n_reactions` and `apply!` let a model use its own API. If you

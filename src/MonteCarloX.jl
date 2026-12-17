@@ -185,7 +185,7 @@ export  AbstractMarkovChainSampler
 
 include("samplers/accept.jl")
 export  AbstractAcceptSampler,
-        MetropolisHastingsSampler,
+        AcceptSampler,
         MetropolisSampler,
         GlauberSampler,
         balance,
@@ -195,8 +195,7 @@ export  AbstractAcceptSampler,
 include("samplers/select.jl")
 export  AbstractSelectSampler,
         GibbsSampler,
-        HeatBathConditional,
-        HeatBathSampler,
+        heat_bath_logweights,
         select!
 
 include("populations/collectives.jl")
@@ -228,7 +227,8 @@ export  AbstractKineticSampler,
         event_source,
         observe!,
         advance!,
-        Gillespie
+        KineticSampler,
+        GillespieSampler
 
 # Fenwick-tree rate handler: lives in event_handler/, included here so the KMC
 # `total_rate`/`next_event` generics it overloads already exist.

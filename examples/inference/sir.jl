@@ -83,7 +83,7 @@ nothing #hide
 
 function metropolis(logposterior; n = 10_000, warmup = 2_000, Δ0 = [0.1, 0.04], seed = 1)
     rng  = Xoshiro(seed)
-    mcmc  = MetropolisHastingsSampler(rng, logposterior)
+    mcmc  = MetropolisSampler(rng, logposterior)
     step = AdaptiveStep(Δ0; target = 0.234)
     θ    = [1.5, 0.5]
 
@@ -139,10 +139,10 @@ plot(pfit, ppost; layout = (1, 2), size = (900, 340), margin = 4Plots.mm)
 # ## Beyond a deterministic model
 #
 # Here the simulator is deterministic, so the likelihood is tractable. When the
-# dynamics are *stochastic* — e.g. a Gillespie SIR with small populations — there is no
+# dynamics are *stochastic* — e.g. a KineticSampler SIR with small populations — there is no
 # closed-form likelihood at all. Inference then switches to **ABC** (approximate
 # Bayesian computation): keep parameter draws whose *simulated* data resemble the
-# observed data under some distance, reusing MonteCarloX's Gillespie tools as the
+# observed data under some distance, reusing MonteCarloX's KineticSampler tools as the
 # simulator. Same posterior target, a likelihood replaced by a simulate-and-compare step.
 
 # ## References

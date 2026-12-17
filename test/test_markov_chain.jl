@@ -8,16 +8,16 @@ using Test
 function test_mcmc_constructors()
     pass = true
 
-    # MetropolisHastingsSampler engine with a FunctionLogWeight
+    # AcceptSampler engine with a FunctionLogWeight
     rng = MersenneTwister(42)
     logdensity(x) = -0.5 * x^2
-    sampler = MetropolisHastingsSampler(rng, logdensity)
+    sampler = MetropolisSampler(rng, logdensity)
     pass &= check(sampler.rng === rng, "rng stored\n")
     pass &= check(sampler.logweight === FunctionLogWeight(logdensity), "log-weight stored\n")
     pass &= check(logweight(sampler) isa FunctionLogWeight, "log-weight accessor\n")
     pass &= check(logweight(sampler) === sampler.logweight, "accessor reads the field\n")
     pass &= check(logweight(sampler)(2.0) == logdensity(2.0), "log-weight is callable\n")
-    pass &= check(balance(sampler) === MetropolisBalance(), "default balance is Metropolis\n")
+    pass &= check(balance(sampler) === MetropolisBalance(), "MetropolisSampler sets Metropolis balance\n")
     pass &= check(MonteCarloX.isadaptive(logweight(sampler)) == false, "no visit recording\n")
     pass &= check(MonteCarloX.record!(logweight(sampler), 1.0) === nothing, "record! is no-op\n")
 
@@ -31,18 +31,21 @@ function test_mcmc_constructors()
 
     # GlauberSampler — same engine, Glauber balance
     glauber = GlauberSampler(MersenneTwister(777), BoltzmannEnsemble(β=0.8))
-    pass &= check(glauber isa MetropolisHastingsSampler, "Glauber builds MetropolisHastingsSampler\n")
+    pass &= check(glauber isa AcceptSampler, "Glauber builds AcceptSampler\n")
     pass &= check(balance(glauber) === GlauberBalance(), "GlauberSampler uses Glauber balance\n")
     pass &= check(glauber.rng isa MersenneTwister, "Glauber rng stored\n")
     pass &= check(glauber.steps == 0, "Glauber steps == 0\n")
     pass &= check(glauber.accepted == 0, "Glauber accepted == 0\n")
 
-    # HeatBathSampler now carries an ensemble (no raw β field)
-    hb = HeatBathSampler(MersenneTwister(778), BoltzmannEnsemble(β=0.8))
-    pass &= check(hb isa AbstractMarkovChainSampler, "HeatBath is MCMC (under the umbrella)\n")
-    pass &= check(hb.rng isa MersenneTwister, "HeatBath rng stored\n")
-    pass &= check(logweight(hb) isa LinearLogWeight && coef(logweight(hb)) == -0.8, "HeatBath beta stored as the slope\n")
-    pass &= check(hb.steps == 0, "HeatBath steps == 0\n")
+    # A GibbsSampler carries no target: the system owns the conditional
+    lw = BoltzmannEnsemble(β=0.8)
+    gibbs = GibbsSampler(MersenneTwister(778), (s, i) -> heat_bath_logweights(lw, (0.0, -2.0)))
+    pass &= check(gibbs isa AbstractMarkovChainSampler, "Gibbs is MCMC (under the umbrella)\n")
+    pass &= check(gibbs.rng isa MersenneTwister, "Gibbs rng stored\n")
+    pass &= check(gibbs.steps == 0, "Gibbs steps == 0\n")
+    threw = try; logweight(gibbs); false; catch err; err isa ArgumentError; end
+    pass &= check(threw, "Gibbs has no target to read\n")
+    pass &= check(select!(gibbs, nothing, 1) in (1, 2), "Gibbs selects an index\n")
 
     return pass
 end
@@ -72,13 +75,13 @@ function test_mcmc_1d_gaussian()
     mu = 1.0; sigma = 1.0
     logweight(x) = -0.5 * ((x - mu) / sigma)^2
 
-    sampler = MetropolisHastingsSampler(rng, logweight)
+    sampler = MetropolisSampler(rng, logweight)
 
     bins = -10.0:0.1:10.0
     measurements = Measurements((timeseries = (x->x), histogram = (x->x) => fit(Histogram, Float64[], bins)), interval=10)
 
     step = sigma
-    function update(x::Float64, sampler::MetropolisHastingsSampler)::Float64
+    function update(x::Float64, sampler::AcceptSampler)::Float64
         x_new = x + randn(sampler.rng) * step
         if accept!(sampler, x => x_new)
             return x_new
@@ -136,11 +139,11 @@ function test_mcmc_2d_gaussian()
     mu = [1.0, 2.0]
     logweight(x) = -0.5 * ((x[1] - mu[1])^2 + (x[2] - mu[2])^2)
 
-    sampler = MetropolisHastingsSampler(rng, logweight)
+    sampler = MetropolisSampler(rng, logweight)
 
     measurements = Measurements((x = (s -> s[1]), y = (s -> s[2])), interval=1)
 
-    function update(x::Vector{Float64}, sampler::MetropolisHastingsSampler)::Vector{Float64}
+    function update(x::Vector{Float64}, sampler::AcceptSampler)::Vector{Float64}
         x_new = x + randn(sampler.rng, length(x))
         if accept!(sampler, x => x_new)
             return x_new
@@ -191,7 +194,7 @@ function test_metropolis_temperature()
 
         measurements = Measurements((timeseries = (x -> x),), interval=1)
 
-        function update(x::Float64, sampler::MetropolisHastingsSampler)::Float64
+        function update(x::Float64, sampler::AcceptSampler)::Float64
             x_new = x + randn(sampler.rng) * 0.5
             delta_E = energy(x_new) - energy(x)
             # linear fast path: hand the sampler the coordinate difference
@@ -228,10 +231,10 @@ function test_mcmc_proposal_invariance()
 
     # narrow proposal
     rng_a = MersenneTwister(400)
-    sampler_a = MetropolisHastingsSampler(rng_a, logweight)
+    sampler_a = MetropolisSampler(rng_a, logweight)
     measurements_a = Measurements((timeseries = (x -> x),), interval=1)
 
-    function update_a(x::Float64, sampler::MetropolisHastingsSampler)::Float64
+    function update_a(x::Float64, sampler::AcceptSampler)::Float64
         x_new = x + randn(sampler.rng) * 0.5
         accept!(sampler, x => x_new) ? x_new : x
     end
@@ -244,10 +247,10 @@ function test_mcmc_proposal_invariance()
 
     # wide proposal
     rng_b = MersenneTwister(400)
-    sampler_b = MetropolisHastingsSampler(rng_b, logweight)
+    sampler_b = MetropolisSampler(rng_b, logweight)
     measurements_b = Measurements((timeseries = (x -> x),), interval=1)
 
-    function update_b(x::Float64, sampler::MetropolisHastingsSampler)::Float64
+    function update_b(x::Float64, sampler::AcceptSampler)::Float64
         x_new = x + randn(sampler.rng) * 2.0
         accept!(sampler, x => x_new) ? x_new : x
     end

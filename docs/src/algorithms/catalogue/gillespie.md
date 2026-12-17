@@ -1,15 +1,22 @@
 # Gillespie
 
-Sample a simple birth–death process. Births occur at constant rate `2`; each
-individual dies at rate `0.2`. The rates change after each event.
+Gillespie's stochastic simulation algorithm (SSA), the *direct method*: a
+[`KineticSampler`](@ref) drawing from a rate source — an exponential waiting time from the total
+rate, then an event proportional to the rates. The algorithm is the pairing, not a type of its
+own; [`GillespieSampler`](@ref) is the constructor that fixes the rate source, so
+`step!(sampler)` needs no argument.
 See [Gillespie algorithm](https://en.wikipedia.org/wiki/Gillespie_algorithm) on Wikipedia.
+
+The example samples a birth–death process: births at constant rate `2`, each individual dying at
+rate `0.2`, with the rates changing after every event — which is why it passes the rates to
+`step!` each time instead of storing them.
 
 ```@example gillespie
 using Random, MonteCarloX, Plots
 
 function birth_death(n_events = 1_000)
     rng = Xoshiro(42)
-    kmc = Gillespie(rng)
+    kmc = KineticSampler(rng)
     n = 0
     times, counts = [0.0], [n]
     for _ in 1:n_events

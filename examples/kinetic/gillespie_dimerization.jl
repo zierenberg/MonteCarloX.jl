@@ -1,7 +1,7 @@
 # # Reversible Dimerization with Gillespie Algorithm
 #
 # This example demonstrates continuous-time stochastic simulation of a
-# reversible dimerization reaction using the Gillespie algorithm [Gillespie 1976, 1977]:
+# reversible dimerization reaction using the Gillespie algorithm [KineticSampler 1976, 1977]:
 #
 # ```math
 # A + B \underset{k_\text{off}}{\stackrel{k_\text{on}}{\rightleftharpoons}} AB
@@ -70,7 +70,7 @@ reaction_rates(sys::ReversibleDimerModel, t) = [
 ]
 
 sys1  = ReversibleDimerModel(30, 20, 0, 0.01, 0.5)
-kmc1  = Gillespie(Xoshiro(23))
+kmc1  = KineticSampler(Xoshiro(23))
 meas1 = make_measurements()
 
 measure!(meas1, sys1, time(kmc1))        ## record initial state
@@ -98,7 +98,7 @@ propensity(sys::ReversibleDimerModel, r::Int) =
 
 sys2  = ReversibleDimerModel(30, 20, 0, 0.01, 0.5)
 src   = ReactionEvents(sys2, propensity)
-kmc2  = Gillespie(Xoshiro(23))
+kmc2  = KineticSampler(Xoshiro(23))
 meas2 = make_measurements()
 
 measure!(meas2, sys2, time(kmc2))

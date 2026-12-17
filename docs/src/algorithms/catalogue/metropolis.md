@@ -86,7 +86,7 @@ See [Metropolis–Hastings algorithm](https://en.wikipedia.org/wiki/Metropolis%E
 ```@example metropolis
 function hastings_chain(n = 30_000)
     rng = Xoshiro(42)
-    sampler = MetropolisHastingsSampler(rng, logtarget)
+    sampler = MetropolisSampler(rng, logtarget)
     x = -2.0
     samples = Float64[]
     for i in 1:n

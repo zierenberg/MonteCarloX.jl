@@ -57,8 +57,8 @@ parallel tempering or parallel multicanonical sampling.
 |---|---|
 | independent draws from a proposal plus source/target log-densities | `ImportanceSampling` or `RejectionSampling` |
 | proposed move plus observable change or old/new values | `MetropolisSampler` or `GlauberSampler` |
-| conditional distribution or weighted candidate list | `GibbsSampler` or `HeatBathSampler` |
-| event rates and state-dependent event application | `Gillespie` |
+| conditional distribution or candidate log-weights | `GibbsSampler` |
+| event rates and state-dependent event application | `KineticSampler` |
 | several targets or adaptive walkers that must coordinate | `Population` |
 
 Continue with [Choose an algorithm](choose_algorithm.md) for the decision table,

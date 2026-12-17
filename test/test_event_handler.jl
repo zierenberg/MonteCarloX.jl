@@ -3,6 +3,14 @@ import MonteCarloX: next
 using Random
 using Test
 
+# `step!` both draws and advances; these tests want the draw alone, so start from a zeroed
+# clock -- recovering dt as t - t0 would round once the clock has grown.
+function draw!(sampler, source)
+    set_time!(sampler, 0.0)
+    return step!(sampler, source)
+end
+
+
 function test_event_handler_rate(event_handler_type::String)
     pass = true
 
@@ -80,11 +88,12 @@ function test_event_queue()
 
     queue = EventQueue{Int}(0.5)
     add!(queue, (1.2, 7))
-    sampler = Gillespie(MersenneTwister(1))
-    dt, ev = next(sampler, queue)
-    pass &= check(dt == 0.7, "dt from queue event\n")
+    sampler = KineticSampler(MersenneTwister(1))
+    t, ev = draw!(sampler, queue)
+    pass &= check(t == 1.2, "a scheduled event lands at its own time, not an offset\n")
     pass &= check(ev == 7, "event from queue\n")
     pass &= check(time(queue) == 1.2, "queue time advanced\n")
+    pass &= check(time(sampler) == 1.2, "sampler clock follows the queue\n")
 
     return pass
 end

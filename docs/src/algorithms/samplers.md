@@ -41,8 +41,8 @@ samples, weights = sample!(ImportanceSampling(rng, proposal => target), n_attemp
 |---|---|
 | `ImportanceSampling(rng, proposal => target)` | retain every proposal with an importance weight |
 | `RejectionSampling(rng, proposal => target; logM)` | retain proposals accepted against an envelope |
-| `IndependentSampler(rng, proposal, target)` | general importance-mode constructor |
-| `IndependentSampler(rng, proposal, target; logM)` | general rejection-mode constructor |
+| `IndependentSampler(rng, proposal => target)` | general importance-mode constructor |
+| `IndependentSampler(rng, proposal => target; logM)` | general rejection-mode constructor |
 
 | Call | Result |
 |---|---|
@@ -94,7 +94,7 @@ accept!(sampler, change) && model_specific_apply!(sys, change)
 |---|---|
 | `MetropolisSampler(rng, target)` | accept sampler with Metropolis balance |
 | `GlauberSampler(rng, target)` | accept sampler with Glauber balance |
-| `MetropolisHastingsSampler(rng, target, balance)` | accept sampler with an explicit balance |
+| `AcceptSampler(rng, target, balance)` | accept sampler with an explicit balance |
 
 The target may be fixed or adaptive. The balance changes the acceptance kernel, while the target
 changes what the algorithm samples.
@@ -151,21 +151,23 @@ model_specific_apply!(sys, i, value)
 | Form | Meaning |
 |---|---|
 | `GibbsSampler(rng, conditional)` | select directly from a model-provided conditional |
-| `HeatBathSampler(rng, target)` | optimized discrete selection from a linear target |
+| `heat_bath_logweights(target, changes)` | heat-bath log-weights from a linear target and the changes |
 
-`GibbsSampler` is the general value-selection interface. `HeatBathSampler` is a specialized
-discrete local-state path. For kinetic selection, `Gillespie(rng)` receives rates from an event
-source at each step rather than storing a state target in the sampler.
+`GibbsSampler` is the one value-selection engine, and the conditional is the system's: it
+enumerates its candidates, says what each would change, and maps the returned index back.
+`heat_bath_logweights` turns those changes into conditional log-weights. For kinetic selection,
+`KineticSampler(rng)` receives rates from an event source at each step rather than storing a
+target.
 
 | Call | Meaning |
 |---|---|
 | `select!(GibbsSampler(...), state, i)` | draw from a model-provided conditional |
-| `select!(HeatBathSampler(...), alternatives, changes)` | choose from states using observable changes |
-| `select!(HeatBathSampler(...), sys, i; alternatives, change)` | adapter form with model-owned callbacks |
+| `select!(GibbsSampler(...), logweights)` | draw an index from candidate log-weights |
 
-For a `GibbsSampler`, the conditional may be a sampleable distribution or a
-`(states = ..., logweight = ...)` candidate list. For the specialized `HeatBathSampler`,
-`nothing` means that the current state was selected again.
+A conditional returns either a sampleable distribution — then `select!` returns the value drawn
+— or the log-weights of its candidates, in which case it returns their **index**. MonteCarloX
+never sees the candidates, so they may be of any type; the current state is an ordinary
+candidate whose change is zero, and an index pointing back at it is the system's no-op.
 
 For example, a Gibbs update draws directly from a model-provided conditional:
 
@@ -204,7 +206,7 @@ how an event changes its state. See [Targets](targets.md#Event-rates).
 For fixed rates:
 
 ```julia
-sampler = Gillespie(rng)
+sampler = KineticSampler(rng)
 for _ in 1:n
     t, event = step!(sampler, [0.2, 0.1])
     isnothing(event) || model_specific_apply_event!(sys, event, t)
@@ -238,12 +240,13 @@ AbstractSelectSampler
 AbstractKineticSampler
 ImportanceSampling
 RejectionSampling
-MetropolisHastingsSampler
+AcceptSampler
 MetropolisSampler
 GlauberSampler
 GibbsSampler
-HeatBathSampler
-Gillespie
+heat_bath_logweights
+KineticSampler
+GillespieSampler
 sample!
 accept!
 accept_logratio!
@@ -268,5 +271,4 @@ GlauberBalance
 balance
 acceptance_probability
 MonteCarloX.transition_rate
-HeatBathConditional
 ```

@@ -9,12 +9,12 @@ function test_wang_landau_accept_and_reset()
     bins = 0.0:1.0:4.0
 
     # default RNG constructor
-    wl_default = MetropolisHastingsSampler(Random.default_rng(), WangLandauEnsemble(bins; logf=log(2.0)))
+    wl_default = MetropolisSampler(Random.default_rng(), WangLandauEnsemble(bins; logf=log(2.0)))
     pass &= check(wl_default.rng === Random.GLOBAL_RNG, "default RNG is GLOBAL_RNG\n")
 
     # accept/reject loop with flat weights
     rng = MersenneTwister(42)
-    sampler = MetropolisHastingsSampler(rng, WangLandauEnsemble(bins))
+    sampler = MetropolisSampler(rng, WangLandauEnsemble(bins))
 
     step = 0.1
     function update!(x::Float64, sampler)::Float64
@@ -44,7 +44,7 @@ function test_wang_landau_update_mechanics()
     pass = true
 
     bins = 0.0:1.0:4.0
-    wl = MetropolisHastingsSampler(MersenneTwister(780), WangLandauEnsemble(bins; logf=log(2.0)))
+    wl = MetropolisSampler(MersenneTwister(780), WangLandauEnsemble(bins; logf=log(2.0)))
 
     # accept! decrements logweight by logf
     x = 1.2
@@ -174,7 +174,7 @@ end
         @test sampled(m2) == Bool[1, 1, 0]
         @test flatness(m2) ≈ 1.0 / (2 / 3)                 # the third bin is still empty
         @test flatness(m2, 0.0:1.0) ≈ 1.0                  # the two that were filled
-        @test_throws ArgumentError Histogram(sampler)                # which observable?
+        @test Histogram(sampler).weights == Histogram(sampler, :M2).weights   # the one adaptive term
     end
     @testset "pair recording on composite target" begin
         adaptive = MulticanonicalEnsemble(:E, 0.0:1.0:3.0)

@@ -46,7 +46,7 @@ nothing #hide
 # all rates vanish (extinction: ``N = 0``).
 
 sys = BirthDeathProcess(10, 0.42, 0.40)
-kmc = Gillespie(Xoshiro(42))
+kmc = KineticSampler(Xoshiro(42))
 T   = 100.0
 
 measurements = Measurements((population = (s -> s.N),),
@@ -76,7 +76,7 @@ plot(collect(0.0:0.5:T)[1:length(pop)], pop; lw=2, label="λ=0.42, μ=0.40",
 
 function run_birth_death(N0, λ, μ, T; seed=1)
     sys  = BirthDeathProcess(N0, λ, μ)
-    kmc  = Gillespie(Xoshiro(seed))
+    kmc  = KineticSampler(Xoshiro(seed))
     meas = Measurements((N = (s -> s.N),),
         collect(0.0:0.5:T),
     )

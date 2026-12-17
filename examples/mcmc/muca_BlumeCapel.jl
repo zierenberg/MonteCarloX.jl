@@ -69,7 +69,7 @@ N_sites = length(sys.spins)
 s2_min, s2_max = 0, N_sites                  ## Σ s² ranges over 0 … N
 
 lw  = BoltzmannEnsemble(:E_pair; T = T) + MulticanonicalEnsemble(:M2, s2_min:1:s2_max)
-mcmc = MetropolisHastingsSampler(Xoshiro(seed), lw)
+mcmc = MetropolisSampler(Xoshiro(seed), lw)
 
 roundtrips = Roundtrips(s2_min + 0.01 * N_sites, s2_max - 0.01 * N_sites)
 

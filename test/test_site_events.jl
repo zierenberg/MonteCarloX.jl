@@ -10,6 +10,7 @@ mutable struct ToyParamagnet
 end
 
 MonteCarloX.nsites(sys::ToyParamagnet) = length(sys.spins)
+MonteCarloX.local_state(sys::ToyParamagnet, i) = @inbounds sys.spins[i]
 MonteCarloX.local_alternatives(sys::ToyParamagnet, i) = (Int8(-sys.spins[i]),)
 # the toy serves the unnamed default coordinate :x (and :E, the same thing here)
 MonteCarloX.delta_observable(sys::ToyParamagnet, ::Val{:x}, i, s_new) =
@@ -33,7 +34,7 @@ end
         affected = (s, i) -> (),
         apply! = (s, i, state) -> (s.value = state; nothing),
     )
-    sampler = Gillespie(MersenneTwister(3))
+    sampler = KineticSampler(MersenneTwister(3))
     _, event = step!(sampler, source)
     modify!(source, event, time(sampler))
     @test sys.value == -1
@@ -51,7 +52,7 @@ end
         n_reactions = 2,
         apply! = (s, r, t) -> (s.value += r == 1 ? 1 : -1; nothing),
     )
-    sampler = Gillespie(MersenneTwister(4))
+    sampler = KineticSampler(MersenneTwister(4))
     _, event = step!(sampler, reactions)
     modify!(reactions, event, time(sampler))
     @test model.value in (-1, 1)
@@ -63,7 +64,7 @@ end
     # advance!: the generator is an ordinary event source; observe! sees the pre-jump state.
     sys = ToyParamagnet(ones(Int8, N), h)
     src = SiteEvents(sys, NFoldRates(β=β))
-    sampler = Gillespie(MersenneTwister(1))
+    sampler = KineticSampler(MersenneTwister(1))
     advance!(sampler, src, 100.0; modify! = modify!)                    # thermalize
     acc = zeros(2)                                                   # Σ m·Δt, t_prev
     advance!(sampler, src, 5_000.0;
@@ -75,7 +76,7 @@ end
     # Manual loop: the standard KMC pair, state untouched between step! and modify!.
     sys2 = ToyParamagnet(ones(Int8, N), h)
     src2 = SiteEvents(sys2, NFoldRates(BoltzmannEnsemble(β=β); balance=GlauberBalance()))
-    sampler2 = Gillespie(MersenneTwister(2))
+    sampler2 = KineticSampler(MersenneTwister(2))
     m_dt, t_prev, events_ok = 0.0, 0.0, true
     for _ in 1:200_000
         t, event = step!(sampler2, src2)
@@ -94,7 +95,7 @@ end
     sys3 = ToyParamagnet(ones(Int8, N), h)
     src3 = SiteEvents(sys3, (s, i, x) -> μ)
     @test total_rate(src3) ≈ μ * N
-    sampler3 = Gillespie(MersenneTwister(3))
+    sampler3 = KineticSampler(MersenneTwister(3))
     accm = zeros(2)
     advance!(sampler3, src3, 2_000.0;
              modify! = modify!,
@@ -121,7 +122,7 @@ MonteCarloX.modify!(sys::MMInfinityQueue, r::Int, t) =
     λ, μ = 2.0, 0.25                                                 # stationary ⟨N⟩ = λ/μ = 8
     sys = MMInfinityQueue(0, λ, μ)
     src = ReactionEvents(sys, (s, r) -> r == 1 ? s.λ : s.μ * s.N)
-    sampler = Gillespie(MersenneTwister(7))
+    sampler = KineticSampler(MersenneTwister(7))
     advance!(sampler, src, 50.0; modify! = modify!)                      # thermalize
     acc = zeros(2)
     advance!(sampler, src, 20_000.0;
@@ -141,11 +142,16 @@ end
 @testset "select! (heat bath over the site interface)" begin
     β, h, N = 0.7, 0.8, 64
     sys = ToyParamagnet(ones(Int8, N), h)
-    sampler = HeatBathSampler(MersenneTwister(11), BoltzmannEnsemble(β=β))
+    lw = BoltzmannEnsemble(β=β)
+    # the system solves its own conditional: both local states, the current one at Δ = 0
+    local_states(sys, i) = (sys.spins[i], Int8(-sys.spins[i]))
+    conditional(sys, i) = heat_bath_logweights(lw, (0.0, delta_observable(sys, Val(:E), i,
+                                                                         Int8(-sys.spins[i]))))
+    sampler = GibbsSampler(MersenneTwister(11), conditional)
     heat_bath_update!(sampler, sys) = begin                              # the MCMC template:
         i = rand(sampler.rng, 1:nsites(sys))                             # pick, decide, apply
-        s_new = select!(sampler, sys, i)
-        s_new === nothing || modify!(sys, i, s_new)
+        s_new = local_states(sys, i)[select!(sampler, sys, i)]
+        s_new == sys.spins[i] || modify!(sys, i, s_new)                  # null move: nothing to do
     end
     for _ in 1:20_000                                                # thermalize
         heat_bath_update!(sampler, sys)
@@ -158,13 +164,14 @@ end
     @test abs(m_sum / nsamp / N - (-tanh(β * h))) < 0.02
     @test sampler.steps == 220_000
 
-    # decide-only contract: select! returns the drawn state (or nothing) and does NOT modify
+    # decide-only contract: select! returns an index and does NOT modify
     s_before = copy(sys.spins)
-    rets = [select!(sampler, sys, rand(sampler.rng, 1:N)) for _ in 1:200]
+    sites = [rand(sampler.rng, 1:N) for _ in 1:200]
+    rets = [select!(sampler, sys, i) for i in sites]
     @test sys.spins == s_before
-    @test all(r -> r === nothing || r isa Int8, rets)
-    @test any(isnothing, rets) && any(!isnothing, rets)
+    @test all(k -> k in (1, 2), rets)
+    @test any(==(1), rets) && any(==(2), rets)    # the current state and a flip both come up
 
-    # the shift trick needs linearity: nonlinear ensembles are refused at construction
-    @test_throws ArgumentError HeatBathSampler(MersenneTwister(12), FunctionLogWeight(x -> -x^2))
+    # the conditional is formed from differences, so it needs a linear log-weight
+    @test_throws ArgumentError heat_bath_logweights(FunctionLogWeight(x -> -x^2), (0.0, 1.0))
 end

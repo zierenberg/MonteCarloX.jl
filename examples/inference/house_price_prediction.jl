@@ -64,7 +64,7 @@ nothing #hide
 
 function run_metropolis(logposterior; seed=2026, Δ=0.05)
     rng     = Xoshiro(seed)
-    mcmc     = MetropolisHastingsSampler(rng, logposterior)
+    mcmc     = MetropolisSampler(rng, logposterior)
     θ       = [rand(rng, prior_β0), rand(rng, prior_β1), rand(rng, prior_logσ)]
     samples = [Float64[] for _ in 1:3]
     for _ in 1:burn_in

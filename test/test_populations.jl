@@ -11,7 +11,7 @@ function _ensure_mpi_init()
 end
 
 _mh(seed, β) = MetropolisSampler(MersenneTwister(seed), BoltzmannEnsemble(β = β))
-_muca(seed, bins) = MetropolisHastingsSampler(MersenneTwister(seed), MulticanonicalEnsemble(bins))
+_muca(seed, bins) = MetropolisSampler(MersenneTwister(seed), MulticanonicalEnsemble(bins))
 
 # A stand-in system: just a coordinate the exchange can read.
 mutable struct Coord
@@ -280,7 +280,7 @@ function test_wham_population()
     spectrum = -20:2:20
     lng(e) = -0.004 * e^2
     wins = split_domain(spectrum, 3, 0.5)
-    smps = [MetropolisHastingsSampler(MersenneTwister(w),
+    smps = [MetropolisSampler(MersenneTwister(w),
                 WangLandauEnsemble(wins[w]; boundary = NegInfBoundary())) for w in 1:3]
     pop = Population(ThreadsBackend(), smps)
 

@@ -9,12 +9,12 @@ function test_multicanonical_accept_and_reset()
     bins = 0.0:1.0:4.0
 
     # default RNG constructor
-    sampler_default = MetropolisHastingsSampler(Random.default_rng(), MulticanonicalEnsemble(bins))
+    sampler_default = MetropolisSampler(Random.default_rng(), MulticanonicalEnsemble(bins))
     pass &= check(sampler_default.rng === Random.GLOBAL_RNG, "default RNG is GLOBAL_RNG\n")
 
     # flat weights: acceptance rate should be 1.0
     rng = MersenneTwister(42)
-    sampler = MetropolisHastingsSampler(rng, MulticanonicalEnsemble(bins))
+    sampler = MetropolisSampler(rng, MulticanonicalEnsemble(bins))
 
     step = 0.1
     function update!(x::Float64, sampler::AbstractMarkovChainSampler)::Float64
@@ -39,7 +39,7 @@ function test_multicanonical_accept_and_reset()
     pass &= check(accept!(sampler, 2.0 => 10.0) == false, "out-of-bounds proposal rejected\n")
 
     # ... and throws under an explicit ErrorBoundary, leaving the chain untouched
-    strict = MetropolisHastingsSampler(MersenneTwister(42),
+    strict = MetropolisSampler(MersenneTwister(42),
                                        MulticanonicalEnsemble(bins; boundary=ErrorBoundary()))
     accept!(strict, 2.0 => 2.5)
     steps_before = strict.steps
@@ -60,7 +60,7 @@ function test_multicanonical_weight_update()
     pass = true
 
     bins = 0.0:1.0:4.0
-    sampler = MetropolisHastingsSampler(rng, MulticanonicalEnsemble(bins))
+    sampler = MetropolisSampler(rng, MulticanonicalEnsemble(bins))
 
     # in-place weight update from histogram
     w_before = copy(values(logweight(sampler)))
@@ -92,7 +92,7 @@ end
 
 function test_multicanonical_set_logweight()
     bins = 0.0:1.0:6.0
-    sampler = MetropolisHastingsSampler(Random.default_rng(), MulticanonicalEnsemble(bins))
+    sampler = MetropolisSampler(Random.default_rng(), MulticanonicalEnsemble(bins))
     pass = true
 
     # set! on ensemble synchronizes d_logweight
@@ -392,7 +392,7 @@ function test_sampled_mask()
 
     bins = 0:1:10
     rng = MersenneTwister(42)
-    sampler = MetropolisHastingsSampler(rng, MulticanonicalEnsemble(bins))
+    sampler = MetropolisSampler(rng, MulticanonicalEnsemble(bins))
     ens = logweight(sampler)
     reached(lw) = centers(lw)[sampled(lw)]       # the replacement for sampled_range
 

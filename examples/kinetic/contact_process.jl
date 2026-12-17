@@ -71,7 +71,7 @@ measure_times = collect(0.0:dt_step:T);
 # ## Run simulation
 
 sys = ContactProcess(N, p, mu, lambda, h; initial="empty", seed=42)
-kmc = Gillespie(Xoshiro(42))
+kmc = KineticSampler(Xoshiro(42))
 
 measurements = Measurements((activity = (s -> sum(s.neurons)),),
     measure_times,

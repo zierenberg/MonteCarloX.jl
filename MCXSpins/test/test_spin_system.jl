@@ -276,7 +276,7 @@ end
     sampler = MetropolisSampler(MersenneTwister(1), BoltzmannEnsemble(β = 0.4))
     @test_throws ErrorException cluster_update!(IsingSystem([4, 4]; h = 0.3), sampler, Wolff())
 
-    nonlinear = MetropolisHastingsSampler(MersenneTwister(1), FunctionLogWeight(x -> -x^2))
+    nonlinear = MetropolisSampler(MersenneTwister(1), FunctionLogWeight(x -> -x^2))
     @test_throws ArgumentError cluster_update!(IsingSystem([4, 4]), nonlinear, Wolff())
     @test_throws ArgumentError cluster_update!(IsingSystem([4, 4]), nonlinear, SwendsenWang())
 end
@@ -357,7 +357,7 @@ end
     nsys = IsingSystem([4, 4])
     init!(nsys, :random, rng=MersenneTwister(45))
     src = SiteEvents(nsys, NFoldRates(β=βn))
-    sampler = Gillespie(MersenneTwister(46))
+    sampler = KineticSampler(MersenneTwister(46))
     advance!(sampler, src, 500.0; modify! = modify!)                            # thermalize
     acc = zeros(2)                                                          # Σ e·Δt, t_prev
     advance!(sampler, src, 40_000.0;
@@ -406,17 +406,17 @@ end
                 @test value in candidates
                 @test Set(alternatives) == setdiff(Set(candidates), Set((value,)))
                 @test delta_observable(sys, Val(:E), 1, value) == 0
-                result = conditional(sys, 1)
-                @test result.states == (value, alternatives...)
-                @test result.logweight == map(s -> -0.5 * delta_observable(sys, Val(:E), 1, s), result.states)
+                ws = conditional(sys, 1)                 # log-weights ordered like `candidates`
+                @test ws == map(s -> -0.5 * delta_observable(sys, Val(:E), 1, s), candidates)
+                @test ws[findfirst(==(value), candidates)] == 0      # the current state's entry
             end
             sampler = GibbsSampler(MersenneTwister(32), conditional)
             run_flips!(sys, sampler, 10_000)
             @test steps(sampler) == 10_000
             @test energy(sys) ≈ energy(sys; full=true)
             @test magnetization(sys) == sum(sys.spins)
-            always_same = GibbsSampler(MersenneTwister(33),
-                (s, i) -> (states=(s.spins[i],), logweight=(0.0,)))
+            always_same = GibbsSampler(MersenneTwister(33),      # only the current state carries weight
+                (s, i) -> map(v -> v == s.spins[i] ? 0.0 : -Inf, states(s.spintype)))
             before = copy(sys.spins)
             run_flips!(sys, always_same, 100)
             @test sys.spins == before

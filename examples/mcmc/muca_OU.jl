@@ -153,7 +153,7 @@ end
 
 ## multicanonical with flat weights
 sys_muca0 = OUTrajectory(Xoshiro(123); x0 = x0, μ = μ, D = D, θ = θ, dt = dt, T = T)
-mcmc_muca0 = MetropolisHastingsSampler(Xoshiro(100), MulticanonicalEnsemble(bins_T))
+mcmc_muca0 = MetropolisSampler(Xoshiro(100), MulticanonicalEnsemble(bins_T))
 meas_muca0 = Measurements((x_T = x_T => fit(Histogram, [], bins_T),))
 sweep!(sys_muca0, mcmc_muca0, n_therm)
 measured_sweeps!(sys_muca0, mcmc_muca0, meas_muca0, n_muca)
@@ -161,7 +161,7 @@ dist_flat = density(meas_muca0[:x_T].data.weights)
 
 ## multicanonical iteration
 sys_iter = OUTrajectory(Xoshiro(42); x0 = x0, μ = μ, D = D, θ = θ, dt = dt, T = T)
-mcmc_iter = MetropolisHastingsSampler(Xoshiro(42), MulticanonicalEnsemble(bins_T))
+mcmc_iter = MetropolisSampler(Xoshiro(42), MulticanonicalEnsemble(bins_T))
 x_left  = first(bins_T) + std_T
 x_right = last(bins_T)  - std_T
 cs      = centers(logweight(mcmc_iter))

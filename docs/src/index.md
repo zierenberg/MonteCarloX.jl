@@ -70,9 +70,9 @@ from Markov-chain decisions:
   [`ImportanceSampling`](@ref), [`RejectionSampling`](@ref).
 - **Accept** ([`AbstractAcceptSampler`](@ref)) — propose, then accept or reject a chain move:
   [`MetropolisSampler`](@ref), [`GlauberSampler`](@ref),
-  [`MetropolisHastingsSampler`](@ref).
+  [`AcceptSampler`](@ref).
 - **Select** ([`AbstractSelectSampler`](@ref)) — choose among outcomes, never rejecting:
-  [`HeatBathSampler`](@ref), [`Gillespie`](@ref).
+  [`GibbsSampler`](@ref), [`KineticSampler`](@ref).
 
 [`accept!`](@ref) takes what your move can cheaply report:
 

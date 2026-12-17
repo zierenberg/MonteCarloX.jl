@@ -18,7 +18,7 @@
 #   • intrinsic dynamics — write the physics directly (infection/recovery rates, …);
 #   • sampling — [`NFoldRates`](@ref)`(ensemble; balance)`: the Bortz–Kalos–Lebowitz n-fold
 #     way, i.e. rejection-free {Metropolis|Glauber} dynamics. The n-fold way IS a Gillespie
-#     algorithm: Gillespie's clock over balance-induced local-transition rates.
+#     algorithm: the kinetic sampler's clock over balance-induced local-transition rates.
 #
 # Existing model packages can use the optional site adapter names. Custom models can instead
 # pass n_sites, alternatives, affected, apply!, and (for NFoldRates) change callables.
@@ -33,7 +33,7 @@ Rate rule of the n-fold way (Bortz–Kalos–Lebowitz): the event `(i, s_new)` g
 
 — the same balance function the Metropolis/Glauber accept step applies in discrete time,
 read as a continuous-time rate. Sampling with `SiteEvents(sys, NFoldRates(BoltzmannEnsemble(β=β)))` under
-`Gillespie` is therefore rejection-free {Metropolis|Glauber} dynamics: time averages equal
+a kinetic sampler is therefore rejection-free {Metropolis|Glauber} dynamics: time averages equal
 the ensemble averages of the embedded chain. Linear ensembles only.
 
 `change(sys, observable, i, s_new)` supplies the observable difference. The default uses the
@@ -74,7 +74,7 @@ Event generator over the local transitions of `sys`: events are `(i, s_new)` pai
 source:
 
     src = SiteEvents(sys, NFoldRates(β=β))
-    advance!(Gillespie(rng), src, total_time; modify! = modify!, observe!)
+    advance!(KineticSampler(rng), src, total_time; modify! = modify!, observe!)
 
 The generator maintains its rates itself (in an [`EventRateTree`](@ref)). By default it uses the
 optional `local_alternatives`, `partners`, `nsites`, and `modify!` adapter names. Supply

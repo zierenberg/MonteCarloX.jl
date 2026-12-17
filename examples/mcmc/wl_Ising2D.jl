@@ -54,7 +54,7 @@ nothing # hide
 if rerun || !isfile(lw_file)                                    # hide
 sys = IsingSystem([L, L])
 init!(sys, :random, rng = Xoshiro(1000))
-mcmc = MetropolisHastingsSampler(Xoshiro(1000), WangLandauEnsemble(E; logf = 1.0))
+mcmc = MetropolisSampler(Xoshiro(1000), WangLandauEnsemble(E; logf = 1.0))
 ens = logweight(mcmc)
 values(ens)[.!finite] .= -Inf      # no state has this energy: forbid it, do not merely skip it
 

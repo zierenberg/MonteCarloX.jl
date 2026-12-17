@@ -62,7 +62,7 @@ dx_short = 0.1
 dx_long  = mean(sys.env.L) / 4
 
 E_min, E_max = e_min * N, e_max * N
-mcmc = MetropolisHastingsSampler(Xoshiro(42), MulticanonicalEnsemble(E_min - N:dE:E_max + N))
+mcmc = MetropolisSampler(Xoshiro(42), MulticanonicalEnsemble(E_min - N:dE:E_max + N))
 ens = logweight(mcmc)
 rt  = Roundtrips(E_min, E_max)
 set_values!(ens, E -> -E / T_max)

@@ -11,10 +11,11 @@ end
 function test_checkpoint_restore_importance_sampling()
     pass = true
 
+    heat_bath_two_state(state, i) = heat_bath_logweights(BoltzmannEnsemble(β = 0.5), (0.0, -1.0))
     for (name, sampler) in [
-        ("MarkovChainMonteCarlo", MetropolisHastingsSampler(MersenneTwister(1), x -> -0.5x^2)),
+        ("MarkovChainMonteCarlo", MetropolisSampler(MersenneTwister(1), x -> -0.5x^2)),
         ("Metropolis",         MetropolisSampler(MersenneTwister(2), BoltzmannEnsemble(β=0.5))),
-        ("HeatBath",   HeatBathSampler(MersenneTwister(3), BoltzmannEnsemble(β=0.5))),
+        ("Gibbs",      GibbsSampler(MersenneTwister(3), heat_bath_two_state)),
     ]
         sampler.steps = 100
         hasproperty(sampler, :accepted) && (sampler.accepted = 42)
@@ -39,7 +40,7 @@ function test_checkpoint_restore_ensembles()
     pass = true
 
     # Multicanonical ensemble: logweight + histogram
-    muca_sampler = MetropolisHastingsSampler(MersenneTwister(2), MulticanonicalEnsemble(0:10))
+    muca_sampler = MetropolisSampler(MersenneTwister(2), MulticanonicalEnsemble(0:10))
     ens_muca = logweight(muca_sampler)
     values(logweight(ens_muca)) .= 0:10
     values(MonteCarloX.histogram(ens_muca)) .= 2 .* (0:10)
@@ -51,7 +52,7 @@ function test_checkpoint_restore_ensembles()
     finalize!(ckpt)
 
     # WangLandau ensemble: logweight + logf
-    wl_sampler = MetropolisHastingsSampler(MersenneTwister(3), WangLandauEnsemble(0:5; logf=2.0))
+    wl_sampler = MetropolisSampler(MersenneTwister(3), WangLandauEnsemble(0:5; logf=2.0))
     ens_wl = logweight(wl_sampler)
     values(logweight(ens_wl)) .= [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
     set_gain!(ens_wl, 1.5)
@@ -66,7 +67,7 @@ function test_checkpoint_restore_ensembles()
 end
 
 function test_checkpoint_restore_kmc()
-    sampler = Gillespie(MersenneTwister(5))
+    sampler = KineticSampler(MersenneTwister(5))
     sampler.steps = 42
     set_time!(sampler, 3.14)
 
@@ -82,7 +83,7 @@ end
 
 function test_checkpoint_override()
     rng = MersenneTwister(7)
-    sampler = MetropolisHastingsSampler(rng, x -> -x^2)
+    sampler = MetropolisSampler(rng, x -> -x^2)
 
     file = _tmp_checkpoint_file("override")
     ckpt = init_checkpoint(file, (sampler=sampler, sweep=0))
@@ -100,7 +101,7 @@ end
 function test_deterministic_restart()
     # Reference: single uninterrupted run of 2000 steps
     rng_ref = MersenneTwister(42)
-    sampler_ref = MetropolisHastingsSampler(rng_ref, x -> -0.5x^2)
+    sampler_ref = MetropolisSampler(rng_ref, x -> -0.5x^2)
     x_ref   = 0.0
     step    = 1.0
     samples_ref = Float64[]
@@ -112,7 +113,7 @@ function test_deterministic_restart()
 
     # Checkpointed run: 1000 steps -> checkpoint -> restore -> 1000 more
     rng_chk = MersenneTwister(42)
-    sampler_chk = MetropolisHastingsSampler(rng_chk, x -> -0.5x^2)
+    sampler_chk = MetropolisSampler(rng_chk, x -> -0.5x^2)
     x_chk   = 0.0
     for _ in 1:1000
         x_new = x_chk + randn(sampler_chk.rng) * step
@@ -127,7 +128,7 @@ function test_deterministic_restart()
                                    steps=sampler_chk.steps, accepted=sampler_chk.accepted, sweep=1000))
 
     ckpt2 = restore_checkpoint(file)
-    sampler_chk = MetropolisHastingsSampler(ckpt2.rng, x -> -0.5x^2)
+    sampler_chk = MetropolisSampler(ckpt2.rng, x -> -0.5x^2)
     sampler_chk.steps    = ckpt2.steps
     sampler_chk.accepted = ckpt2.accepted
     x_chk   = ckpt2.x

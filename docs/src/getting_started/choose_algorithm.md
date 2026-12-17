@@ -12,8 +12,8 @@ model interface.
 | Independent target samples are required and a global bound exists | proposal–target envelope | `RejectionSampling` | `sample!(sampler, n)` |
 | A model proposes one state transition | fixed or adaptive log-weight | accept sampler | `accept!(sampler, old => new)` |
 | A valid conditional is available | conditional | `GibbsSampler` | `select!(sampler, state, i)` |
-| Discrete local candidates are available | linear log-weight or explicit candidate weights | `HeatBathSampler` / `GibbsSampler` | `select!(sampler, ...)` |
-| The model defines event rates | rates | `Gillespie` | `step!(sampler, rates)` |
+| Discrete local candidates are available | candidate log-weights, e.g. `heat_bath_logweights` | `GibbsSampler` | `select!(sampler, ...)` |
+| The model defines event rates | rates | `KineticSampler` | `step!(sampler, rates)` |
 | Several chains need exchange or pooled adaptation | member targets and samplers | `Population` | `with_parallel`, `exchange!`, or collectives |
 
 ## Independent sampling

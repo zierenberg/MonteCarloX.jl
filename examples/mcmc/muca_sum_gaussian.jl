@@ -111,7 +111,7 @@ sweep!(sys, mcmc, n; kwargs...) = (for _ in 1:n; update!(sys, mcmc; kwargs...); 
 
 ## multicanonical with flat weights
 sys_muca0 = SumGaussianRVs(Xoshiro(23), N; μ = μ, σ = σ)
-mcmc_muca0 = MetropolisHastingsSampler(Xoshiro(100), MulticanonicalEnsemble(bins_sum; init = 0.0))
+mcmc_muca0 = MetropolisSampler(Xoshiro(100), MulticanonicalEnsemble(bins_sum; init = 0.0))
 sweep!(sys_muca0, mcmc_muca0, n_therm)
 reset!(mcmc_muca0)
 sweep!(sys_muca0, mcmc_muca0, n_muca)
@@ -119,7 +119,7 @@ dist_flat = density(Histogram(mcmc_muca0).weights)
 
 ## multicanonical initialised with the known log-PDF plus linear boundary tails
 sys_known = SumGaussianRVs(Xoshiro(42), N; μ = μ, σ = σ)
-mcmc_known = MetropolisHastingsSampler(Xoshiro(42), MulticanonicalEnsemble(bins_sum))
+mcmc_known = MetropolisSampler(Xoshiro(42), MulticanonicalEnsemble(bins_sum))
 lw        = logweight(mcmc_known)
 cs        = centers(lw)
 set_values!(lw, (first(cs), last(cs)), x -> -logpdf(pdf_sum, x))
@@ -134,7 +134,7 @@ dist_known = density(Histogram(mcmc_known).weights)
 
 ## multicanonical iteration from flat weights
 sys_iter = SumGaussianRVs(Xoshiro(42), N; μ = μ, σ = σ)
-mcmc_iter = MetropolisHastingsSampler(Xoshiro(42), MulticanonicalEnsemble(bins_sum))
+mcmc_iter = MetropolisSampler(Xoshiro(42), MulticanonicalEnsemble(bins_sum))
 lw_iter  = logweight(mcmc_iter)
 cs_iter  = centers(lw_iter)
 i_left   = searchsortedfirst(cs_iter, first(bins_sum) + std_sum)

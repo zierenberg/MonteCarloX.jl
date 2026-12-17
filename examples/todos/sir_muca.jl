@@ -66,7 +66,7 @@ function muca_iteration!(hist, logW, sys, t, num_updates; updates_therm=1000, se
         sys.I = sys.I
         sys.R = 0
         
-        mcmc = Gillespie(MersenneTwister(seed_dynamics + i))
+        mcmc = KineticSampler(MersenneTwister(seed_dynamics + i))
         advance!(mcmc, sys, t; modify! = modify!)
         
         new_I = sys.I

@@ -32,7 +32,7 @@ if rerun || !isfile(lw_file)                                    # hide
 E   = centers(logdos_exact_ising2D(L))
 sys = IsingSystem([L, L])
 init!(sys, :random, rng = Xoshiro(1000))
-mcmc = MetropolisHastingsSampler(Xoshiro(1000), MulticanonicalEnsemble(E))
+mcmc = MetropolisSampler(Xoshiro(1000), MulticanonicalEnsemble(E))
 
 W = zeros(length(E), n_iter)     # log-weights after each iteration
 H = zeros(length(E), n_iter)     # recorded histogram of each iteration
@@ -111,7 +111,7 @@ E_bins       = centers(logdos_exact_ising2D(L))                 # hide
 if Threads.nthreads() > 1 && (rerun || !isfile(threads_file))      # hide
 backend  = init(:threads)
 nreplicas = size(backend)                              # one replica per worker, our choice
-chains = [MetropolisHastingsSampler(Xoshiro(1000 + i), MulticanonicalEnsemble(E_bins))
+chains = [MetropolisSampler(Xoshiro(1000 + i), MulticanonicalEnsemble(E_bins))
             for i in distribute(nreplicas, backend)]
 sys_list = [init!(IsingSystem([L, L]), :random; rng = mcmc.rng) for mcmc in chains]
 pop      = Population(backend, chains, sys_list)
@@ -144,7 +144,7 @@ mpi_file = joinpath(datadir, "muca_Ising2D_mpi.tsv")               # hide
 if get(ENV, "MCX_MPI", "0") == "1" && (rerun || !isfile(mpi_file)) # hide
 backend  = init(:MPI)
 nreplicas = size(backend) # here we choose nreplicas=size(backend) so each rank has one replica
-chains = [MetropolisHastingsSampler(Xoshiro(1000 + i - 1), MulticanonicalEnsemble(E_bins))
+chains = [MetropolisSampler(Xoshiro(1000 + i - 1), MulticanonicalEnsemble(E_bins))
             for i in distribute(nreplicas, backend)]
 sys_list = [init!(IsingSystem([L, L]), :random; rng = mcmc.rng) for mcmc in chains]
 pop      = Population(backend, chains, sys_list)

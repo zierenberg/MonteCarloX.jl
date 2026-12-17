@@ -53,7 +53,7 @@ This route currently uses the general select and kinetic machinery. For example,
 process may expose event rates:
 
 ```julia
-sampler = Gillespie(rng)
+sampler = KineticSampler(rng)
 new_time, event = step!(sampler, model_specific_rates(network))
 isnothing(event) || model_specific_apply_spike!(network, event, new_time)
 ```

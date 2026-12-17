@@ -84,9 +84,41 @@ end
 # interface — no logweight in this package). Same site-primitive/random-wrapper split as
 # above: the primitive decides, this update applies (raw-state modify!).
 
+"""
+    HeatBathConditional(logweight)
+
+The local conditional of a discrete [`SpinSystem`](@ref): the log-weights of **every** state of
+a site, its current one included, whose change is zero. Linear log-weights only, since the
+conditional is formed from differences.
+"""
+struct HeatBathConditional{LW}
+    logweight::LW
+end
+
+function HeatBathConditional(lw)
+    weight = MonteCarloX._as_logweight(lw)
+    assert_linear(weight, "heat bath")
+    return HeatBathConditional{typeof(weight)}(weight)
+end
+
+@inline function (conditional::HeatBathConditional)(sys::SpinSystem{<:Any, <:Spin}, i)
+    obs = Val(observable(conditional.logweight))
+    changes = map(s -> MonteCarloX.delta_observable(sys, obs, i, s), states(sys.spintype))
+    return heat_bath_logweights(conditional.logweight, changes)
+end
+
+"""
+    HeatBathSampler(rng, logweight)
+
+Single-site heat bath: a `GibbsSampler` over a [`HeatBathConditional`](@ref). `select!` returns
+an index into `states(sys.spintype)`, which `spin_flip!` maps back to a spin value.
+"""
+HeatBathSampler(rng::AbstractRNG, lw) = GibbsSampler(rng, HeatBathConditional(lw))
+
+# The index `select!` returns indexes this system's local state list, in its own order.
 @inline function spin_flip!(sys::SpinSystem{<:Any, <:Spin}, sampler::AbstractSelectSampler, site::Integer)
-    s_new = select!(sampler, sys, site)
-    (s_new === nothing || s_new == sys.spins[site]) || modify!(sys, site, s_new)
+    s_new = @inbounds states(sys.spintype)[select!(sampler, sys, site)]
+    s_new == @inbounds(sys.spins[site]) || modify!(sys, site, s_new)
     return nothing
 end
 

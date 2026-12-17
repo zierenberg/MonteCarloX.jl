@@ -6,7 +6,7 @@ include(joinpath(@__DIR__, "..", "defaults.jl"))    #src
 
 # # SIR with Heterogeneous Infectiousness (Lloyd-Smith et al., Nature 2005)
 #
-# Reproduction of Fig. 2a–b via a **contact process** (continuous-time Gillespie
+# Reproduction of Fig. 2a–b via a **contact process** (continuous-time KineticSampler
 # SIR) in the branching-process limit ``S \approx N \gg 1``.
 #
 # Each infector ``i`` draws an individual transmission rate
@@ -28,7 +28,7 @@ using MonteCarloX
 # ## System definition
 #
 # The RNG is stored in the system so that `modify!` draws (random infector
-# removal, new λ) use the same controlled stream as the Gillespie clock.
+# removal, new λ) use the same controlled stream as the KineticSampler clock.
 
 mutable struct SIRHetero
     rng        :: Xoshiro
@@ -78,7 +78,7 @@ end
 
 function run_trajectory(rng, R0, k, mu, threshold; T_max=100_000.0)
     sys = SIRHetero(rng, R0, k, mu)
-    mcmc = Gillespie(rng)
+    mcmc = KineticSampler(rng)
     total = 1
     while true
         t, event = step!(mcmc, sys.rates)

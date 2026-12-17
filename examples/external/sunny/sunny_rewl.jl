@@ -82,7 +82,7 @@ function run_rewl_mcx(backend = init(:threads))
     domain = (-2 * L^2):4:(2 * L^2)
     subdomains = split_domain(domain, n_wins, win_overlap)
     pop = Population(backend, n_wins) do w
-        mcmc = MetropolisHastingsSampler(Xoshiro(SEED + w),
+        mcmc = MetropolisSampler(Xoshiro(SEED + w),
                                           WangLandauEnsemble(subdomains[w]; boundary = NegInfBoundary()))
         (mcmc, init!(IsingSystem([L, L]), :random; rng = mcmc.rng))
     end

@@ -27,7 +27,7 @@ lattice), a `SimpleGraph`, or a sparse J_ij matrix:
 # Updates
 `spin_flip!` (Metropolis/Glauber/heat bath), `cluster_update!` (`Wolff`, `SwendsenWang` schemes),
 `spin_exchange!` (Kawasaki); the composed systems implement the core local-states interface,
-so `SiteEvents(sys, NFoldRates(β=β))` under `Gillespie` gives the n-fold way out of the box.
+so `SiteEvents(sys, NFoldRates(β=β))` under `KineticSampler` gives the n-fold way out of the box.
 
 # Observables
 `energy`, `magnetization`, `structure_factor`, `correlation_length`
@@ -45,6 +45,8 @@ using MonteCarloX: AbstractAcceptSampler,
                    BinnedObject,
                    accept!,
                    select!,
+                   GibbsSampler,
+                   heat_bath_logweights,
                    logweight,
                    islinear,
                    logistic
@@ -126,7 +128,9 @@ export  structure_factor,
 # -- Updates -------------------------------------------------------------------------
 
 include("updates/spin_flip.jl")
-export  spin_flip!
+export  spin_flip!,
+        HeatBathSampler,
+        HeatBathConditional
 
 include("updates/cluster_update.jl")
 export  cluster_update!,

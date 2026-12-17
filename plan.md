@@ -31,6 +31,29 @@ been run by hand (4-rank MPI / `-t 4`). Wang–Landau, cluster updates, `NFoldRa
 
 ## TODO
 
+### 0b. Revisit the kinetic source: store the function, not the source
+
+`KineticSampler` holds an optional `source`, which the model may mutate in place — two owners of
+one handler. The cleaner shape is to hold `sys -> source` (the `event_source` protocol as a
+callable), matching how `AcceptSampler` holds a log-weight and `GibbsSampler` a conditional; the
+blocker is dispatch, since `step!(sampler, x)` resolves `x` by type and a system argument would
+need an `::Any` fallback. Settle it against a real example whose source must be rebuilt per step
+rather than in the abstract.
+
+### 0. Amortize the local conditional in MCXSpins  *(enabled by the index protocol)*
+
+`HeatBathConditional` calls `delta_observable` once per local state, and
+`delta(t::PairInteraction, spins, i, s_new)` recomputes `partner_sum` each time — so an Ising
+flip walks the neighbourhood twice, Blume-Capel three times, a Potts-like type `q` times. The
+physics needs one walk: `Δ_s = (s - s_cur) · Σ_j s_j`, then a multiply per candidate. Measured
+now (`select!` alone, allocation-free): 11.5 ns per Ising site, 26.4 ns per Blume-Capel site.
+
+Needs an interaction-level primitive — a per-site partner sum shared across terms — beside the
+existing per-candidate `delta`. Only the system can do this, which is why it became possible when
+the conditional moved to MCXSpins: MonteCarloX used to ask for each candidate separately. No
+MonteCarloX API changes; `benchmarks/regression.jl` and `mcmc_Ising2D.jl` time this path.
+
+
 ### 1. System-side observable hooks  *(built 2026-12-05/06 — uncommitted, needs review)*
 
 **Settled shape: the move owns the delta rules, MonteCarloX owns nothing about moves.**

@@ -40,14 +40,14 @@ end
 function test_accept_is_allocation_free()
     pass = true
     cases = (
-        ("linear, delta",      MetropolisHastingsSampler(Xoshiro(1), BoltzmannEnsemble(β = 0.5)), -1.0),
-        ("linear, pair",       MetropolisHastingsSampler(Xoshiro(1), BoltzmannEnsemble(β = 0.5)), 1.0 => 2.0),
-        ("composite, 1 obs",   MetropolisHastingsSampler(Xoshiro(1),
+        ("linear, delta",      MetropolisSampler(Xoshiro(1), BoltzmannEnsemble(β = 0.5)), -1.0),
+        ("linear, pair",       MetropolisSampler(Xoshiro(1), BoltzmannEnsemble(β = 0.5)), 1.0 => 2.0),
+        ("composite, 1 obs",   MetropolisSampler(Xoshiro(1),
                                    BoltzmannEnsemble(:E; β = 0.5) + LinearLogWeight(:E, -0.2)), 1.0 => 2.0),
-        ("multicanonical",     MetropolisHastingsSampler(Xoshiro(1), MulticanonicalEnsemble(0:1.0:100)), 50.0 => 51.0),
-        ("Wang-Landau",        MetropolisHastingsSampler(Xoshiro(1), WangLandauEnsemble(0:1.0:100)), 50.0 => 51.0),
-        ("SAMC",               MetropolisHastingsSampler(Xoshiro(1), SAMCEnsemble(0:1.0:100)), 50.0 => 51.0),
-        ("deltas, 2 obs",      MetropolisHastingsSampler(Xoshiro(1),
+        ("multicanonical",     MetropolisSampler(Xoshiro(1), MulticanonicalEnsemble(0:1.0:100)), 50.0 => 51.0),
+        ("Wang-Landau",        MetropolisSampler(Xoshiro(1), WangLandauEnsemble(0:1.0:100)), 50.0 => 51.0),
+        ("SAMC",               MetropolisSampler(Xoshiro(1), SAMCEnsemble(0:1.0:100)), 50.0 => 51.0),
+        ("deltas, 2 obs",      MetropolisSampler(Xoshiro(1),
                                    BoltzmannEnsemble(:E_pair; β = 0.5) + MulticanonicalEnsemble(:M2, 0:1.0:100)),
                                (E_pair = -1.0, M2 = 50.0 => 51.0)),
     )
@@ -61,7 +61,7 @@ end
 @testset "Performance contract" begin
     @test test_terms_are_a_tuple()
     @test test_accept_is_allocation_free()
-    conditional(s, i) = (states=(-1, 1), logweight=(-0.44 * s[i], 0.44 * s[i]))
+    conditional(s, i) = (-0.44 * s[i], 0.44 * s[i])
     gibbs = GibbsSampler(Xoshiro(1), conditional)
     @test allocs(select!, gibbs, [1, -1], 1) == 0
 end

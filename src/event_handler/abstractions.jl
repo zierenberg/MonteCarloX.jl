@@ -47,3 +47,79 @@ abstract type AbstractEventHandlerRate{T} <: AbstractEventHandler{T} end
 function Base.getindex(event_handler::AbstractEventHandlerRate, index::Int64)
     return event_handler.list_rate[index]
 end
+
+#### Sampling a source ####
+
+"""
+    total_rate(source) -> Float64
+
+Total event rate ΣR of an event source: a plain rate vector or an `AbstractEventHandlerRate`
+(list handlers sum their rate list; `EventRateTree` reads its Fenwick root).
+"""
+total_rate(rates::AbstractVector) = sum(rates)
+total_rate(event_handler::AbstractEventHandlerRate) = sum(event_handler.list_rate)
+
+"""
+    next_event(rng, rates::AbstractVector) -> Int
+
+Draw one event index proportional to `rates`. One or two rates short-circuit (a single
+`rand` decides two rates — the fast path for two-state problems); longer vectors use a
+two-sided cumulative scan starting from the cheaper end.
+"""
+function next_event(rng::AbstractRNG, rates::AbstractVector)::Int
+    n = length(rates)
+    n == 1 && return 1
+    if n == 2
+        @inbounds return rand(rng) * (rates[1] + rates[2]) < rates[1] ? 1 : 2
+    end
+    sum_rates = sum(rates)
+    theta = rand(rng) * sum_rates
+
+    if theta < 0.5 * sum_rates
+        index = 1
+        cumulated_rates = rates[index]
+        while cumulated_rates < theta && index < n
+            index += 1
+            @inbounds cumulated_rates += rates[index]
+        end
+        return index
+    else
+        index = n
+        cumulated_rates_lower = sum_rates - rates[index]
+        while cumulated_rates_lower > theta && index > 1
+            index -= 1
+            @inbounds cumulated_rates_lower -= rates[index]
+        end
+        return index
+    end
+end
+@inline next_event(rng::AbstractRNG, rate::Number) = 1
+
+# Same two-sided scan over a rate handler whose live events need index indirection
+# (ListEventRateActiveMask); ListEventRateSimple below maps back to its event labels.
+function next_event(rng::AbstractRNG, event_handler::AbstractEventHandlerRate{T})::T where T
+    ne = length(event_handler)
+    ne == 0 && return event_handler.noevent
+    ne == 1 && return first_index(event_handler)
+    sum_rates = total_rate(event_handler)
+    theta::Float64 = rand(rng) * sum_rates
+    index_last = last_index(event_handler)
+    index_first = first_index(event_handler)
+
+    if theta < 0.5 * sum_rates
+        index = index_first
+        cumulated_rates = event_handler.list_rate[index]
+        while cumulated_rates < theta && index < index_last
+            index = next_index(event_handler, index)
+            @inbounds cumulated_rates += event_handler.list_rate[index]
+        end
+    else
+        index = index_last
+        cumulated_rates_lower = sum_rates - event_handler.list_rate[index]
+        while cumulated_rates_lower > theta && index > index_first
+            index = previous_index(event_handler, index)
+            @inbounds cumulated_rates_lower -= event_handler.list_rate[index]
+        end
+    end
+    return index
+end

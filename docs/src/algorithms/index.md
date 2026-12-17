@@ -105,8 +105,8 @@ algorithms, and algorithmic decisions do not have to be reimplemented by each sy
 | Correct independent proposal draws | importance sampling | [`ImportanceSampling`](@ref) |
 | Obtain independent target draws from a bounded proposal | rejection sampling | [`RejectionSampling`](@ref) |
 | Evolve a chain through proposed moves | accept algorithm | [`MetropolisSampler`](@ref), [`GlauberSampler`](@ref) |
-| Draw from conditionals or candidate lists | select algorithm | [`GibbsSampler`](@ref), [`HeatBathSampler`](@ref) |
-| Evolve a rate-driven process in continuous time | kinetic algorithm | [`Gillespie`](@ref) |
+| Draw from conditionals or candidate weights | select algorithm | [`GibbsSampler`](@ref), [`heat_bath_logweights`](@ref) |
+| Evolve a rate-driven process in continuous time | kinetic algorithm | [`KineticSampler`](@ref) |
 | Coordinate several configured algorithms | population algorithm | [`Population`](@ref) |
 
 ## See also

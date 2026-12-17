@@ -22,13 +22,13 @@ function test_sampler_steps_interface()
     accept_logratio!(glauber, 1.0)              # raw primitive takes logR directly
     pass &= check(steps(glauber) == 1, "Glauber steps increments\n")
 
-    heatbath = HeatBathSampler(Xoshiro(3), BoltzmannEnsemble(β=1.0))
-    pass &= check(steps(heatbath) == 0, "HeatBath steps starts at 0\n")
-    heatbath.steps += 1
-    pass &= check(steps(heatbath) == 1, "HeatBath steps readable\n")
+    gibbs = GibbsSampler(Xoshiro(3), (state, i) -> (0.0, -1.0))
+    pass &= check(steps(gibbs) == 0, "Gibbs steps starts at 0\n")
+    select!(gibbs, nothing, 1)
+    pass &= check(steps(gibbs) == 1, "Gibbs steps increments\n")
 
-    kmc = Gillespie(Xoshiro(4))
-    pass &= check(steps(kmc) == 0, "Gillespie steps starts at 0\n")
+    kmc = KineticSampler(Xoshiro(4))
+    pass &= check(steps(kmc) == 0, "KineticSampler steps starts at 0\n")
 
     return pass
 end

@@ -32,11 +32,12 @@ around `0.234` in high dimension and `~0.44` in one dimension — the defaults
 [`AdaptiveStep`](@ref) tunes towards. For a local spin flip the rate is set by the
 temperature, not by a step size, and is read rather than tuned.
 
-[`accepted`](@ref) is undefined for samplers that never reject —
-[`GibbsSampler`](@ref), [`HeatBathSampler`](@ref), [`Gillespie`](@ref),
-[`ImportanceSampling`](@ref). There, "acceptance" has no meaning; use autocorrelation
-instead. Under [`RejectionSampling`](@ref) the rate is not a mixing diagnostic at all: it
-estimates ``Z_\text{target}/M``, the efficiency of the envelope.
+[`accepted`](@ref) refuses for samplers that select rather than judge —
+[`GibbsSampler`](@ref) and [`KineticSampler`](@ref): every step takes a
+candidate, so "acceptance" has no meaning and the accessor says so rather than returning a
+number; use autocorrelation instead. [`ImportanceSampling`](@ref) keeps every proposal, so
+`accepted == steps` and the rate is `1`. Under [`RejectionSampling`](@ref) the rate is not a
+mixing diagnostic at all: it estimates ``Z_\text{target}/M``, the efficiency of the envelope.
 
 ## Autocorrelation and effective sample size
 
