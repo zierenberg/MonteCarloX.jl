@@ -1,34 +1,35 @@
-  Activating project at `~/git/areas/MonteCarloX-api/examples`
-examples : 22
-mode     : --rerun, caches in /var/folders/1n/3p6th0xd5058w0ldlcm64jcm0000gn/T/jl_pZjBZe
+[32m[1m  Activating[22m[39m project at `~/git/areas/MonteCarloX-api/examples`
+examples : 23
+mode     : --rerun, caches in /var/folders/1n/3p6th0xd5058w0ldlcm64jcm0000gn/T/jl_xY7QmL
 
-  __load_core__                                           1.342 s
-  __load_full__                                           4.165 s
-  inference/coin_flip.jl                                  4.751 s
-  inference/eight_schools.jl                              6.334 s
-  inference/gaussian.jl                                   5.408 s
-  inference/house_price_prediction.jl                     5.015 s
-  inference/sir.jl                                       12.087 s
-  infrastructure/checkpoint_Ising2D.jl                     2.31 s
-  integration.jl                                          4.177 s
-  kinetic/contact_process.jl                              4.558 s
-  kinetic/gillespie_birth_death.jl                        2.834 s
-  kinetic/gillespie_dimerization.jl                       2.886 s
-  kinetic/hawkes_process.jl                                4.01 s
-  kinetic/kmc_poisson.jl                                  6.887 s
-  mcmc/glauber_nonreciprocal_Ising2D.jl                 135.036 s
-  mcmc/mcmc_Ising2D.jl                                   12.718 s
-  mcmc/muca_BlumeCapel.jl                                 6.071 s
-  mcmc/muca_Ising2D.jl                                    6.787 s
-  mcmc/muca_LJgas.jl                                     43.346 s
-  mcmc/muca_OU.jl                                        33.345 s
-  mcmc/muca_sum_gaussian.jl                              20.366 s
-  mcmc/pt_Ising2D.jl                                      6.448 s
-  mcmc/wl_Ising2D.jl                                      5.725 s
-  reweighting.jl                                          7.498 s
+  __load_core__                                           1.086 s
+  __load_full__                                           2.921 s
+  inference/coin_flip.jl                                  4.827 s
+  inference/eight_schools.jl                              8.062 s
+  inference/gaussian.jl                                   6.382 s
+  inference/house_price_prediction.jl                     6.531 s
+  inference/sir.jl                                        15.03 s
+  infrastructure/checkpoint_Ising2D.jl                    2.705 s
+  integration.jl                                          4.388 s
+  kinetic/contact_process.jl                              5.079 s
+  kinetic/gillespie_birth_death.jl                         3.01 s
+  kinetic/gillespie_dimerization.jl                       3.034 s
+  kinetic/hawkes_process.jl                               4.009 s
+  kinetic/kmc_poisson.jl                                  7.023 s
+  kinetic/spiking_network.jl                              4.007 s
+  mcmc/glauber_nonreciprocal_Ising2D.jl                 135.751 s
+  mcmc/mcmc_Ising2D.jl                                   13.862 s
+  mcmc/muca_BlumeCapel.jl                                 6.233 s
+  mcmc/muca_Ising2D.jl                                    7.115 s
+  mcmc/muca_LJgas.jl                                     44.135 s
+  mcmc/muca_OU.jl                                        34.144 s
+  mcmc/muca_sum_gaussian.jl                              20.189 s
+  mcmc/pt_Ising2D.jl                                       6.55 s
+  mcmc/wl_Ising2D.jl                                       6.06 s
+  reweighting.jl                                          7.601 s
 
-total 344.1 s over 22 examples, 0 failed
+total 359.7 s over 23 examples, 0 failed
 wrote benchmarks/timings/NST-Grensholm.tsv
 
 cache comparison vs docs/src/data: 25 identical, 0 differing, 20 not regenerated
-recomputed data kept in /var/folders/1n/3p6th0xd5058w0ldlcm64jcm0000gn/T/jl_pZjBZe
+recomputed data kept in /var/folders/1n/3p6th0xd5058w0ldlcm64jcm0000gn/T/jl_xY7QmL

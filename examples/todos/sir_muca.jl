@@ -31,7 +31,7 @@ end
 
 sir_rates(sys::SIR) = [sys.mu * sys.I, sys.lambda * sys.I * sys.S/sys.N + sys.epsilon]
 
-function MonteCarloX.modify!(sys::SIR, event::Int, t)
+function apply_sir!(sys::SIR, event::Int, t)
     if event == 1
         sys.I -= 1
         sys.R += 1
@@ -67,7 +67,7 @@ function muca_iteration!(hist, logW, sys, t, num_updates; updates_therm=1000, se
         sys.R = 0
         
         mcmc = KineticSampler(MersenneTwister(seed_dynamics + i), sir_rates)
-        advance!(mcmc, sys, t; modify! = modify!)
+        advance!(mcmc, sys, t; modify! = apply_sir!)
         
         new_I = sys.I
         

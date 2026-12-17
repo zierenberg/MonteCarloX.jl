@@ -84,6 +84,9 @@ end
 # interface — no logweight in this package). Same site-primitive/random-wrapper split as
 # above: the primitive decides, this update applies (raw-state modify!).
 
+# The normalizing constructor is INNER: as an outer one it would collide with the default
+# `HeatBathConditional(logweight)` the struct generates, and a method overwrite is fatal during
+# precompilation -- it silently costs every MCXSpins script a full recompile of the package.
 """
     HeatBathConditional(logweight)
 
@@ -93,12 +96,12 @@ conditional is formed from differences.
 """
 struct HeatBathConditional{LW}
     logweight::LW
-end
 
-function HeatBathConditional(lw)
-    weight = MonteCarloX._as_logweight(lw)
-    assert_linear(weight, "heat bath")
-    return HeatBathConditional{typeof(weight)}(weight)
+    function HeatBathConditional(lw)
+        weight = MonteCarloX._as_logweight(lw)
+        assert_linear(weight, "heat bath")
+        return new{typeof(weight)}(weight)
+    end
 end
 
 @inline function (conditional::HeatBathConditional)(sys::SpinSystem{<:Any, <:Spin}, i)

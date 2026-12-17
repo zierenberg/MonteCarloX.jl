@@ -47,7 +47,7 @@ function SIRHetero(rng, R0, k, mu; I0=1)
     return SIRHetero(rng, lambdas, sum(lambdas), mu, P_lambda, rates, I0)
 end
 
-function MonteCarloX.modify!(sys::SIRHetero, event::Int, t)
+function apply_sir!(sys::SIRHetero, event::Int, t)
     if event == 1   # recovery: remove a random infector
         idx = rand(sys.rng, 1:sys.I)
         sys.sum_lambda -= sys.lambdas[idx]
@@ -81,7 +81,7 @@ function run_trajectory(rng, R0, k, mu, threshold; T_max=100_000.0)
     while true
         t, event = step!(mcmc, sys.rates)
         time(mcmc) > T_max && return sys.I == 0
-        modify!(sys, event, t)
+        apply_sir!(sys, event, t)
         event == 2 && (total += 1)
         total >= threshold && return false
     end

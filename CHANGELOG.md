@@ -53,9 +53,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the catalogue page writes the refresh loop out in ten lines and reproduces the exact Boltzmann
   weights to 9e-4. `ReactionEvents` is **removed** in favour of a general stoichiometric network
   in `gillespie_dimerization.jl`, where the stoichiometry matrix gives both mass action and the
-  state update (it reproduces the handwritten trajectory event for event). This also retires the
-  third meaning of `modify!`: `modify!(source, event, t)` is gone, leaving
-  `modify!(sys, event, t)` and `modify!(sys, i, s_new)`.
+  state update (it reproduces the handwritten trajectory event for event).
+- **`modify!` means one thing in MonteCarloX again.** It had three: the site adapter
+  `modify!(sys, i, s_new)`, the kinetic adapter `modify!(sys, event, t)`, and the generators'
+  `modify!(source, event, t)` rate refresh — so `advance!(…; modify! = modify!)` meant "modify
+  the source" for one and "modify the system" for another. The kinetic form is **removed from
+  the adapter vocabulary**: `advance!` always took its event-application function as a required
+  keyword, so nothing in core ever called the generic, and the examples now hand over their own
+  (`birth_death!`, `fire_channel!`, `flip_site!`, `deliver!`) instead of extending
+  `MonteCarloX.modify!`. The kinetic path now asks a system for **nothing at all** — not even a
+  method name. What remains in core is the site adapter alone; MCXSpins keeps its own
+  `modify!(::SiteEvents, event, t)` refresh beside its `SiteEvents`.
 - **Exported** `total_rate` and `AbstractEventHandler` (half the handler contract was reachable
   only as `MonteCarloX.total_rate`), and `transition_rate`.
 

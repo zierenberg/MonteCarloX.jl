@@ -35,7 +35,7 @@ function ContactProcess(N, p, mu, lambda, h; initial="empty", seed=42)
     return ContactProcess(network, neurons, active_incoming_neighbors, rates, mu, lambda, h)
 end
 
-function MonteCarloX.modify!(sys::ContactProcess, event::Int, t)
+function flip_site!(sys::ContactProcess, event::Int, t)
     dstate = sys.neurons[event] == 0 ? 1 : -1
     sys.neurons[event] = 1 - sys.neurons[event]
     sys.rates[event]   = dstate == 1 ? sys.mu : sys.h + sys.lambda * sys.active_incoming_neighbors[event] / length(inneighbors(sys.network, event))
@@ -83,7 +83,7 @@ elapsed_time = @elapsed begin
     while time(kmc) <= T
         t_new, event = step!(kmc, sys.rates)
         measure!(measurements, sys, t_new)
-        modify!(sys, event, t_new)
+        flip_site!(sys, event, t_new)
     end
 end
 

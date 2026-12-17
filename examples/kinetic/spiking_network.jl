@@ -10,8 +10,9 @@
 #
 # The queue is an ordinary model-owned container — it holds `(time, event)` pairs and knows
 # nothing about neurons. Here it lives as a field of the network, and the network writes into it
-# from the same `modify!` that applies the event which caused the new one. Nothing else is
-# required of the system.
+# from the same function that applies the event which caused the new one. That function is the
+# model's own, handed to `advance!` as its `modify!` callback: MonteCarloX requires nothing of
+# the system, not even a method name.
 
 using Random, Statistics, Plots
 using MonteCarloX
@@ -64,7 +65,7 @@ end
 # The model's whole interface to MonteCarloX: apply the event that fired, and schedule whatever
 # it causes.
 
-function modify!(net::SpikingNetwork, event::Tuple{Symbol,Int}, t)
+function deliver!(net::SpikingNetwork, event::Tuple{Symbol,Int}, t)
     kind, i = event
     if kind === :input
         net.v[i] += net.w_in
@@ -86,9 +87,9 @@ nothing #hide
 function run_network(N, K; T=100.0, transient=20.0, seed=99, kwargs...)
     net = SpikingNetwork(N, K; kwargs...)
     kmc = KineticSampler(Xoshiro(seed), net -> net.queue)
-    advance!(kmc, net, transient; modify! = modify!)
+    advance!(kmc, net, transient; modify! = deliver!)
     n0, t0 = net.n_spikes, time(kmc)
-    advance!(kmc, net, T; modify! = modify!, t0 = t0)
+    advance!(kmc, net, T; modify! = deliver!, t0 = t0)
     rate = (net.n_spikes - n0) / (time(kmc) - t0) / N
     return rate, net, kmc
 end

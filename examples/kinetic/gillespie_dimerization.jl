@@ -22,7 +22,7 @@ using MonteCarloX
 # ## System definition
 #
 # The system holds only the molecule counts and rate constants — pure state, no
-# rate bookkeeping. Both versions share it: `modify!` fires a reaction channel
+# rate bookkeeping. Both versions share it: `fire_channel!` fires a reaction channel
 # (association A + B → AB, dissociation AB → A + B).
 
 mutable struct ReversibleDimerModel
@@ -33,7 +33,7 @@ mutable struct ReversibleDimerModel
     k_off :: Float64
 end
 
-function MonteCarloX.modify!(sys::ReversibleDimerModel, event::Int, t)
+function fire_channel!(sys::ReversibleDimerModel, event::Int, t)
     if event == 1 && sys.A > 0 && sys.B > 0
         sys.A -= 1;  sys.B -= 1;  sys.AB += 1
     elseif event == 2 && sys.AB > 0
@@ -60,7 +60,7 @@ make_measurements() = Measurements((A = (s -> s.A) => Int[], B = (s -> s.B) => I
 # handed the *system* and asks for the rates itself — once per step, which is
 # what lets them follow the state. Nothing is maintained between events, at the
 # cost of evaluating and allocating the full propensity vector for every one.
-# Measurements are recorded **before** `modify!` fires the channel, so each
+# Measurements are recorded **before** the channel fires, so each
 # sample reflects the state during the inter-event interval.
 
 ## propensities: rates at which each reaction fires
@@ -76,8 +76,8 @@ meas1 = make_measurements()
 measure!(meas1, sys1, time(kmc1))        ## record initial state
 while time(kmc1) <= T
     t_new, event = step!(kmc1, sys1)
-    measure!(meas1, sys1, t_new)        ## before modify!
-    modify!(sys1, event, t_new)         ## fire the channel
+    measure!(meas1, sys1, t_new)        ## before the channel fires
+    fire_channel!(sys1, event, t_new)   ## fire the channel
 end
 
 println("Handwritten : A=$(sys1.A), B=$(sys1.B), AB=$(sys1.AB) after $(kmc1.steps) events")

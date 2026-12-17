@@ -27,7 +27,7 @@ mutable struct BirthDeathProcess
     end
 end
 
-function MonteCarloX.modify!(sys::BirthDeathProcess, event::Int, t)
+function birth_death!(sys::BirthDeathProcess, event::Int, t)
     event == 1 ? (sys.N += 1) : (sys.N -= 1)
     sys.rates[1] = sys.λ * sys.N   ## update in place — src reference stays valid
     sys.rates[2] = sys.μ * sys.N
@@ -53,7 +53,7 @@ measurements = Measurements((population = (s -> s.N),),
 measure!(measurements, sys, time(kmc))
 
 advance!(kmc, sys, T;
-    modify! = modify!,
+    modify! = birth_death!,
     observe! = (sys, event, t) -> measure!(measurements, sys, t),
 )
 
@@ -80,7 +80,7 @@ function run_birth_death(N0, λ, μ, T; seed=1)
     )
     measure!(meas, sys, time(kmc))
     advance!(kmc, sys, T;
-        modify! = modify!,
+        modify! = birth_death!,
         observe! = (sys, event, t) -> measure!(meas, sys, t),
     )
     measure!(meas, sys, T)

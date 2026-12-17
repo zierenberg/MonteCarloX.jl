@@ -50,13 +50,13 @@ function delta_observable end
 
 """
     modify!(sys, i, s_new)
-    modify!(sys, event, t)
 
-Optional adapter function for applying a selected local state at site `i`, or an `event` at time
-`t`, to `sys`. The second form is what [`advance!`](@ref) calls.
+Optional adapter function for applying a selected local state `s_new` at site `i` of `sys` — the
+companion of [`local_alternatives`](@ref), used by the same heat-bath and n-fold components.
 
-This is an optional adapter hook, not a universal system requirement. Core sampler methods
-return decisions, candidates, or events and do not call it. Specialized event generators may
-use it by default, but accept an `apply!` callback so the model need not extend this name.
+This is an optional adapter hook, not a universal system requirement, and nothing in MonteCarloX
+calls it: core sampler methods return decisions, candidates, or events, and the kinetic loop
+takes the model's own event-application function as [`advance!`](@ref)'s `modify!` callback,
+whatever it is named.
 """
 function modify! end
