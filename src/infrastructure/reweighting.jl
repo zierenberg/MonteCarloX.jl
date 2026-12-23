@@ -218,7 +218,3 @@ function wham(histograms::AbstractVector{<:BinnedObject}, sources::AbstractVecto
     result = (x, log_g .- minimum(log_g))
     return return_logz ? (result..., log_z) : result
 end
-
-"""Temperature convenience form using Boltzmann source ensembles."""
-wham(histograms::AbstractVector{<:BinnedObject}, kT::AbstractVector{<:Real}; kwargs...) =
-    wham(histograms, [BoltzmannEnsemble(β=inv(t)) for t in kT]; kwargs...)

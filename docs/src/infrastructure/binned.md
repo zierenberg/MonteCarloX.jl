@@ -79,6 +79,9 @@ centers(bo)           # bin centres — the coordinate each value belongs to
 bin_edges(bo)         # bin edges
 domain(bo)            # the coordinate domain the centres span
 zero(bo)              # a same-binning object with zeroed values
+similar(bo, Bool)     # a same-binning object with another element type, zeroed
+fit(BinnedObject, xs, bins)   # count samples into bins
+mergewith!(+, a, b)   # fold b's values into a — pool two histograms, union two masks
 ```
 
 Indexing is by **coordinate**, not by bin index: `bo[-96.0]` reads the bin that contains the
@@ -110,6 +113,9 @@ values(bo::BinnedObject)
 Base.push!(bo::BinnedObject{1,T}, x::Real) where {T}
 Base.empty!(bo::BinnedObject)
 Base.zero(lw::BinnedObject)
+Base.similar(bo::BinnedObject, ::Type{S}) where {S<:Real}
+Base.mergewith!(op, a::BinnedObject, bs::BinnedObject...)
+StatsBase.fit(::Type{BinnedObject}, samples, bins)
 split_domain
 ```
 

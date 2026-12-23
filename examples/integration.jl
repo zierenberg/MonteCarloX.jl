@@ -95,7 +95,7 @@ function wl_integral(f, bins; seed=3, rounds=10, steps_per_round=20_000,
         reset!(mcmc)
     end
 
-    # Freeze the learned log-weight: no Wang–Landau visit updates during production.
+    ## Freeze the learned log-weight: no Wang–Landau visit updates during production.
     frozen = BinnedLogWeight(ensemble)
     mcmc_prod = MetropolisSampler(rng, frozen)
     values = Float64[]

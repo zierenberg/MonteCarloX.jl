@@ -207,7 +207,7 @@ function test_labelled_grouping()
         rung = circshift(rung, 1)
     end
 
-    grouped = group_samples([labels(o) for o in obs], [data(o, :x) for o in obs], n)
+    grouped = sort_samples(obs, :x, n)
     pass &= check(all(sort(grouped[k]) == sort(expected[k]) for k in 1:n),
                   "labelled traces regroup onto their rungs\n")
     pass &= check(sum(length, grouped) == 6n, "every sample lands exactly once\n")
@@ -219,17 +219,29 @@ function test_labelled_grouping()
     measure!(bare, 1.0)
     pass &= check(isempty(labels(bare)), "an unlabelled run stores no labels\n")
     threw = try
-        group_samples(labels(bare), data(bare, :x), 1); false
+        sort_samples(bare, :x, 1); false
     catch e
         e isa DimensionMismatch
     end
-    pass &= check(threw, "group_samples rejects a missing label column\n")
+    pass &= check(threw, "sort_samples rejects a missing label column\n")
 
     # a label need not be a position: any unique identifier groups into a dictionary
     sym = Measurements((x = (s -> s),); labeltype = Symbol)
     for (t, k) in enumerate((:a, :b, :a)); measure!(sym, Float64(t); label = k); end
-    pass &= check(group_samples(labels(sym), data(sym, :x)) == Dict(:a => [1.0, 3.0], :b => [2.0]),
+    pass &= check(sort_samples(sym, :x) == Dict(:a => [1.0, 3.0], :b => [2.0]),
                   "symbol labels group into a Dict\n")
+
+    # integer labels are positions, so they stay dense without `n`, inferred as the largest seen
+    inferred = sort_samples([([2, 1, 2], [5.0, 4.0, 6.0])])
+    pass &= check(inferred == [[4.0], [5.0, 6.0]], "integer labels sort dense without n\n")
+    # the inferred n spans every trace, not just the first: rung 4 appears only in the last
+    spanning = sort_samples([([1, 2], [1.0, 2.0]), ([3], [3.0]), ([4, 1], [4.0, 5.0])])
+    pass &= check(spanning == [[1.0, 5.0], [2.0], [3.0], [4.0]],
+                  "n is inferred over all traces\n")
+    pass &= check(sort_samples([(Int[], Float64[])]) == Vector{Float64}[],
+                  "an empty integer trace infers no sources\n")
+    pass &= check(length(sort_samples([([1, 2], [1.0, 2.0])], 4)) == 4,
+                  "an explicit n keeps the sources that produced nothing\n")
     return pass
 end
 

@@ -65,8 +65,9 @@ end
 #
 # Each replica owns one energy window. `split_domain` slices the model's own integer energy
 # spectrum into overlapping windows, which a `WangLandauEnsemble` takes as its bins directly;
-# the run is three visible stages (drive into the window, sample, join); and
-# `wham(pop)` solves for the single log-density consistent with every member's histogram.
+# the run is three visible stages (drive into the window, sample, join); and [`wham`](@ref)
+# solves for the single log-density consistent with every member's histogram, gathered to the
+# root with each window's own log-weight as its source.
 # The native `IsingSystem` exposes the `spin_flip!`/`energy` interface all of this is built on.
 #
 # This is REWL assembled from generic MCX pieces -- `Population`, `exchange!`, `wham` -- rather
@@ -78,9 +79,9 @@ end
 # of the integer spectrum and `wham` matches their overlaps exactly on it.
 
 function run_rewl_mcx(backend = init(:threads))
-    # Stage 0 - build the population (samplers, systems) with one member per subdomain.
-    domain = (-2 * L^2):4:(2 * L^2)
-    subdomains = split_domain(domain, n_wins, win_overlap)
+    ## Stage 0 - build the population (samplers, systems) with one member per subdomain.
+    spectrum = (-2 * L^2):4:(2 * L^2)
+    subdomains = split_domain(spectrum, n_wins, win_overlap)
     pop = Population(backend, n_wins) do w
         mcmc = MetropolisSampler(Xoshiro(SEED + w),
                                           WangLandauEnsemble(subdomains[w]; boundary = NegInfBoundary()))
@@ -90,7 +91,7 @@ function run_rewl_mcx(backend = init(:threads))
     sweep!(sys, mcmc, n) =
         (for _ in 1:n, _ in 1:MonteCarloX.nsites(sys); spin_flip!(sys, mcmc); end)
 
-    # Stage 1 — drive each replica into its window
+    ## Stage 1 — drive each replica into its window
     with_parallel(pop) do m, sys, mcmc
         lo, hi = extrema(domain(logweight(mcmc)))
         heat = MetropolisSampler(mcmc.rng, BoltzmannEnsemble(β = 0.0))
@@ -102,7 +103,7 @@ function run_rewl_mcx(backend = init(:threads))
         lo <= MCXSpins.energy(sys) <= hi || error("member $m never reached its window [$lo, $hi]")
     end
 
-    # Stage 2 — Wang-Landau with exchanges
+    ## Stage 2 — Wang-Landau with exchanges
     sweeps = 0                                         # one running count for the whole run
     for iter in 1:n_iters
         for _ in 1:max_hchecks_per_iter
@@ -114,7 +115,7 @@ function run_rewl_mcx(backend = init(:threads))
                 sweeps % exch_interval == 0 &&
                     exchange!(pop, MCXSpins.energy; move=:systems)
             end
-            # `combine` reduces over every worker: local flatness is not flatness.
+            ## `combine` reduces over every worker: local flatness is not flatness.
             with_parallel(pop; combine = &) do m, sys, mcmc
                 lw = logweight(mcmc)
                 seen = sampled(lw)
@@ -128,8 +129,11 @@ function run_rewl_mcx(backend = init(:threads))
         end
     end
 
-    # Stage 3 — join the windows
-    x, log_g = wham(pop)
+    ## Stage 3 — join the windows: each member contributes its histogram and the window it
+    ## sampled under, which is all WHAM needs.
+    hs = gather_to_root(pop, [MonteCarloX.histogram(mcmc) for mcmc in samplers(pop)])
+    ws = gather_to_root(pop, [logweight(mcmc) for mcmc in samplers(pop)])
+    x, log_g = wham(hs, ws)
     return round.(Int, x), log_g
 end
 

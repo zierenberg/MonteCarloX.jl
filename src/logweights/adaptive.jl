@@ -12,19 +12,21 @@ mutable struct AdaptiveLogWeight{
     name,
     BO<:BinnedObject,
     HBO<:BinnedObject,
+    MBO<:BinnedObject,
     P<:AbstractProtocol,
 } <: AbstractBinnedLogWeight
     logweight    :: BO
     histogram     :: HBO
-    sampled       :: BitArray
+    visited       :: MBO
     protocol      :: P
 end
 
 function AdaptiveLogWeight(obs::Symbol, logweight::BO, histogram::HBO,
                            protocol::P) where {BO<:BinnedObject,HBO<:BinnedObject,P<:AbstractProtocol}
     _assert_same_domain(logweight, histogram)
-    sampled = values(histogram) .> 0
-    lw = AdaptiveLogWeight{obs,BO,HBO,P}(logweight, histogram, sampled, protocol)
+    visited = similar(histogram, Bool)
+    values(visited) .= values(histogram) .> 0
+    lw = AdaptiveLogWeight{obs,BO,HBO,typeof(visited),P}(logweight, histogram, visited, protocol)
     protocol isa Multicanonical && _differentiate!(lw)
     return lw
 end
@@ -35,6 +37,7 @@ AdaptiveLogWeight(logweight::BinnedObject, histogram::BinnedObject, protocol::Ab
 @inline isadaptive(::AdaptiveLogWeight) = true
 @inline logweight(lw::AdaptiveLogWeight, x) = lw.logweight(x)
 @inline histogram(lw::AdaptiveLogWeight) = lw.histogram
+@inline visited(lw::AdaptiveLogWeight) = lw.visited
 @inline _binned_object(lw::AdaptiveLogWeight) = lw.logweight
 
 @inline gain(lw::AdaptiveLogWeight) = gain(lw.protocol)
@@ -51,11 +54,20 @@ BinnedLogWeight(lw::AdaptiveLogWeight) =
     BinnedLogWeight(observable(lw), deepcopy(lw.logweight))
 
 """
-    sampled(lw) -> BitArray
+    MonteCarloX.visited(lw) -> BinnedObject
+
+The `Bool` object marking bins reached in an earlier iteration -- the half of the statistics
+that survives [`reset!`](@ref), beside [`MonteCarloX.histogram`](@ref). Read coverage with
+[`sampled`](@ref), which adds the current iteration.
+"""
+visited
+
+"""
+    sampled(lw) -> Array{Bool}
 
 Mask over bins sampled in the current or any previous iteration.
 """
-sampled(lw::AdaptiveLogWeight) = lw.sampled .| (values(lw.histogram) .> 0)
+sampled(lw::AdaptiveLogWeight) = values(lw.visited) .| (values(lw.histogram) .> 0)
 
 """
     StatsBase.Histogram(lw)
@@ -111,11 +123,6 @@ For Wang-Landau and SAMC, this also updates the log-weights.
     return nothing
 end
 
-@inline function _update_sampled!(lw::AdaptiveLogWeight)
-    lw.sampled .|= values(lw.histogram) .> 0
-    return nothing
-end
-
 """
     reset!(lw::AdaptiveLogWeight)
 
@@ -124,24 +131,9 @@ boundary. Bins reached so far stay marked, so [`sampled`](@ref) spans every iter
 [`flatness`](@ref) measures only the current one.
 """
 function reset!(lw::AdaptiveLogWeight)
-    _update_sampled!(lw)
+    values(lw.visited) .|= values(lw.histogram) .> 0
     empty!(lw.histogram)
     return nothing
-end
-
-"""
-    merge_statistics!(lw, other)
-
-Pool `other`'s recorded statistics into `lw`: the counts add, and the sampled mask takes the
-union, so a bin either run reached counts as reached. Both must span the same domain. `other` is
-left untouched, and so are the learned log-weights on both sides -- only the statistics merge,
-which is what members that sampled the same weights independently need before an [`adapt!`](@ref).
-"""
-function merge_statistics!(lw::AdaptiveLogWeight, other::AdaptiveLogWeight)
-    _assert_same_domain(lw.histogram, other.histogram)
-    values(lw.histogram) .+= values(other.histogram)
-    lw.sampled .|= other.sampled
-    return lw
 end
 
 """
@@ -380,7 +372,6 @@ end
 function _adapt!(p::WangLandau, e::AdaptiveLogWeight;
                  gain_factor::Real = p.power, rebase::Bool = true)
     p.logf *= gain_factor
-    _update_sampled!(e)
     seen = sampled(e)
     if rebase && any(seen)
         w = values(e)

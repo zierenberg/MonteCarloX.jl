@@ -299,15 +299,18 @@ AdaptiveLogWeight
 isadaptive
 record!(lw::AbstractLogWeight, x)
 record!(lw::AdaptiveLogWeight, x)
-merge_statistics!(lw::AdaptiveLogWeight, other::AdaptiveLogWeight)
 StatsBase.Histogram(lw::AdaptiveLogWeight)
 MonteCarloX.histogram
+MonteCarloX.visited
 sampled
 indomain
 flatness
 MulticanonicalEnsemble
 WangLandauEnsemble
 SAMCEnsemble
+MonteCarloX.Multicanonical
+MonteCarloX.WangLandau
+MonteCarloX.SAMC
 set_values!
 adapt!(lw::AbstractLogWeight; kwargs...)
 adapt!(lw::AdaptiveLogWeight; kwargs...)

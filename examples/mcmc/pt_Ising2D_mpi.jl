@@ -66,7 +66,7 @@ on_root(pt) do i, sys, mcmc
 end
 
 # Main measurement loop. `exchange!` moves the log-weights, so a replica's samples belong to
-# whichever rung it held at the time: record the rung as a label and regroup afterwards.
+# whichever rung it held at the time: record the rung as a label and sort afterwards.
 
 obs = [Measurements((E = energy,)) for _ in 1:size(pt)]
 for meas in 1:nmeasurements
@@ -82,22 +82,18 @@ on_root(pt) do i, sys, mcmc
 end
 
 # Collectives: every rank calls these, only the root gets a result.
-rungs  = gather_to_root(pt, [labels(o) for o in obs])
-Es     = gather_to_root(pt, [data(o, :E) for o in obs])
-stats  = exchange_statistics(pt)
-totals = reduce_to_root!(pt, stats.attempts)
-accs   = reduce_to_root!(pt, stats.accepted)
+traces = gather_to_root(pt, [(labels(o), data(o, :E)) for o in obs])
+stats  = exchange_statistics(pt; pooled = true)
 
 on_root(pt) do i, sys, mcmc
     println("Simulation finished!")
     println("\nExchange acceptance rates:")
-    for i in eachindex(totals)
-        rate = totals[i] > 0 ? accs[i] / totals[i] : 0.0
+    for (i, rate) in enumerate(stats.acceptance)
         println("  (β=$(round(betas[i], digits=3)), β=$(round(betas[i+1], digits=3))): $(round(rate, digits=3))")
     end
 
     println("\nMean energy comparison:")
-    energy_samples = group_samples(rungs, Es, size(pt))
+    energy_samples = sort_samples(traces, size(pt))
     logdos = logdos_exact_ising2D(L)
     E_exact = centers(logdos)
     for (i, β) in enumerate(betas)

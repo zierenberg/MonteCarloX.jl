@@ -1,36 +1,4 @@
 """
-    block_samples(samples, blocksize) -> Vector{<:SubArray}
-
-Cut a trace into contiguous blocks of `blocksize` samples, as views:
-
-```julia
-bs = block_samples(E, 16 * ceil(Int, tau_int(E)))
-blocking(bs); jackknife(f, bs); bootstrap(f, rng, bs)
-```
-
-Blocking is what makes the deleted or resampled units independent, so the blocks must be long
-compared to [`tau_int`](@ref) — ``\\gtrsim 10\\,\\tau_\\mathrm{int}`` with at least ~20 blocks is
-the usual compromise. Shorter, and every estimator built on them understates the error by
-roughly ``\\sqrt{2\\tau_\\mathrm{int}}``; check by doubling `blocksize` and seeing whether
-[`blocking`](@ref) still grows.
-
-A partial block is **dropped**, since its mean carries more variance than the others and would
-bias estimators that weight blocks equally. The blocks are aligned to the **end** of the trace,
-so the dropped `length(samples) % blocksize` samples come off the front: whatever residual
-thermalization bias a chain carries decays along it, making the tail the part worth keeping.
-
-See [`group_samples`](@ref) for the by-label sibling, whose blocks are unequal in length.
-"""
-function block_samples(samples::AbstractVector, blocksize::Integer)
-    blocksize >= 1 || throw(ArgumentError("blocksize must be >= 1, got $blocksize"))
-    g = length(samples) ÷ blocksize
-    g >= 2 || throw(ArgumentError(
-        "blocksize = $(blocksize) leaves $g blocks of $(length(samples)) samples; need at least 2"))
-    start = lastindex(samples) - g * blocksize + 1        # back-aligned: drop the oldest samples
-    return [view(samples, (start + (j - 1) * blocksize):(start + j * blocksize - 1)) for j in 1:g]
-end
-
-"""
     blocking(blocks) -> (; estimate, stderror)
 
 Blocking (binning) estimate of a mean and its error: the mean of the block means, and their
@@ -47,7 +15,7 @@ It converges **from below** — one sample per block gives exactly `sem`, too sm
 a block length that the resampling estimators depend on and do not perform.
 
 Blocks must be equally long, since their means are weighted equally; [`jackknife`](@ref) takes
-the unequal blocks of [`group_samples`](@ref), and also any nonlinear statistic — evaluating one
+the unequal blocks of [`sort_samples`](@ref), and also any nonlinear statistic — evaluating one
 per block instead biases it by O(1/`blocksize`).
 
 Flyvbjerg & Petersen, J. Chem. Phys. **91**, 461 (1989).
@@ -114,7 +82,7 @@ Blocks must be independent (see [`block_samples`](@ref)) and non-empty. **Unequa
 exact**, which is what sets this apart from [`blocking`](@ref): the estimator is the
 delete-``m_j`` jackknife, weighting each deleted unit by its share ``h_j = \\sum_k m_k / m_j``
 of the samples and reducing to the textbook delete-1 formula for equal blocks. So the by-label
-blocks of [`group_samples`](@ref) go in unpadded — write `f` sample-weighted there
+blocks of [`sort_samples`](@ref) go in unpadded — write `f` sample-weighted there
 (`sum(sum, blocks) / sum(length, blocks)`). Several observables block together as tuples:
 
 ```julia

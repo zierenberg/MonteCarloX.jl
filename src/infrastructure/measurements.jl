@@ -138,9 +138,9 @@ end
 
 The labels recorded alongside the observables, one per recorded tick, or empty if none were
 given. A label says which of several sources a tick came from — the ladder position a replica
-held when it was measured, say — and [`group_samples`](@ref) regroups by it.
+held when it was measured, say — and [`sort_samples`](@ref) sorts by it afterwards.
 
-`labeltype` at construction (`Int` by default) sets the type: an integer groups into a vector,
+`labeltype` at construction (`Int` by default) sets the type: an integer sorts into a vector,
 any other identifier into a dictionary.
 """
 labels(m::Measurements) = m.labels

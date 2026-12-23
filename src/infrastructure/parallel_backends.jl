@@ -1,17 +1,17 @@
 """
     Parallel backends for MonteCarloX.
 
-A backend says what WORKERS are available, nothing about how much work there is:
+A backend says what RANKS are available, nothing about how much work there is:
 
 - `ThreadsBackend`: shared-memory parallelism via Julia threads (single node).
 - `MPIBackend`: distributed-memory parallelism via MPI (multi-node / HPC).
 
-`size(backend)` is therefore a worker count -- threads or ranks. How many members a
-[`Population`](@ref) holds is its own business, and `distribute` splits them over the workers.
+`size(backend)` is therefore how many of them there are -- threads or MPI ranks. How many members a
+[`Population`](@ref) holds is its own business, and `distribute` splits them over the ranks.
 """
 
-import Base: size, merge!
-import LinearAlgebra: rank   # a worker index and a matrix rank are disjoint types, one generic
+import Base: size
+import LinearAlgebra: rank   # a rank index and a matrix rank are disjoint types, one generic
 
 """
     ThreadsBackend()
@@ -53,7 +53,8 @@ function MPIBackend(; comm=MPI.COMM_WORLD, root::Int=0, required_thread_level=no
         else
             provided = MPI.Init_thread(required_thread_level)
             provided < required_thread_level && throw(ArgumentError(
-                "MPI thread support insufficient: required $(required_thread_level), got $(provided)"))
+                "MPI thread support insufficient: required " *
+                "$(required_thread_level), got $(provided)"))
         end
     end
     return MPIBackend(comm; root=root)

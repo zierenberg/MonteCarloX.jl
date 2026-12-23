@@ -21,32 +21,31 @@ include(joinpath(@__DIR__, "..", "examples", "defaults.jl"))
 # Every runnable example lives in the top-level examples/. Light ones execute at
 # build; heavy ones cache their outcome into docs/src/data/ and only reload. Skipped:
 # parallel (_mpi/_threads) reference scripts, incomplete todos/, the smoke runner, the
-# plotting defaults, external/ (rendered separately below), and reweighting (kept as a
-# script — no docs page yet).
-example_dir = joinpath(@__DIR__, "..", "examples")
-skip_files  = ("reweighting.jl", "defaults.jl", "runtests.jl")
-skip_dirs   = ("todos", "external")
-for (root, dirs, files) in walkdir(example_dir)
-    basename(root) in skip_dirs && continue
-    for file in files
-        endswith(file, ".jl")         || continue
-        endswith(file, "_mpi.jl")     && continue
-        endswith(file, "_threads.jl") && continue
-        file in skip_files            && continue
-        Literate.markdown(joinpath(root, file), generated_dir; documenter = true)
+# plotting defaults, and reweighting (kept as a script — no docs page yet). external/ needs
+# Sunny, so its pages are rendered with their output baked in by
+# `examples/precompute.jl --external` and committed under docs/src/external/; this build only
+# includes them.
+if get(ENV, "DOCS_SKIP_GENERATED", "false") != "true"
+    example_dir = joinpath(@__DIR__, "..", "examples")
+    skip_files  = ("reweighting.jl", "defaults.jl", "runtests.jl", "precompute.jl")
+    skip_dirs   = ("todos", "external")
+    for (root, dirs, files) in walkdir(example_dir)
+        basename(root) in skip_dirs && continue
+        for file in files
+            endswith(file, ".jl")         || continue
+            endswith(file, "_mpi.jl")     && continue
+            endswith(file, "_threads.jl") && continue
+            file in skip_files            && continue
+            Literate.markdown(joinpath(root, file), generated_dir; documenter = true)
+        end
     end
-end
 
-# External examples need to include specific packages (e.g., Sunny.jl) and are built in
-# their own project environment.
-sunny_dir = joinpath(example_dir, "external", "sunny")
-run(`$(Base.julia_cmd()) --project=$sunny_dir $(joinpath(sunny_dir, "build_docs.jl"))`)
-
-# The benchmark pages: same Literate pipeline, heavy runs cached in docs/src/data (the
-# reference packages and the C compiler are only needed when regenerating — never at docs
-# build). The overview is the landing page; benchmark_all is the spin-systems subpage.
-for f in ("benchmark_overview.jl", "benchmark_all.jl")
-    Literate.markdown(joinpath(@__DIR__, "..", "benchmarks", f), generated_dir; documenter = true)
+    # The benchmark pages: same Literate pipeline, heavy runs cached in docs/src/data (the
+    # reference packages and the C compiler are only needed when regenerating — never at docs
+    # build). The overview is the landing page; benchmark_all is the spin-systems subpage.
+    for f in ("benchmark_overview.jl", "benchmark_all.jl")
+        Literate.markdown(joinpath(@__DIR__, "..", "benchmarks", f), generated_dir; documenter = true)
+    end
 end
 
 # Parallelism is taught inline: muca_Ising2D and pt_Ising2D carry precomputed threads/MPI
@@ -147,11 +146,11 @@ makedocs(;
             ],
             "External" => [
                 "Sunny.jl" => [
-                    "Heisenberg"                       => "generated/sunny_heisenberg.md",
-                    "Ising"                             => "generated/sunny_ising.md",
-                    "Parallel Tempering"                => "generated/sunny_pt.md",
-                    "Wang-Landau"                       => "generated/sunny_wl.md",
-                    "Replica-Exchange Wang-Landau"      => "generated/sunny_rewl.md",
+                    "Heisenberg"                       => "external/sunny_heisenberg.md",
+                    "Ising"                             => "external/sunny_ising.md",
+                    "Parallel Tempering"                => "external/sunny_pt.md",
+                    "Wang-Landau"                       => "external/sunny_wl.md",
+                    "Replica-Exchange Wang-Landau"      => "external/sunny_rewl.md",
                 ],
             ],
         ],

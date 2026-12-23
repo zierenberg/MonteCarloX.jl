@@ -40,8 +40,9 @@ end
 exchange!(pop, model_specific_observable)
 ```
 
-`exchange!` moves targets between members, not system states. Track `indices(pop)` when
-collecting samples by ladder position, and regroup afterwards with `group_samples`.
+`exchange!` moves targets between members, not system states. Record `indices(pop)` as each
+sample's label, gather the `(labels, values)` pairs in one collective, and sort them afterwards
+with [`sort_samples`](@ref).
 
 This one pattern supports:
 
@@ -67,7 +68,7 @@ end
 distribute_logweight!(pop)
 ```
 
-`merge_statistics!` and `distribute_logweight!` wrap the corresponding reduction and broadcast
+`merge_statistics!` and `distribute_logweight!` wrap the corresponding reductions and broadcast
 operations. `with_parallel(pop; combine=...)` provides a population-wide logical answer for
 convergence or coverage tests.
 
@@ -77,15 +78,20 @@ See [Parallel multicanonical](catalogue/parallel_multicanonical.md).
 
 Members can carry Wang–Landau targets over different windows. They remain ordinary target–sampler
 pairs coordinated by a population: each member evolves and adapts its own window, exchanges can
-help configurations cross window boundaries, and `wham(pop)` combines the member histograms
-and sources into one density-of-states estimate over the sampled union.
+help configurations cross window boundaries, and [`wham`](@ref) combines the gathered member
+histograms and sources into one density-of-states estimate over the sampled union.
 
 ```julia
 with_parallel(pop) do _, system, sampler
     model_specific_sweep!(system, sampler)
 end
 exchange!(pop, model_specific_observable)
-logdos_coordinate, logdos = wham(pop)
+
+hs = gather_to_root(pop, [MonteCarloX.histogram(s) for s in samplers(pop)])
+ws = gather_to_root(pop, [logweight(s) for s in samplers(pop)])
+if is_root(pop)                       # only the root holds the gathered statistics
+    logdos_coordinate, logdos = wham(hs, ws)
+end
 ```
 
 Window definitions and overlap remain algorithm configuration; WHAM is the analysis step that
@@ -126,9 +132,9 @@ Population operations divide into:
 |---|---|
 | local access | `members`, `indices`, `samplers`, `systems` |
 | member execution | `with_parallel` |
-| reduction | `reduce_to_root!`, `merge_statistics!` |
+| reduction | `reduce_to_root!`, `merge_statistics!` (per member), `with_parallel(f, pop; combine)` (per-member value), `exchange_statistics(pop; pooled = true)` (per ladder pair) |
 | broadcast | `broadcast_from_root!`, `distribute_logweight!` |
-| gathering | `gather_to_root`, `wham` |
+| gathering | `gather_to_root` |
 | target exchange | `exchange!` |
 
 All ranks must call MPI collectives. Accessors may be used locally without collective
@@ -161,7 +167,6 @@ broadcast_from_root!
 gather_to_root
 merge_statistics!(pop::Population)
 distribute_logweight!
-wham(pop::Population)
 ```
 
 ### Backends
@@ -178,6 +183,5 @@ finalize!(backend::MPIBackend)
 ```@docs
 exchange!
 exchange_statistics
-group_samples
 optimize_exchange_interval!
 ```

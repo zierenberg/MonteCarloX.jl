@@ -112,16 +112,17 @@ parameter changes under it as the ladder permutes, so a bare trace mixes rungs. 
 measure!(obs, sys, sweep; label = indices(pop)[i])     # which rung this member now holds
 ```
 
-Afterwards [`group_samples`](@ref) sorts the trace back into one series per rung:
+Afterwards [`sort_samples`](@ref) sorts the trace back into one series per rung. It reads the
+`Measurements` itself, so the labels never travel apart from the values they belong to:
 
 ```julia
-grouped = group_samples(labels(obs), data(obs, :E), size(pop))
-taus    = tau_int(grouped)                              # one τ per ladder index
+sorted = sort_samples(obs, :E, size(pop))               # one Measurements, or a vector of them
+taus   = tau_int(sorted)                                # one τ per ladder index
 ```
 
-`labeltype` at construction sets what a label may be — `Int` by default, which groups into a
-vector; any other identifier (a `Symbol`, say) groups into a dictionary. Labels are stored
-only on ticks where you passed one.
+`labeltype` at construction sets what a label may be — `Int` by default, which sorts into a
+vector, one entry per source; any other identifier (a `Symbol`, say) sorts into a dictionary.
+Labels are stored only on ticks where you passed one.
 
 ## Several members
 

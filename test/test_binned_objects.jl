@@ -378,4 +378,28 @@ end
     @testset "StatsBase.Histogram edges" begin
         @test test_edges_statsbase_histogram()
     end
+    @testset "mergewith! & similar" begin
+        a, b = BinnedObject(0:3, 0.0), BinnedObject(0:3, 0.0)
+        values(a) .= [1.0, 2.0, 3.0, 4.0]
+        values(b) .= [4.0, 3.0, 2.0, 1.0]
+        @test mergewith!(+, a, b) === a
+        @test values(a) == [5.0, 5.0, 5.0, 5.0]
+        @test values(b) == [4.0, 3.0, 2.0, 1.0]
+        @test values(mergewith!(+, BinnedObject(0:3, 0.0), a, b)) == [9.0, 8.0, 7.0, 6.0]
+        @test_throws AssertionError mergewith!(+, a, BinnedObject(0:4, 0.0))
+
+        m = similar(a, Bool)
+        @test m isa BinnedObject{1,Bool}
+        @test centers(m) == centers(a)
+        @test !any(values(m))
+        values(m) .= [true, false, true, false]
+        @test values(mergewith!(|, m, similar(a, Bool))) == [true, false, true, false]
+    end
+    @testset "fit from samples" begin
+        h = fit(BinnedObject, [0.5, 0.5, 2.5, 9.9], 0:3)
+        @test h isa BinnedObject{1,Int}
+        @test values(h) == [2, 0, 1, 0]
+        @test centers(h) == collect(0:3)
+        @test values(fit(BinnedObject, Float64[], 0:3)) == [0, 0, 0, 0]
+    end
 end

@@ -55,8 +55,10 @@ for (sys, mcmc) in zip(sys_list, chains); sweep!(sys, mcmc, ntherm_init); end
 
 # One `Measurements` per replica, labelled with the rung it was sitting on: `exchange!` moves
 # the log-weights, so a replica's samples belong to whichever β it held at the time. Recording
-# the label through the same schedule keeps it in step with the data, and `group_samples` puts
-# the traces back together per β. The threads and MPI runs below do exactly this.
+# the label through the same schedule keeps it in step with the data -- one object holds both --
+# and `sort_samples` puts the traces back together per β. The threads and MPI runs below do the
+# same, gathering the `(labels, values)` pairs in one collective.
+#+
 obs = [Measurements((E = energy,)) for _ in 1:nreplicas]
 
 n_exchanges = nmeasurements ÷ sweeps_between_exchange
@@ -71,8 +73,7 @@ for exch in 1:n_exchanges
     exchange!(pt, energy)                                     # the log-weights move
 end
 
-energy_samples = group_samples([labels(o) for o in obs],      # regroup by β
-                               [data(o, :E) for o in obs], nreplicas)
+energy_samples = sort_samples(obs, :E, nreplicas)            # sort by β
 
 replica_col = reduce(vcat, [fill(r, length(energy_samples[r])) for r in 1:nreplicas])  # hide
 energy_col  = reduce(vcat, energy_samples)                                              # hide
@@ -85,8 +86,7 @@ end                                                             # hide
 sm    = readdlm(samples_file, '\t'; header = true)[1]          # hide
 betas = vec(readdlm(betas_file, '\t'; header = true)[1])       # hide
 nreplicas = length(betas)                                      # hide
-energy_samples = [Float64[] for _ in 1:nreplicas]             # hide
-for row in 1:size(sm, 1); push!(energy_samples[Int(sm[row, 1])], sm[row, 2]); end  # hide
+energy_samples = sort_samples([(Int.(sm[:, 1]), sm[:, 2])], nreplicas)  # hide
 nothing # hide
 
 # ## Sampled vs. exact energy distributions
@@ -115,6 +115,25 @@ for (i, β) in enumerate(betas)
     push!(plots, p_i)
 end
 plot(plots...; layout = (2, 2), size = (950, 720), margin = 3Plots.mm)
+
+# ## Joining the ladder: WHAM
+#
+# Every rung sampled the same spectrum under a different log-weight, which is exactly the input
+# WHAM was built for: `sort_samples` has already split the trace per rung, `fit` counts each
+# group into the spectrum's bins, and the sources are the ladder the population was built from.
+# A production run writes the labelled trace to one file per member and analyses it afterwards;
+# here it stays in memory.
+
+hists = [fit(BinnedObject, group, centers(logdos)) for group in energy_samples]
+x_wham, log_g = wham(hists, [BoltzmannEnsemble(β = β) for β in betas])
+
+# The result is the density of states up to an additive constant, from canonical runs alone.
+
+exact_at_x = [logdos[xi] for xi in x_wham]
+plot(x_wham, log_g .- maximum(log_g); label = "WHAM over the ladder", lw = 2,
+     color = :steelblue, xlabel = "energy", ylabel = "log g(E) − max")
+plot!(x_wham, exact_at_x .- maximum(exact_at_x); label = "exact", lw = 2,
+      color = :black, ls = :dash)
 
 # ## Running in parallel
 #
@@ -149,9 +168,9 @@ for exch in 1:(nmeasurements ÷ sweeps_between_exchange)
     end
     exchange!(pt, energy)                                 # the log-weights move
 end
-rungs = gather_to_root(pt, [labels(o) for o in obs])      # a no-op here, the collective under MPI
-Es    = gather_to_root(pt, [data(o, :E) for o in obs])
-meanE = mean.(group_samples(rungs, Es, size(pt)))         # regroup by β, then average
+# One collective over the pairs, so a label cannot arrive without its value. A no-op here.
+traces = gather_to_root(pt, [(labels(o), data(o, :E)) for o in obs])
+meanE  = mean.(sort_samples(traces, size(pt)))        # sort by β, then average
 writedlm(pt_threads_file, ["beta" "meanE"; hcat(betas_p, meanE)], '\t')  # hide
 end                                                                # hide
 nothing # hide
@@ -182,10 +201,9 @@ for exch in 1:(nmeasurements ÷ sweeps_between_exchange)
     end
     exchange!(pt, energy)
 end
-rungs = gather_to_root(pt, [labels(o) for o in obs])      # collective: every rank calls these
-Es    = gather_to_root(pt, [data(o, :E) for o in obs])
+traces = gather_to_root(pt, [(labels(o), data(o, :E)) for o in obs])   # every rank calls it
 on_root(pt) do i, sys, mcmc                                                                  # hide
-    meanE = mean.(group_samples(rungs, Es, size(pt)))     # regroup by β, then average      # hide
+    meanE = mean.(sort_samples(traces, size(pt)))        # sort by β, then average      # hide
     writedlm(pt_mpi_file, ["beta" "meanE"; hcat(betas_p, meanE)], '\t')                     # hide
 end                                                                                         # hide
 finalize!(backend)

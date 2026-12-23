@@ -418,6 +418,49 @@ histogram-backed measurement between runs.
 """
 @inline Base.empty!(bo::BinnedObject) = (fill!(bo.values, zero(eltype(bo.values))); bo)
 
+"""
+    fit(BinnedObject, samples, bins) -> BinnedObject
+
+Count `samples` into `bins`, as `fit(Histogram, data, edges)` does for a `StatsBase.Histogram`.
+Samples outside `bins` are dropped, so the counts are what the binning covers and nothing else.
+
+```julia
+hists = [fit(BinnedObject, group, E_bins) for group in sort_samples(obs, :E, n)]
+```
+"""
+function StatsBase.fit(::Type{BinnedObject}, samples, bins;
+                       boundary::AbstractBoundary = ZeroBoundary())
+    bo = BinnedObject(bins, 0; boundary = boundary)
+    for x in samples
+        push!(bo, x)
+    end
+    return bo
+end
+
+"""
+    mergewith!(op, a::BinnedObject, bs::BinnedObject...)
+
+Combine the bin values of `bs` into `a` with `op`, leaving the sources untouched:
+`mergewith!(+, h1, h2)` pools two histograms, `mergewith!(|, m1, m2)` unions two masks. All
+objects must span the same domain.
+"""
+function Base.mergewith!(op, a::BinnedObject, bs::BinnedObject...)
+    for b in bs
+        _assert_same_domain(a, b)
+        values(a) .= op.(values(a), values(b))
+    end
+    return a
+end
+
+"""
+    similar(bo::BinnedObject, ::Type{S})
+
+A zeroed object over the same bins and boundary, with element type `S` -- a `Bool` mask beside
+a counting histogram, say.
+"""
+@inline Base.similar(bo::BinnedObject{N,T,B,Bnd}, ::Type{S}) where {N,T,B,Bnd,S<:Real} =
+    BinnedObject{N,S,B,Bnd}(bo.bins, fill(zero(S), size(bo.values)))
+
 # BinnedObject equality
 ==(a::BinnedObject, b::BinnedObject) = (a.values == b.values && a.bins == b.bins)
 

@@ -117,7 +117,7 @@ then write unqualified. The exported route is [`StatsBase.Histogram`](@ref), whi
 function histogram end
 
 """
-    sampled(lw) -> BitArray
+    sampled(lw) -> Array{Bool}
 
 Mask over bins, `true` where the bin was sampled at any point in the run. Cumulative, unlike
 the counts, which [`reset!`](@ref) clears at an iteration boundary. Use it to mask an estimate

@@ -7,6 +7,145 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## ongoing
 
+### Changed — a population gathers its layout
+- **The per-rank member counts are gathered once at construction** (`Allgather`, replacing the
+  `Allreduce` that only produced the total) and kept as `member_bounds`. `size`, `members`, `_local`,
+  `_rank_of` and `_publish_indices!` all read them instead of re-deriving the canonical partition,
+  so any split works -- unbalanced, or a rank contributing nothing -- and `distribute` is the
+  balanced default rather than a requirement.
+- **Gone with it**: the `nmembers` and `members` fields (both derivable), the `_rank_of(n, p, m)`
+  inverse-partition arithmetic, and the constructor's `total -> distribute -> length` round trip
+  with its error. That check only ever validated the member *count*; two ranks that built each
+  other's block passed it and were silently mis-assigned. Vectors of samplers carry no index, so
+  no constructor can verify identity -- the contract is now stated as "contributed in global rank
+  order" instead of an unenforceable "use `distribute`".
+- `_rank_at(member_bounds, i)` stays pure and tested against count vectors a canonical partition cannot
+  produce, including an empty rank.
+
+### Changed — collectives
+- **`reduce_to_root!(pop, get, op = +)` folds one per-member quantity onto the root member**, and
+  that is all it does; the per-worker array form is gone. Per-member values fold with
+  `with_parallel(pop; combine)`, per-member containers collect with `gather_to_root`, and the
+  per-pair ladder counters pool themselves.
+- **`exchange_statistics(pop; pooled = true)`** — collective, an `Allreduce` of `attempts` and
+  `accepted` with `acceptance` formed afterwards, which is the only correct order: rates do not
+  average. Every worker gets the whole ladder. The default call still communicates nothing and
+  stays safe inside an `is_root` branch.
+- **The MPI fold writes one array, the root member's**, as under Threads: the local block goes to
+  scratch and only the root writes through. Verified with 4 members over 2 ranks.
+- **`merge_statistics!(pop)` says where the pool lands**: in the root member's own histogram,
+  where `on_root(adapt!)` reads it, until the next `reset!`.
+
+### Changed — WHAM is an estimator, not a collective
+- **`wham(pop)` is gone.** It was the only estimator in the package that communicated, and
+  hiding the gather hid a bug: it paired `hs[i]` with `ws[i]` by member, which holds only while
+  log-weights stay put. REWL now gathers explicitly — three lines in `sunny_rewl.jl` and on the
+  populations page — so the member-vs-rung question is visible at the call site, and `wham` can
+  be called from an analysis script that never built a `Population`.
+- **`wham(histograms, kT)` is gone.** Sources are log-weights, as everywhere else; a temperature
+  ladder is `[BoltzmannEnsemble(β = β) for β in betas]`. It was the only place in the package
+  where a bare positional meant a temperature.
+- **`group_samples` is `sort_samples`, in `analysis/samples.jl`, with four methods instead of
+  six.** Its own docstring always said "sort a trace into one vector per ladder
+  index"; the name said something else. Nothing is ordered — the signature rules that reading
+  out — and `Base.sort` is deliberately *not* extended, since its contract is one collection
+  reordered. It sits in `analysis/` as the sibling of `block_samples`, splitting a trace by
+  source where that one splits by position. One labelled trace in, one container per source out:
+  dense with `n`, keyed by label without.
+  Gone are the `(index, value)` tuple trace and the pre-sorted passthrough — a second way to say
+  which source a sample came from, and an identity — plus the nested `Dict` form, which had no
+  caller.
+- **Nothing goes in as two loose columns: the label stays with its value.** Two parallel
+  containers that have to stay aligned is the failure this whole section is about — a length
+  check catches a shape mismatch but never a drift, which passes silently and gives a plausible
+  wrong answer. So `sort_samples` takes the two shapes that cannot drift: a `Measurements` (or a
+  vector of them) read for one observable, since `measure!` appends label and value in the same
+  call; or a vector of `(labels, values)` pairs, one per member, which is **one** object to
+  gather. The nested two-vector method is gone with the bare columns, and with it the two
+  independent `gather_to_root` calls every replica-exchange example used to make:
+  `sort_samples(obs, :E, n)`, or
+  `sort_samples(gather_to_root(pop, [(labels(o), data(o, :E)) for o in obs]), size(pop))`.
+- **Dense or keyed is decided by the label type, not by arity.** Integer labels are positions, so
+  they sort dense whether or not `n` is given — inferred as the largest label seen — and any other
+  label type sorts into a `Dict`. Inference cannot see trailing empty sources, so passing `n`
+  stays the stronger statement: a label outside `1:n` is an error, and a source that produced
+  nothing is still an entry. Every population call site has `size(pop)` and passes it.
+- **`analysis/samples.jl` holds the ways to cut a trace** — `sort_samples` by source and
+  `block_samples` by position, the latter moved out of `errors.jl`, which keeps the three
+  estimators.
+- **`optimize_exchange_interval!` moved to `populations/exchange.jl`** and takes the same
+  `(labels, values)` pair as `sort_samples`, gathering it in one collective where it used to
+  gather the two columns separately; `populations/ladder.jl` is deleted, since what
+  was left in it was either a measurement operation or a replica-exchange one. The full-power MPI
+  example reproduces its τ_int schedule and energies to the digit after the change.
+- **`fit(BinnedObject, samples, bins)`** counts samples into bins, as `fit(Histogram, data,
+  edges)` does for a `StatsBase.Histogram`. One verb, one job: it composes with the existing
+  `sort_samples` rather than hiding a binning behind a fourth positional argument —
+  `[fit(BinnedObject, g, bins) for g in sort_samples(obs, :E, n)]` is the labelled trace turned
+  into WHAM input. Samples outside `bins` are dropped, and each histogram's own
+  total normalizes it, so the estimate stays consistent.
+- `pt_Ising2D.jl` closes the loop: the ladder's labelled trace, binned per rung, reconstructs the
+  Beale density of states from canonical runs alone (max |Δ log g| = 0.20, rms 0.07 over 32 bins
+  from 4 rungs × 20 000 samples).
+
+### Changed — collectives take a member accessor
+- **`get` is applied to the member's sampler**, not to its log-weight: `values(get(sampler))` is
+  what folds. `reduce_to_root!(pop, MonteCarloX.histogram)` and
+  `broadcast_from_root!(pop, logweight)` read as what they are, and anything a member exposes can
+  be reduced, not only what sits inside the target. **This also fixes composite targets**: the
+  sampler-level `MonteCarloX.histogram`, `MonteCarloX.visited` and `sampled` resolve the adaptive
+  term through `_adaptive_logweight`, as `Histogram(sampler)` already did, so a
+  `BoltzmannEnsemble(:E; β) + MulticanonicalEnsemble(:M2, bins)` population now pools and
+  distributes — before, `histogram(logweight(sampler))` had no method at all.
+- **One method each for `reduce_to_root!` and `broadcast_from_root!`**, over this worker's local
+  members, with the cross-worker step in `_reduce_workers!` / `_broadcast_workers!` /
+  `_allreduce_workers!`. The per-backend copies are gone, along with the `_local` index gymnastics
+  that made the Threads fold read as if it did something else.
+- **`gather_to_root` returns a new vector on every backend** — it used to hand back the caller's
+  own array under Threads, so mutating the result edited the input there and not under MPI.
+
+### Changed — merging
+- **`mergewith!(op, a::BinnedObject, bs::BinnedObject...)`** is the one data-level merge, on
+  Base's contract: `a` is mutated and returned, the sources are untouched, same-coordinate values
+  combine with `op`. `merge!` is deliberately *not* defined — on a dense grid its last-wins
+  semantics is `copyto!`, and a second name for `copyto!` is noise.
+- **`merge_statistics!(lw, other)` is gone.** Pooling two runs' statistics is
+  `mergewith!(+, histogram(a), histogram(b))`, and Base's curried form gives
+  `foldl(mergewith!(+), hs)`.
+- **`merge_statistics!(pop)` pools both halves of the statistics** — counts with `+`, coverage
+  with `|`. It is the only method of that name left, it does what the name says on every
+  backend, and it is exported with the collectives rather than with the adaptive layer.
+- **Coverage is a `BinnedObject{Bool}`**, reachable as `MonteCarloX.visited(lw)` beside
+  `MonteCarloX.histogram(lw)`, so both halves fold through `reduce_to_root!` with their own op
+  and nothing hard-codes one. `sampled(lw)` is unchanged for readers: coverage ∨ current counts.
+- **`similar(bo, Bool)`** builds that mask — same bins and boundary, new element type, zeroed.
+- Dropped the dead `import Base: merge!` in `parallel_backends.jl`; nothing extended it.
+
+### Fixed
+- The strict docs build failed on three unresolvable `@ref`s: `AdaptiveLogWeight`'s docstring
+  names `Multicanonical`, `WangLandau` and `SAMC`, which the export cleanup left unexported and
+  without an `@docs` home. They are documented in `targets.md` beside their `*Ensemble`
+  constructors now, as `MonteCarloX.histogram` already was.
+- `DOCS_SKIP_GENERATED=true` skips the Literate/Sunny/benchmark generation, so the structural
+  build — `@ref` resolution and `checkdocs = :exports` — runs in under a minute instead of
+  re-executing every example page in a child process that `DOCS_DRAFT` cannot reach.
+- `examples/mcmc/muca_Ising2D_mpi.jl` threw on its first iteration; the per-iteration snapshot is
+  `BinnedLogWeight(logweight(mcmc))`. Four ranks reproduce the exact Beale DOS to RMSE 0.0505
+  after 10 iterations. The gate skips `*_mpi.jl`, so nothing caught it.
+- **`examples/precompute.jl` was itself discovered as an example.** `discover_scripts` skips the
+  runners by name and had no rule for the new one, so `benchtimes.jl` — and through it the gate —
+  ran the whole example suite a second time inside one example slot, with `--rerun` and
+  `MCX_EXAMPLE_DATA` pointing at the tracked `docs/src/data` rather than the gate's scratch dir.
+  A gate that rewrites the caches it compares against confirms itself. It also rendered the five
+  Sunny pages, which is where the blocking plot window came from, and the 1645 s vs 358 s wall
+  time and one out-of-memory kill. With the skip rule in place: 25 examples, 360.9 s, 0.8 %.
+- **`setenv(cmd, "K" => v)` replaces the child's environment, it does not merge** — verified, the
+  child receives exactly one variable. Both of `precompute.jl`'s spawn sites used it, so every
+  subprocess lost `GKSwstype` and GR was free to open a Qt window and wait for a human. On macOS
+  `homedir()` reads the passwd entry rather than `$HOME`, which is why the depot still resolved
+  and the only symptom was the window. Both sites now go through one `child` helper built on
+  `addenv`, which sets `GKSwstype = 100` explicitly.
+
 ### Changed — the kinetic path, sorted
 - **`AbstractKineticSampler <: AbstractMarkovChainSampler`**, a third sibling beside the accept
   and select families rather than a refinement of select. Three places in the tree disagreed
@@ -111,7 +250,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   which is what the jackknife exists to remove). `jackknife` is the delete-`m_j` estimator, so
   unequal block lengths are exact and it collapses onto the textbook delete-1 formula when the
   blocks are equal — one function instead of two, and the only one of the three that accepts the
-  unequal blocks `group_samples` produces, which `blocking` rejects rather than silently
+  unequal blocks `sort_samples` produces, which `blocking` rejects rather than silently
   mis-weighting. `bootstrap` adds order statistics (medians, quantiles) and returns its
   `resamples`. The mean also has a closed form that needs no blocks at all —
   `sqrt(2 * tau_int(x)) * sem(x)` with `StatsBase.sem` — which stays documented rather than

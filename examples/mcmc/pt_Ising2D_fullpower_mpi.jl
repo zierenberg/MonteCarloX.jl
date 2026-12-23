@@ -1,7 +1,7 @@
 # # Parallel Tempering (MPI, full-power schedule) for 2D Ising
 #
 # Run with:
-# mpiexec -n 8 julia --project=docs docs/src/examples/spin_systems/pt_Ising2D_fullpower_mpi.jl
+# mpiexec -n 8 julia --project=examples examples/mcmc/pt_Ising2D_fullpower_mpi.jl
 #
 # This example follows the practical strategy from
 # Bittner, Nussbaumer, Janke (PRL 101, 130603, 2008):
@@ -26,17 +26,6 @@ using MonteCarloX, MCXSpins, MPI
 
 sweep!(sys, mcmc, n_sweeps) =
     (for _ in 1:n_sweeps, _ in 1:length(sys.spins); spin_flip!(sys, mcmc); end)
-
-function merge_samples_by_index(all_rank_samples::Vector{<:AbstractVector{<:Tuple{<:Integer,<:Real}}}, nindices::Int)
-    merged = [Float64[] for _ in 1:nindices]
-    for rank_samples in all_rank_samples
-        for (idx, e) in rank_samples
-            1 <= idx <= nindices || throw(ArgumentError("sample index $idx out of bounds for $nindices ladders"))
-            push!(merged[idx], float(e))
-        end
-    end
-    return merged
-end
 
 function main()
     L = 8
@@ -80,7 +69,7 @@ function main()
         sweep!(sys, mcmc, ntherm_init)
     end
 
-    local_samples = Tuple{Int,Float64}[]
+    trace = (Int[], Float64[])            # one object: the rung a sample came from, and the sample
     sweeps_after_exchange = fill(base_post_exchange_sweeps, nreplicas)
     next_exchange_interval = base_post_exchange_sweeps
     sweeps_since_exchange = 0
@@ -89,7 +78,8 @@ function main()
     for meas in 1:nmeasurements
         with_parallel(pt) do i, sys, mcmc
             sweep!(sys, mcmc, 1)
-            push!(local_samples, (indices(pt)[i], energy(sys)))
+            push!(trace[1], indices(pt)[i])
+            push!(trace[2], energy(sys))
         end
 
         sweeps_since_exchange += 1
@@ -101,7 +91,7 @@ function main()
             if exchange_counter % adapt_every_exchanges == 0
                 optimize_exchange_interval!(
                     pt,
-                    local_samples,
+                    trace,
                     sweeps_after_exchange;
                     base_sweeps=base_post_exchange_sweeps,
                     min_sweeps=min_post_exchange_sweeps,
@@ -119,17 +109,13 @@ function main()
         end
     end
 
-    stats  = exchange_statistics(pt)
-    totals = reduce_to_root!(pt, stats.attempts)
-    accs   = reduce_to_root!(pt, stats.accepted)
-    rates  = [t > 0 ? a / t : 0.0 for (a, t) in zip(accs, totals)]
-    all_samples = MPI.gather(local_samples, backend.comm; root=backend.root)
+    rates  = exchange_statistics(pt; pooled = true).acceptance
+    traces = MPI.gather([trace], backend.comm; root=backend.root)   # one collective, pairs intact
 
     on_root(pt) do i, sys, mcmc
-        energy_samples = merge_samples_by_index(all_samples, nreplicas)
-        taus_final = tau_int(energy_samples;
-                                                      min_points=tau_min_points,
-                                                      max_lag=tau_lag_cap)
+        energy_samples = sort_samples(reduce(vcat, traces), nreplicas)
+        taus_final = tau_int(energy_samples; min_points=tau_min_points,
+                             max_lag=tau_lag_cap)
 
         println("PT Ising2D MPI full-power finished")
         println("L = $(L), ranks = $(nreplicas), measurements = $(nmeasurements), exchanges = $(exchange_counter)")

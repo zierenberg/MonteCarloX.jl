@@ -69,7 +69,7 @@ for iter in 1:n_iter
 
     on_root(pop) do i, sys, mcmc
         adapt!(logweight(mcmc); mode = :simple)
-        push!(mpi_lws, BinnedLogWeight(mcmc))
+        push!(mpi_lws, BinnedLogWeight(logweight(mcmc)))
     end
 
     distribute_logweight!(pop)                        # refined weights -> everyone

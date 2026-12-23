@@ -130,10 +130,7 @@ end
 
 # One gather for all samples, then group by ladder index on root.
 pt_samples_all = MPI.gather(pt_samples_local, backend.comm; root=backend.root)
-pt_stats = exchange_statistics(pt)
-pt_tot   = reduce_to_root!(pt, pt_stats.attempts)
-pt_okc   = reduce_to_root!(pt, pt_stats.accepted)
-pt_acc   = [t > 0 ? a / t : 0.0 for (a, t) in zip(pt_okc, pt_tot)]
+pt_acc   = exchange_statistics(pt; pooled = true).acceptance
 
 pt_xs = [Float64[] for _ in 1:size(pt)]
 pt_Es = [Float64[] for _ in 1:size(pt)]

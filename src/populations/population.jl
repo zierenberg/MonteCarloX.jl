@@ -1,42 +1,14 @@
-#### Populations ####
-#
-# Many chains run together: independent replicas sharing a weight function (parallel
-# multicanonical), a ladder exchanging log-weights (parallel tempering), or walkers that get
-# resampled (population annealing).
-#
-# A backend says how many WORKERS there are; a population says how many MEMBERS there are. The
-# two are independent -- 40 members over 8 threads, or over 4 ranks -- and `distribute` maps
-# the members onto the workers. Under Threads every member lives in this process, so the local
-# part is all of them; under MPI each rank owns a contiguous block.
-
-# Balanced contiguous block `r` (0-based) of `n` items over `p` workers: the first `n % p`
-# workers take one extra, so the sizes differ by at most one.
-@inline function _block(n::Int, p::Int, r::Int)
-    q, extra = divrem(n, p)
-    lo = r * q + min(r, extra) + 1
-    return lo:(lo + q + (r < extra) - 1)
-end
-
-# Which worker holds global member `m`, inverting `_block`.
-@inline function _owner(n::Int, p::Int, m::Int)
-    q, extra = divrem(n, p)
-    big = extra * (q + 1)                       # members held by the one-extra workers
-    return m <= big ? (m - 1) ÷ (q + 1) : extra + (m - big - 1) ÷ q
-end
-
 """
     distribute(n, backend) -> UnitRange
 
-The global indices of the `n` members this worker owns. Build the local samplers and systems
-over this range and the same script serves both backends:
+The global indices of the `n` members this rank owns -- `1:n` under Threads, a contiguous block
+under MPI, where `n` below the rank count is an error rather than an idle rank. Build the local
+samplers and systems over it and one script serves both backends.
 
 ```julia
-chains = [MetropolisSampler(Xoshiro(seed + i), BoltzmannEnsemble(β = βs[i]))
-          for i in distribute(length(βs), backend)]
+mine   = distribute(length(βs), backend)
+chains = [MetropolisSampler(Xoshiro(seed + i), BoltzmannEnsemble(β = βs[i])) for i in mine]
 ```
-
-Threads share memory, so every member is local and the range is `1:n`. Under MPI the members
-are split into contiguous blocks, one per rank.
 """
 @inline distribute(n::Integer, ::ThreadsBackend) = 1:Int(n)
 
@@ -44,68 +16,69 @@ function distribute(n::Integer, backend::MPIBackend)
     p = size(backend)
     n >= p || throw(ArgumentError(
         "$(n) members over $(p) ranks would leave a rank idle; use at most $(n) ranks"))
-    return _block(Int(n), p, rank(backend))
+    return _members_of(Int(n), p, rank(backend))
+end
+
+# Contiguous block of members for rank `r` (0-based); the first `n % p` ranks take one extra.
+@inline function _members_of(n::Int, p::Int, r::Int)
+    q, extra = divrem(n, p)
+    lo = r * q + min(r, extra) + 1
+    return lo:(lo + q + (r < extra) - 1)
 end
 
 """
     Population(backend, samplers, systems)
     Population(backend, samplers)
+    Population(backend, sampler, system)
+    Population(backend, sampler)
     Population(f, backend, n)
 
-A set of chains driven together. `samplers` and `systems` are the **local** part -- one entry
-per [`distribute`](@ref) index -- and must have equal length. `size(pop)` is the total member
-count across all workers, and [`members`](@ref) the range this one owns.
+A set of chains driven together. `samplers` and `systems` are the **local** part, contributed in
+global rank order -- [`distribute`](@ref) gives the balanced split, any other is equally fine. A
+lone sampler and system is the one-member-per-rank case, and systems may be omitted. `size(pop)`
+is the total across ranks, [`members`](@ref) this rank's range.
+
+The factory form builds member `i` from its **global** index, in order and once per locally owned
+member -- deterministic, unlike [`with_parallel`](@ref). Return `(sampler, system)`, or a bare
+sampler for no systems.
 
 ```julia
-n       = length(βs)
-chains  = [MetropolisSampler(Xoshiro(seed + i), BoltzmannEnsemble(β = βs[i])) for i in distribute(n, backend)]
-systems = [IsingSystem([L, L]) for _ in distribute(n, backend)]
-pop     = Population(backend, chains, systems)
-```
-
-The factory form builds member `i` from its **global** index, calling `f` once per locally owned
-member, in order -- so it is deterministic even under Threads, unlike [`with_parallel`](@ref):
-
-```julia
+pop = Population(backend, chains, systems)
 pop = Population(backend, length(βs)) do i
     (MetropolisSampler(Xoshiro(seed + i), BoltzmannEnsemble(β = βs[i])), IsingSystem([L, L]))
 end
 ```
 """
 mutable struct Population{B,A,S}
-    backend    :: B
-    samplers   :: Vector{A}
-    systems    :: S
-    members    :: UnitRange{Int}   # global indices this worker owns
-    nmembers   :: Int              # total across workers
-    indices    :: Vector{Int}      # global: indices[i] is the log-weight member i now holds
-    stage      :: Int
-    steps      :: Vector{Int}      # per adjacent pair of the ladder
-    accepted   :: Vector{Int}
+    backend       :: B
+    samplers      :: Vector{A}
+    systems       :: S
+    member_bounds :: Vector{Int}   # rank r holds member_bounds[r+1]+1 : member_bounds[r+2]
+    indices       :: Vector{Int}   # global: indices[i] is the log-weight member i now holds
+    stage         :: Int
+    steps         :: Vector{Int}   # per adjacent pair of the ladder
+    accepted      :: Vector{Int}
 end
 
-# Total members across workers: a sum under MPI, a length under Threads.
-@inline _total_members(::ThreadsBackend, nlocal::Int) = nlocal
-@inline _total_members(b::MPIBackend, nlocal::Int) = Int(MPI.Allreduce(nlocal, +, b.comm))
+_rank_counts(::ThreadsBackend, nmembers_rank::Int) = [nmembers_rank]
+_rank_counts(b::MPIBackend, nmembers_rank::Int) = Int.(MPI.Allgather(nmembers_rank, b.comm))
 
 function Population(backend, samplers::AbstractVector, systems)
     if systems !== nothing
         length(systems) == length(samplers) || throw(ArgumentError(
             "got $(length(samplers)) samplers but $(length(systems)) systems"))
     end
-    n = _total_members(backend, length(samplers))
-    mine = distribute(n, backend)
-    length(mine) == length(samplers) || throw(ArgumentError(
-        "this worker owns $(length(mine)) of $(n) members (distribute), got $(length(samplers)) samplers"))
+    member_bounds = pushfirst!(cumsum(_rank_counts(backend, length(samplers))), 0)
+    n = last(member_bounds)
     smps = collect(samplers)
     sys = systems === nothing ? nothing : collect(systems)
     return Population{typeof(backend),eltype(smps),typeof(sys)}(
-        backend, smps, sys, mine, n, collect(1:n), 0, zeros(Int, max(n - 1, 0)), zeros(Int, max(n - 1, 0)))
+        backend, smps, sys, member_bounds, collect(1:n), 0,
+        zeros(Int, max(n - 1, 0)), zeros(Int, max(n - 1, 0)))
 end
 
 Population(backend, samplers::AbstractVector) = Population(backend, samplers, nothing)
 
-# One member per worker: pass it directly rather than wrapping it in a one-element vector.
 Population(backend, sampler::AbstractSampler, system) = Population(backend, [sampler], [system])
 Population(backend, sampler::AbstractSampler) = Population(backend, [sampler], nothing)
 
@@ -119,18 +92,18 @@ end
     size(pop) -> Int
     size(backend) -> Int
 
-For a [`Population`](@ref) the total member count across all workers; for a backend the number
-of workers (threads or ranks). The two are independent -- 40 members over 8 threads is normal --
-and [`distribute`](@ref) maps members onto workers.
+For a [`Population`](@ref) the total member count across ranks; for a backend how many ranks there
+are. Independent -- 40 members over 8 threads is normal -- and [`distribute`](@ref) maps one onto
+the other.
 """
-@inline size(pop::Population) = pop.nmembers
+@inline size(pop::Population) = last(pop.member_bounds)
 
 """
     rank(pop) -> Int
     rank(backend) -> Int
 
-Zero-based index of this worker: the MPI rank, or `0` under Threads, where every member is
-local.
+Zero-based index of this process: the MPI rank, or `0` under Threads. [`members`](@ref) are the
+members it owns.
 """
 @inline rank(pop::Population) = rank(pop.backend)
 
@@ -138,8 +111,8 @@ local.
     is_root(pop) -> Bool
     is_root(backend) -> Bool
 
-Whether this worker is the one that owns reduced results. Always `true` under Threads. Guard
-printing and I/O with it, or use [`on_root`](@ref), which also returns the value.
+Whether this rank owns reduced results; always `true` under Threads. Guard printing and I/O with
+it, or use [`on_root`](@ref).
 """
 @inline is_root(pop::Population) = is_root(pop.backend)
 
@@ -147,64 +120,64 @@ printing and I/O with it, or use [`on_root`](@ref), which also returns the value
     samplers(pop) -> Vector
 
 The **local** samplers, one per [`members`](@ref) index -- not the whole population under MPI.
-Index into it with the local position, or let [`with_parallel`](@ref) hand each one to you with
-its global index.
+Index by local position, or let [`with_parallel`](@ref) hand you each with its global index.
 """
 @inline samplers(pop::Population) = pop.samplers
 
 """
     systems(pop)
 
-The **local** systems, aligned with [`samplers`](@ref), or `nothing` for a population built
-without them.
+The **local** systems, aligned with [`samplers`](@ref), or `nothing` if there are none.
 """
 @inline systems(pop::Population) = pop.systems
 
 """
     members(pop) -> UnitRange
 
-The global member indices this worker owns, as [`distribute`](@ref) assigned them.
+The global member indices this rank owns, as [`distribute`](@ref) assigned them.
 """
-@inline members(pop::Population) = pop.members
+@inline function members(pop::Population)
+    r = rank(pop)
+    return (pop.member_bounds[r + 1] + 1):pop.member_bounds[r + 2]
+end
 
 """
     indices(pop) -> Vector{Int}
 
-The ladder permutation: `indices(pop)[i]` is the log-weight member `i` currently holds.
-[`exchange!`](@ref) permutes it, so a measurement that belongs to a ladder position rather than
-to a member records this alongside the observable.
+The ladder permutation: `indices(pop)[i]` is the log-weight member `i` holds. [`exchange!`](@ref)
+permutes it, so record it as a sample's label when the measurement belongs to the position.
 """
 @inline indices(pop::Population) = pop.indices
 
 # Local storage position of a global member index.
-@inline _local(pop::Population, i::Integer) = i - first(pop.members) + 1
+@inline _local(pop::Population, i::Integer) = Int(i) - pop.member_bounds[rank(pop) + 1]
 
-# Which worker owns global member `i`.
-@inline _owner(pop::Population, i::Integer) = _owner(pop.nmembers, size(pop.backend), Int(i))
+# The rank whose block holds global member `i`.
+@inline _rank_at(member_bounds::AbstractVector{Int}, i::Int) =
+    searchsortedlast(member_bounds, i - 1) - 1
+@inline _rank_of(pop::Population, i::Integer) = _rank_at(pop.member_bounds, Int(i))
 
 """
     with_parallel(f, pop)
     with_parallel(f, pop; combine)
 
-Run `f` once per locally owned member, spread over the available threads under Threads and
-looped on the local rank under MPI. `f` is called as `f(i, system, sampler)` with `i` the
-member's **global** index, or as `f(i, sampler)` when the population carries no systems.
+Run `f` once per locally owned member -- over the available threads under Threads, in a loop under
+MPI. Called as `f(i, system, sampler)`, or `f(i, sampler)` without systems. Order is not
+guaranteed; use [`Population`](@ref)'s factory form when it must be.
 
-Order is not guaranteed -- use [`Population`](@ref)'s factory form for anything that must be
-deterministic.
+`i` is the member's **global** index: it addresses the ladder ([`indices`](@ref)), not local
+storage, so never index your own per-member arrays with it.
 
-With `combine`, the per-member results are folded with that operator and reduced across every
-worker, so the answer covers the whole population and not just the local part. A convergence
-check needs this: local flatness is not flatness.
+`combine` folds the per-member results and reduces them across ranks, so the verdict covers the
+whole population -- local flatness is not flatness. Collective, and `f` runs serially there, so
+keep expensive work in a plain `with_parallel` and follow it with the combined check. Without
+`combine` nothing is collected and nothing communicates.
 
 ```julia
 with_parallel(pop; combine = &) do i, sys, sampler
     flatness(logweight(sampler)) <= 1 / p
 end && break
 ```
-
-Collective when `combine` is given: every worker must call it. Without it nothing is collected
-and nothing is communicated.
 """
 function with_parallel(f, pop::Population{ThreadsBackend}; combine=nothing)
     if combine === nothing
@@ -213,14 +186,7 @@ function with_parallel(f, pop::Population{ThreadsBackend}; combine=nothing)
         end
         return nothing
     end
-    idx = collect(members(pop))
-    T = Core.Compiler.return_type(_call_member, Tuple{typeof(f),typeof(pop),Int})
-    T === Union{} && error("callback is not applicable to the population members")
-    out = Vector{T}(undef, length(idx))
-    Threads.@threads for k in eachindex(idx)
-        out[k] = _call_member(f, pop, idx[k])
-    end
-    return Base.reduce(combine, out)
+    return Base.reduce(combine, [_call_member(f, pop, i) for i in members(pop)])
 end
 
 function with_parallel(f, pop::Population{<:MPIBackend}; combine=nothing)
@@ -234,6 +200,8 @@ function with_parallel(f, pop::Population{<:MPIBackend}; combine=nothing)
     return MPI.Allreduce(local_value, combine, pop.backend.comm)
 end
 
+# Arity of `f`, picked on the systems type parameter (`Nothing` when there are none). The loose
+# bounds cost nothing: each call site still specializes on its concrete `Population`.
 @inline function _call_member(f, pop::Population{<:Any,<:Any,Nothing}, i::Integer)
     return f(i, pop.samplers[_local(pop, i)])
 end
@@ -245,7 +213,9 @@ end
 """
     on_root(f, pop)
 
-Run `f` on the root worker's first member only. Called as the matching `with_parallel` arity.
+Run `f` on the root rank's first member only, at the matching [`with_parallel`](@ref) arity, and
+return its value -- `nothing` elsewhere. Nothing communicates: this is the guard for printing and
+I/O.
 """
 function on_root(f, pop::Population)
     is_root(pop) || return nothing
@@ -255,7 +225,8 @@ end
 """
     reset!(pop)
 
-Reset the exchange permutation and its counters. The members' own counters are untouched.
+Reset the exchange permutation, its stage and its per-pair counters; return `pop`. The members'
+own samplers and log-weights are untouched.
 """
 function reset!(pop::Population)
     pop.stage = 0

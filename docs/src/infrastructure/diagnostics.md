@@ -143,8 +143,10 @@ Use the two together: flatness says the histogram is even, round trips say it wa
 actually crossing the range.
 
 For a [population](../algorithms/populations.md), [`exchange_statistics`](@ref) reports swap
-acceptance **per adjacent ladder pair** rather than pooled, because one stuck pair is exactly
-the diagnostic that matters and pooling hides it.
+acceptance **per adjacent ladder pair** rather than pooled over the ladder, because one stuck
+pair is exactly the diagnostic that matters and pooling hides it. Under MPI each pair is counted
+by the worker that owns it, so `pooled = true` is what gives the whole ladder — collective, and
+it adds the counts before forming the rate, which is the only correct order.
 
 ## Tuning from a diagnostic
 

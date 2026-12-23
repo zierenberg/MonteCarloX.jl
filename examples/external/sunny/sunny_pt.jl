@@ -119,7 +119,7 @@ function run_pt_bridge(; n_therm=n_therm, n_measure=n_measure)
             end
         end
     end
-    t_wham = @elapsed dos = wham(E_hists, kT_sched, n_iters=10_000)
+    t_wham = @elapsed dos = wham(E_hists, [BoltzmannEnsemble(β = inv(t)) for t in kT_sched], n_iters=10_000)
     dos, exchange_statistics(pt).acceptance, (t_create, t_run, t_wham)
 end
 
@@ -159,7 +159,7 @@ function run_pt_mcx(; n_therm=n_therm, n_measure=n_measure)
             end
         end
     end
-    t_wham = @elapsed dos = wham(E_hists, kT_sched, n_iters=10_000)
+    t_wham = @elapsed dos = wham(E_hists, [BoltzmannEnsemble(β = inv(t)) for t in kT_sched], n_iters=10_000)
     dos, exchange_statistics(pt).acceptance, (t_create, t_run, t_wham)
 end
 

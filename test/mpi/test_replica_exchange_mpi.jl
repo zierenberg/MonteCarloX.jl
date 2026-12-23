@@ -4,7 +4,7 @@
 # Launched from test/runtests.jl when MCX_TEST_MPI=true.
 #
 # The single-process suite can only build a 1-rank MPIBackend, so the actual cross-rank path
-# (_swap_remote!, _trade, _owner, Allgatherv) is never hit there. This file exercises it with
+# (_swap_remote!, _trade, _rank_of, Allgatherv) is never hit there. This file exercises it with
 # >=2 ranks and exits non-zero on any failed assertion.
 
 using MPI
@@ -67,12 +67,11 @@ else
 end
 
 # ---- the global view is an explicit collective, called by every rank ----
-total_attempts = reduce_to_root!(pt, attempts)   # already copies, safe to reduce in place
-total_accepted = reduce_to_root!(pt, accepted)
-if MonteCarloX.is_root(pt)
-    chk(total_attempts[1] == 1, "reduced attempts over all ranks")
-    chk(total_accepted[1] == 1, "reduced acceptances over all ranks")
-end
+pooled = exchange_statistics(pt; pooled = true)
+chk(pooled.attempts[1] == 1, "pooled attempts over all ranks")
+chk(pooled.accepted[1] == 1, "pooled acceptances over all ranks")
+chk(pooled.acceptance[1] == 1.0, "acceptance formed from the pooled counts, on every rank")
+chk(exchange_statistics(pt).attempts == attempts, "pooling leaves the population counters intact")
 
 # ---- run several more sweeps; the ladder must stay a valid permutation every step ----
 for s in 1:6
@@ -91,9 +90,9 @@ for _ in 1:4
 end
 collected = gather_to_root(pt, traces)
 if MonteCarloX.is_root(pt)
-    grouped = group_samples(reduce(vcat, collected), size(pt))
-    chk(length(grouped) == nranks, "one group per ladder position")
-    chk(sum(length, grouped) == 4 * nranks, "every sample from every rank arrived")
+    sorted = sort_samples([(first.(t), last.(t)) for t in collected], size(pt))
+    chk(length(sorted) == nranks, "one trace per ladder position")
+    chk(sum(length, sorted) == 4 * nranks, "every sample from every rank arrived")
 else
     chk(isempty(collected), "gather_to_root leaves non-root empty")
 end
@@ -136,10 +135,8 @@ for s in 1:8
 end
 
 # Both branches ran: the local pairs (odd k) and the cross-rank pair (even k) were all attempted.
-all_attempts = reduce_to_root!(pt2, exchange_statistics(pt2).attempts)
-if MonteCarloX.is_root(pt2)
-    chk(all(>(0), all_attempts), "every adjacent pair was attempted, local and remote alike")
-end
+all_attempts = exchange_statistics(pt2; pooled = true).attempts
+chk(all(>(0), all_attempts), "every adjacent pair was attempted, local and remote alike")
 
 # No log-weight was created or lost, only moved between members. Collecting the slopes is a
 # gather, not a reduction.

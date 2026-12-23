@@ -1,26 +1,6 @@
-#### Replica exchange ####
-#
-# Neighbouring LADDER POSITIONS attempt a swap. What physically moves is a choice:
-#
-#   move = :logweight  (default)  the cheap one for parallel tempering, where a log-weight is
-#                                  a single slope. The configuration stays put, so the member
-#                                  that holds a given ladder position changes -- `indices(pop)`.
-#   move = :systems                the system travels instead and each member keeps its
-#                                  own log-weight for good, so `indices(pop)` stays the
-#                                  identity and measurements belong to the member. Right when
-#                                  the log-weights are the big objects (adaptive windows).
-#
-# Pairs alternate between even and odd stages so every member exchanges with both neighbours.
-# Within one stage the pairs are DISJOINT -- (1,2),(3,4),... or (2,3),(4,5),... -- so no member
-# takes part in two swaps, and the member/position map is stable for the whole sweep.
-
-"""
-    exchange_log_ratio(lw_i, lw_j, x_i, x_j)
-
-Log acceptance ratio for exchanging the complete log-weights between two members. Evaluating
-complete targets is essential: a partial term exchange may move only selected terms, but its
-acceptance ratio still includes every term of each resulting log-weight.
-"""
+# Log acceptance ratio for swapping two complete log-weights:
+# `[w_i(x_j) - w_i(x_i)] + [w_j(x_i) - w_j(x_j)]`. Complete, not per term -- a composite target's
+# ratio covers every term of both resulting log-weights, even when a swap moves only some.
 @inline function exchange_log_ratio(lw_i, lw_j, x_i, x_j)
     return (logweight(lw_i, x_j) - logweight(lw_i, x_i)) +
            (logweight(lw_j, x_i) - logweight(lw_j, x_j))
@@ -28,7 +8,7 @@ end
 
 @inline _accept_exchange(log_ratio::Real, u::Real) = (log_ratio > 0) || (u < exp(log_ratio))
 
-# position[ladder_index] = member holding it. Built once per sweep in O(n), so pair lookups are
+# position[ladder_index] = member holding it. Built once per exchange in O(n), so pair lookups are
 # O(1) rather than a findfirst scan.
 function _positions(indices::Vector{Int})
     position = Vector{Int}(undef, length(indices))
@@ -51,15 +31,23 @@ end
 """
     exchange!(pop, coordinate; move = :logweight)
 
-Attempt one sweep of neighbour exchanges. `coordinate(system)` is the observable the swap ratio
-is computed from -- `energy` for parallel tempering. The population gathers it per member, so
-the call is the same under Threads and MPI, and with any number of members per worker.
+Attempt one round of swaps between adjacent ladder positions. `coordinate(system)` is the
+observable the ratio is computed from -- `energy` for parallel tempering. The call is identical
+under Threads and MPI and with any number of members per rank; under MPI every rank must
+make it.
 
-`move` selects what travels on an accepted swap: `:logweight` leaves the systems in place and
-permutes [`indices`](@ref), `:systems` moves the systems and leaves each member
-on its own rung. In either case the acceptance ratio evaluates the complete log-weights,
-including every term of a composite target. Per-pair tallies are reachable through
-[`exchange_statistics`](@ref).
+One round offers the disjoint pairs of one parity -- `(1,2), (3,4), ...` alternating with
+`(2,3), (4,5), ...` -- so two rounds give every member both of its neighbours.
+
+`move` selects what travels on an accepted swap:
+
+- `:logweight` leaves the systems in place and permutes [`indices`](@ref), so a member's samples
+  belong to whichever position it then holds. Cheap when a log-weight is a single slope.
+- `:systems` moves the system instead; each member keeps its log-weight and `indices` stays the
+  identity. Right when the log-weights are the big objects, as for adaptive windows.
+
+Either way the ratio evaluates the complete log-weights, every term of a composite target
+included. Per-pair tallies: [`exchange_statistics`](@ref).
 """
 function exchange!(pop::Population{ThreadsBackend}, coordinate; move::Symbol = :logweight)
     _check_move(move)
@@ -149,13 +137,12 @@ end
 
 function exchange!(pop::Population{<:MPIBackend}, coordinate; move::Symbol = :logweight)
     _check_move(move)
-    comm = pop.backend.comm
     me = rank(pop)
     position = _positions(pop.indices)
 
     for k in _pair_ids(pop)
         mi, mj = position[k], position[k + 1]
-        oi, oj = _owner(pop, mi), _owner(pop, mj)
+        oi, oj = _rank_of(pop, mi), _rank_of(pop, mj)
         if oi == me && oj == me
             x_i = coordinate(pop.systems[_local(pop, mi)])
             x_j = coordinate(pop.systems[_local(pop, mj)])
@@ -176,31 +163,108 @@ end
 # Each rank knows only its own members' new ladder positions; blocks are contiguous and in rank
 # order, so gathering them end to end reproduces the global permutation.
 function _publish_indices!(pop::Population{<:MPIBackend})
-    n, p = size(pop), size(pop.backend)
-    counts = [length(_block(n, p, r)) for r in 0:(p - 1)]
-    gathered = Vector{Int}(undef, n)
+    counts = diff(pop.member_bounds)
+    gathered = Vector{Int}(undef, size(pop))
     MPI.Allgatherv!(pop.indices[members(pop)], MPI.VBuffer(gathered, counts), pop.backend.comm)
     pop.indices = gathered
     return pop.indices
 end
 
 """
-    exchange_statistics(pop) -> (; attempts, accepted, acceptance)
+    exchange_statistics(pop; pooled = false) -> (; attempts, accepted, acceptance)
 
-Per adjacent ladder pair: how many swaps were attempted, how many accepted, and the ratio. Kept
-per pair rather than pooled, because a single stuck pair is the diagnostic that matters and
-pooling hides it. Named apart from a sampler's own [`acceptance_rate`](@ref), which measures
-its moves, not the ladder.
+Three vectors of length `size(pop) - 1`, indexed by the lower position of each adjacent pair:
+swaps attempted, swaps accepted, and their ratio. Per pair rather than pooled over the ladder,
+because one stuck pair is the diagnostic that matters. Cleared by [`reset!`](@ref).
 
-Nothing here communicates: under MPI each pair is counted by the one worker that owns it, so
-this is that worker's view, and the global one is an explicit [`reduce_to_root!`](@ref) of
-`attempts` and `accepted` (reduce those, then divide -- rates do not average). That keeps the
-accessor safe to call inside an `is_root` branch, which a collective one is not.
+By default nothing communicates: under MPI each pair is counted by the rank that owns it, so
+this is that rank's view -- safe inside an `is_root` branch. `pooled = true` adds the ranks'
+counts first and forms `acceptance` from the pooled totals, the only correct order since rates do
+not average; **collective, every rank must call it**.
 
-The arrays are copies, so reducing them in place leaves the population's own counters intact.
+The vectors are copies either way, so the population's own counters stay intact.
 """
-function exchange_statistics(pop::Population)
+function exchange_statistics(pop::Population; pooled::Bool = false)
     attempts, accepted = copy(pop.steps), copy(pop.accepted)
+    if pooled
+        _allreduce_ranks!(pop, attempts, +)
+        _allreduce_ranks!(pop, accepted, +)
+    end
     acceptance = [s > 0 ? a / s : 0.0 for (s, a) in zip(attempts, accepted)]
     return (attempts=attempts, accepted=accepted, acceptance=acceptance)
+end
+
+"""
+    optimize_exchange_interval!(pop, trace, sweeps_after_exchange; base_sweeps, kwargs...)
+
+Retune how many local sweeps each ladder position runs between exchanges, from the integrated
+autocorrelation time of its own trace: `base_sweeps * tau_i / median(tau)`, clamped to
+`[min_sweeps, max_sweeps]`. A position whose tau is not finite keeps `base_sweeps`.
+
+`trace` is this rank's `(labels, values)` pair, labelled by ladder position, as
+[`sort_samples`](@ref) takes it. `sweeps_after_exchange` holds one entry per position and is
+updated in place; the return value is that schedule read at the current position of each locally
+owned member. `min_points` and `max_lag` go to [`tau_int`](@ref).
+
+Under MPI this is **collective**: the pairs are gathered, retuned on the root, and the schedule
+broadcast back.
+
+Bittner, Nussbaumer & Janke, Phys. Rev. Lett. **101**, 130603 (2008).
+
+!!! warning "Experimental"
+    Unit-tested nowhere: its only caller is `examples/mcmc/pt_Ising2D_fullpower_mpi.jl`, which
+    the regression gate skips along with every other `*_mpi.jl`. The scaling rule and the
+    keywords may still change.
+"""
+function optimize_exchange_interval!(pop::Population,
+                                     trace::Tuple{AbstractVector,AbstractVector},
+                                     sweeps_after_exchange::AbstractVector{<:Integer};
+                                     base_sweeps::Integer,
+                                     min_sweeps::Integer=1,
+                                     max_sweeps::Integer=typemax(Int),
+                                     min_points::Integer=400,
+                                     max_lag::Union{Nothing,Integer}=200)
+    n = size(pop)
+    length(sweeps_after_exchange) == n || throw(ArgumentError(
+        "sweeps_after_exchange must have length size(pop)"))
+
+    if pop isa Population{<:MPIBackend}
+        comm = pop.backend.comm
+        root = pop.backend.root
+        chunks = MPI.gather([trace], comm; root=root)
+
+        if is_root(pop)
+            taus = tau_int(sort_samples(reduce(vcat, chunks), n);
+                           min_points=min_points, max_lag=max_lag)
+            _retune_exchange_sweeps!(sweeps_after_exchange, taus, base_sweeps,
+                                     min_sweeps, max_sweeps)
+        end
+
+        MPI.Bcast!(sweeps_after_exchange, root, comm)
+        return _local_intervals(pop, sweeps_after_exchange)
+    end
+
+    taus = tau_int(sort_samples([trace], n); min_points=min_points, max_lag=max_lag)
+    _retune_exchange_sweeps!(sweeps_after_exchange, taus, base_sweeps, min_sweeps, max_sweeps)
+    return _local_intervals(pop, sweeps_after_exchange)
+end
+
+# The tuned interval of each locally owned member, read at its current ladder position.
+_local_intervals(pop::Population, sweeps_after_exchange) =
+    [sweeps_after_exchange[indices(pop)[i]] for i in members(pop)]
+
+function _retune_exchange_sweeps!(sweeps_after_exchange::AbstractVector{<:Integer},
+                                  taus::AbstractVector{<:Real},
+                                  base_sweeps::Integer,
+                                  min_sweeps::Integer,
+                                  max_sweeps::Integer)
+    finite_taus = filter(isfinite, taus)
+    tau_ref = isempty(finite_taus) ? 1.0 : median(finite_taus)
+
+    @inbounds for i in eachindex(sweeps_after_exchange)
+        scale = isfinite(taus[i]) ? taus[i] / tau_ref : 1.0
+        target = round(Int, base_sweeps * scale)
+        sweeps_after_exchange[i] = clamp(target, min_sweeps, max_sweeps)
+    end
+    return sweeps_after_exchange
 end

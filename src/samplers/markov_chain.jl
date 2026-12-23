@@ -70,6 +70,10 @@ StatsBase.Histogram(sampler::AbstractMarkovChainSampler) =
 StatsBase.Histogram(sampler::AbstractMarkovChainSampler, obs::Symbol) =
     StatsBase.Histogram(_adaptive_logweight(sampler, obs))
 
+@inline histogram(sampler::AbstractMarkovChainSampler) = histogram(_adaptive_logweight(sampler))
+@inline visited(sampler::AbstractMarkovChainSampler) = visited(_adaptive_logweight(sampler))
+@inline sampled(sampler::AbstractMarkovChainSampler) = sampled(_adaptive_logweight(sampler))
+
 """
     isadaptive(sampler) -> Bool
 

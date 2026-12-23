@@ -56,7 +56,6 @@ export  BoxLogWeight
 include("logweights/protocols.jl")
 include("logweights/adaptive.jl")
 export  AdaptiveLogWeight,
-        merge_statistics!,
         indomain,
         sampled,
         extend!,
@@ -134,6 +133,10 @@ export  Measurement,
 # several chains agree, and what error bar the estimate carries. Distinct from the online
 # monitors in `infrastructure/monitoring.jl`, which judge a run while it is still going.
 
+include("analysis/samples.jl")
+export  sort_samples,
+        block_samples
+
 include("analysis/autocorrelation.jl")
 export  tau_int
 
@@ -142,8 +145,7 @@ export  rhat,
         ess
 
 include("analysis/errors.jl")
-export  block_samples,
-        blocking,
+export  blocking,
         jackknife,
         bootstrap
 
@@ -198,14 +200,12 @@ include("populations/collectives.jl")
 export  reduce_to_root!,
         broadcast_from_root!,
         gather_to_root,
+        merge_statistics!,
         distribute_logweight!
 
 include("populations/exchange.jl")
 export  exchange!,
-        exchange_statistics
-
-include("populations/ladder.jl")
-export  group_samples,
+        exchange_statistics,
         optimize_exchange_interval!
 
 include("infrastructure/step_size.jl")

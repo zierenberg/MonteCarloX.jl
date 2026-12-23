@@ -99,8 +99,8 @@ function main_bench()
     end
 
     scripts = discover_scripts(EXAMPLES_DIR)
-    # Never run the runner: discovery already skips it by name, but a rename would
-    # otherwise make this script spawn itself, and each child would do the same.
+    ## Never run the runner: discovery already skips it by name, but a rename would
+    ## otherwise make this script spawn itself, and each child would do the same.
     scripts = filter(p -> abspath(p) != abspath(@__FILE__), scripts)
     isempty(filt) || (scripts = filter(p -> occursin(filt, p), scripts))
     isempty(scripts) && error("no examples matched --filter $filt")
@@ -108,8 +108,8 @@ function main_bench()
     compare = "--compare" in ARGS
     datadir = inplace ? abspath(REPO_DATA) : mktempdir(; cleanup = !compare)
     logdir  = joinpath(datadir, "logs")
-    # Seed the scratch copy so --keep-cache is meaningful. NOT under --compare: a seeded
-    # file an example never rewrote would compare as "identical" and hide the real signal.
+    ## Seed the scratch copy so --keep-cache is meaningful. NOT under --compare: a seeded
+    ## file an example never rewrote would compare as "identical" and hide the real signal.
     if !inplace && !compare && isdir(REPO_DATA)
         for f in readdir(REPO_DATA)
             src = joinpath(REPO_DATA, f)
@@ -141,8 +141,8 @@ function main_bench()
         push!(rows, (name, secs, ok))
     end
 
-    # A filtered run must never overwrite the machine's reference file: it holds only the
-    # examples that matched, so it would silently destroy the full-run baseline.
+    ## A filtered run must never overwrite the machine's reference file: it holds only the
+    ## examples that matched, so it would silently destroy the full-run baseline.
     mkpath(TIMING_DIR)
     tag = sanitize(first(split(gethostname(), '.')))
     out = joinpath(TIMING_DIR, isempty(filt) ? tag * ".tsv" : tag * "-filter-" * sanitize(filt) * ".tsv")

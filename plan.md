@@ -198,7 +198,9 @@ should not be made to move them.
 - Forward `extend!`, `visited_range`, `smooth!` from the algorithm — they are missing from the
   accessor list (`histogram`, `visited`, `gain`, `table`, `support`), so user code
   must write `extend!(logweight(sampler), …)`, the shape already rejected elsewhere.
-- ~~**The docs build has never been run.**~~ Done 2026-12-09: `docs/` is instantiated and a
+- ~~**The docs build has never been run.**~~ `DOCS_STRICT=true DOCS_DRAFT=true
+  DOCS_SKIP_GENERATED=true julia --project=docs docs/make.jl` is the structural check, clean as
+  of 2026-12-22. Done 2026-12-09: `docs/` is instantiated and a
   validation build (real nav minus the Literate-generated pages, `checkdocs = :exports`,
   `warnonly` off) is clean — every `@ref` resolves, every exported symbol has a docstring with
   an `@docs` home, no duplicates. Still unrun: the full build, i.e. the `@example` blocks and

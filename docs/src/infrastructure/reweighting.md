@@ -99,8 +99,8 @@ nuisance normalizations — nothing has to be supplied or manually matched betwe
 
 ```julia
 x, log_g = wham(histograms, [source_1, source_2, source_3])
-x, log_g = wham(histograms, kT)                     # Boltzmann convenience form
-x, log_g = wham(pop)                                # a population's own histograms
+x, log_g = wham(histograms, [BoltzmannEnsemble(β = β) for β in betas])     # a β ladder
+x, log_g = wham([fit(BinnedObject, g, bins) for g in sort_samples(obs, :E, n)], sources)
 ```
 
 By default (`n_iters = :auto`) the iteration stops once no ``\log Z_i`` moves by more than
@@ -143,5 +143,4 @@ StatsBase.weights(iw::ImportanceWeights)
 ess(iw::ImportanceWeights)
 log_normalization
 wham(histograms::AbstractVector{<:BinnedObject}, sources::AbstractVector)
-wham(histograms::AbstractVector{<:BinnedObject}, kT::AbstractVector{<:Real})
 ```

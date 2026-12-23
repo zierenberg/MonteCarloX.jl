@@ -61,7 +61,7 @@ Add a population only after a single member works:
 - parallel tempering or replica exchange: `exchange!`;
 - parallel multicanonical: `merge_statistics!` and `distribute_logweight!`;
 - population-wide checks: `with_parallel(...; combine=...)`;
-- joined adaptive-window estimates: `wham(pop)`.
+- joined adaptive-window estimates: `gather_to_root` the members' histograms and sources, then `wham`.
 
 Start with one member and one correct update loop. A population coordinates correct member
 algorithms; it does not repair a wrong local move.

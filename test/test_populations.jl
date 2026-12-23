@@ -18,7 +18,7 @@ mutable struct Coord
     x :: Float64
 end
 
-# The backend counts WORKERS, the population counts MEMBERS, and `distribute` maps one onto the
+# The backend counts RANKS, the population counts MEMBERS, and `distribute` maps one onto the
 # other. The block partition is pure arithmetic, so it is checked for shapes no single-process
 # test could otherwise reach.
 function test_distribute()
@@ -26,14 +26,20 @@ function test_distribute()
     pass &= check(distribute(7, ThreadsBackend()) == 1:7, "Threads owns every member\n")
 
     for n in 1:13, p in 1:min(n, 6)
-        blocks = [MonteCarloX._block(n, p, r) for r in 0:(p - 1)]
+        blocks = [MonteCarloX._members_of(n, p, r) for r in 0:(p - 1)]
         pass &= check(vcat(collect.(blocks)...) == collect(1:n),
                       "blocks tile 1:$n over $p workers without gap or overlap\n")
         pass &= check(maximum(length.(blocks)) - minimum(length.(blocks)) <= 1,
                       "blocks of $n over $p are balanced\n")
-        owners = [MonteCarloX._owner(n, p, m) for m in 1:n]
-        pass &= check(all(m -> m in blocks[owners[m] + 1], 1:n),
-                      "_owner inverts _block for $n over $p\n")
+    end
+
+    # Ownership comes from the gathered per-rank counts, so it holds for any split, balanced or
+    # not, including a rank that contributed nothing.
+    for counts in ([3], [2, 2], [3, 2, 2], [1, 0, 2], [4, 1])
+        bounds = pushfirst!(cumsum(counts), 0)
+        blocks = [(bounds[r + 1] + 1):bounds[r + 2] for r in 0:(length(counts) - 1)]
+        pass &= check(all(i -> i in blocks[MonteCarloX._rank_at(bounds, i) + 1], 1:last(bounds)),
+                      "_rank_at finds the holder of every member for counts $counts\n")
     end
 
     _ensure_mpi_init()
@@ -126,14 +132,21 @@ function test_collectives_contract()
                   "reduce_to_root! leaves non-root members alone\n")
 
     values(logweight(smps[1]))[:] = [9.0, 9.0, 9.0, 9.0]
-    returned = broadcast_from_root!(pop, identity)
+    returned = broadcast_from_root!(pop, logweight)
     pass &= check(values(logweight(smps[2])) == [9.0, 9.0, 9.0, 9.0],
                   "broadcast_from_root! copies to every member\n")
     pass &= check(returned === values(logweight(smps[1])), "broadcast_from_root! returns the source\n")
 
-    # the array form: shared under Threads, so it is already the answer
-    tally = [3, 4, 5]
-    pass &= check(reduce_to_root!(pop, tally) === tally, "reduce_to_root! passes an array through\n")
+    lw1, lw2 = logweight(smps[1]), logweight(smps[2])
+    empty!(MonteCarloX.histogram(lw1))
+    empty!(MonteCarloX.histogram(lw2))
+    record!(lw2, 2.5)
+    reset!(lw2)
+    record!(lw1, 0.5)
+    merge_statistics!(pop)
+    pass &= check(sampled(lw1) == Bool[1, 0, 1, 0],
+                  "merge_statistics! unions coverage over members\n")
+    pass &= check(sampled(lw2) == Bool[0, 0, 1, 0], "non-root coverage is left alone\n")
     return pass
 end
 
@@ -156,9 +169,16 @@ function test_exchange()
     pass &= check(sum(stats.attempts) > 0, "exchanges were attempted\n")
     pass &= check(all(stats.accepted .<= stats.attempts), "acceptances never exceed attempts\n")
 
-    # the tallies are copies, so reducing them in place cannot corrupt the population
     stats.attempts[1] = -999
     pass &= check(exchange_statistics(pop).attempts[1] != -999, "statistics are copies\n")
+
+    pooled = exchange_statistics(pop; pooled = true)
+    stats = exchange_statistics(pop)
+    pass &= check(pooled.attempts == stats.attempts && pooled.accepted == stats.accepted,
+                  "pooled counts match the local ones on one worker\n")
+    pass &= check(pooled.acceptance ==
+                  [s > 0 ? a / s : 0.0 for (s, a) in zip(pooled.attempts, pooled.accepted)],
+                  "pooled acceptance comes from the pooled counts\n")
 
     # every member still holds one of the original log-weights, just possibly another rung
     held = sort([coef(logweight(a)) for a in samplers(pop)])
@@ -230,21 +250,26 @@ function test_trace_grouping()
     syss = [Coord(float(i)) for i in 1:n]
     pop = Population(ThreadsBackend(), smps, syss)
 
-    traces = [Tuple{Int,Float64}[] for _ in 1:size(pop)]
+    obs = [Measurements((x = s -> s.x,)) for _ in 1:size(pop)]
     for _ in 1:10
         with_parallel(pop) do i, sys, sampler
-            push!(traces[i], (indices(pop)[i], sys.x))
+            measure!(obs[i], sys; label = indices(pop)[i])
         end
         exchange!(pop, s -> s.x)
     end
 
-    grouped = group_samples(reduce(vcat, gather_to_root(pop, traces)), size(pop))
-    pass &= check(length(grouped) == n, "one group per ladder position\n")
-    pass &= check(sum(length, grouped) == 10 * n, "every sample lands in exactly one group\n")
+    sorted = sort_samples(gather_to_root(pop, [(labels(o), data(o, :x)) for o in obs]),
+                          size(pop))
+    pass &= check(length(sorted) == n, "one trace per ladder position\n")
+    pass &= check(sum(length, sorted) == 10 * n, "every sample lands in exactly one trace\n")
 
-    # already-grouped input passes straight through
-    pre = [[1.0, 2.0], [3.0]]
-    pass &= check(group_samples(pre, 2) === pre, "pre-grouped samples are returned as-is\n")
+    # grouped traces compose with fit to give the histograms wham consumes
+    hists = [fit(BinnedObject, g, 0.0:1.0:3.0)
+             for g in sort_samples([([1, 2, 1, 3, 1], [0.5, 1.5, 0.5, 2.5, 9.9])], 3)]
+    pass &= check(values(hists[1]) == [2, 0, 0], "labelled samples land in their own bins\n")
+    pass &= check(values(hists[2]) == [0, 1, 0] && values(hists[3]) == [0, 0, 1],
+                  "every label gets its own histogram\n")
+    pass &= check(sum(sum(values(h)) for h in hists) == 4, "out-of-range samples are dropped\n")
     return pass
 end
 
@@ -291,10 +316,12 @@ function test_wham_population()
         end
     end
 
-    x, log_g = wham(pop)
+    hs = gather_to_root(pop, [MonteCarloX.histogram(s) for s in samplers(pop)])
+    ws = gather_to_root(pop, [logweight(s) for s in samplers(pop)])
+    x, log_g = wham(hs, ws)
     pass &= check(length(x) == length(spectrum), "the solve spans every window\n")
     truth = lng.(x) .- minimum(lng.(x))
-    pass &= check(maximum(abs.(log_g .- truth)) < 1e-8, "wham(pop) reproduces the truth\n")
+    pass &= check(maximum(abs.(log_g .- truth)) < 1e-8, "gathered windows reproduce the truth\n")
     return pass
 end
 
@@ -309,11 +336,36 @@ function test_rank_extends_linearalgebra()
     return pass
 end
 
+function test_collectives_composite()
+    pass = true
+    bins = 0.0:1.0:3.0
+    smps = [MetropolisSampler(MersenneTwister(100 + i),
+                              BoltzmannEnsemble(:E; β = 1.0) + MulticanonicalEnsemble(:M2, bins))
+            for i in 1:2]
+    pop = Population(ThreadsBackend(), smps)
+
+    values(MonteCarloX.histogram(smps[1]))[:] = [1.0, 2.0, 3.0]
+    values(MonteCarloX.histogram(smps[2]))[:] = [3.0, 2.0, 1.0]
+    merge_statistics!(pop)
+    pass &= check(values(MonteCarloX.histogram(smps[1])) == [4.0, 4.0, 4.0],
+                  "a composite target pools onto the root\n")
+    pass &= check(values(MonteCarloX.histogram(smps[2])) == [3.0, 2.0, 1.0],
+                  "a composite target leaves the other member alone\n")
+
+    adaptive = MonteCarloX._adaptive_logweight.(smps)
+    values(adaptive[1])[:] = [7.0, 8.0, 9.0]
+    distribute_logweight!(pop)
+    pass &= check(values(adaptive[2]) == [7.0, 8.0, 9.0],
+                  "a composite target gets the refined weights back\n")
+    return pass
+end
+
 @testset "Populations" begin
     @test test_distribute()
     @test test_population_construction()
     @test test_with_parallel_and_on_root()
     @test test_collectives_contract()
+    @test test_collectives_composite()
     @test test_exchange()
     @test test_exchange_systems()
     @test test_exchange_systems_with_composite_logweights()

@@ -142,8 +142,13 @@ others and `blocking` weights them equally — which is why `estimate` is the me
 the blocks cover rather than of the whole trace. The blocks are aligned to the **end** of the
 trace, so those `length(E) % k` samples come off the front: residual thermalization bias decays
 along a chain, so if some samples have to go, the oldest are the ones to lose. For the genuinely
-unequal blocks that [`group_samples`](@ref) produces, `blocking` refuses and the jackknife below
+unequal blocks that [`sort_samples`](@ref) produces, `blocking` refuses and the jackknife below
 takes over.
+
+Two functions cut a recorded trace, on different keys: [`block_samples`](@ref) by position, into
+equal blocks, and [`sort_samples`](@ref) by source, into one trace per label. `block_samples`
+returns views into the trace; `sort_samples` has to copy, since one source's samples are
+scattered through it.
 
 ## Nonlinear statistics: the jackknife
 
@@ -182,7 +187,7 @@ Blocks of **unequal length** are what sets the jackknife apart from `blocking`, 
 them. The estimator is the delete-``m_j`` jackknife of Busing et al.: each deleted block
 is weighted by its share ``h_j = \sum_k m_k / m_j`` of the samples, and the formula reduces
 exactly to the textbook delete-1 one when all blocks are equally long. So the label-grouped
-samples from [`group_samples`](@ref) — where a replica-exchange run visits each ladder rung a
+samples from [`sort_samples`](@ref) — where a replica-exchange run visits each ladder rung a
 different number of times — go in as they are, with no padding and no filtering. Write the
 statistic sample-weighted there (`sum(sum, blocks) / sum(length, blocks)` rather than
 `mean(mean, blocks)`) so each block counts for what it holds.
@@ -258,6 +263,7 @@ long enough, and a rising one means they were not. Run that check on the mean fi
 
 ```@docs
 tau_int
+sort_samples
 block_samples
 blocking
 ```
