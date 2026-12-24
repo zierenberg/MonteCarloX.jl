@@ -117,7 +117,7 @@ Afterwards [`sort_samples`](@ref) sorts the trace back into one series per rung.
 
 ```julia
 sorted = sort_samples(obs, :E, size(pop))               # one Measurements, or a vector of them
-taus   = tau_int(sorted)                                # one τ per ladder index
+taus   = autocorrelation_time(sorted)                                # one τ per ladder index
 ```
 
 `labeltype` at construction sets what a label may be — `Int` by default, which sorts into a
@@ -155,6 +155,6 @@ times(m::Measurements{K, TimedSchedule}) where K
 data(m::Measurements, key::Symbol)
 is_complete
 reset!(measurement::Measurement)
-reset!(schedule::AlwaysSchedule)
+reset!
 reset!(measurements::Measurements)
 ```

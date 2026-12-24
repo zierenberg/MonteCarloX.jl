@@ -1,22 +1,17 @@
 """
     blocking(blocks) -> (; estimate, stderror)
 
-Blocking (binning) estimate of a mean and its error: the mean of the block means, and their
-standard error ``\\sigma_{\\bar A} = \\mathrm{sem}(\\bar A_1, \\dots, \\bar A_g)``. Blocks
-longer than the correlation time have independent means, so no autocorrelation function is
-needed.
+Mean of the block means and their standard error. Blocks longer than the correlation time have
+independent means, so no autocorrelation function is needed -- but they must be equally long,
+since the means are weighted equally. Unequal blocks or a nonlinear statistic go to
+[`jackknife`](@ref) instead.
 
-`estimate` covers the samples the blocks span, which is what the error belongs to — it is not
-the mean of the whole trace when [`block_samples`](@ref) has dropped a partial block. There is
-no `naive` field: blocking applies no bias correction.
+`estimate` covers only the samples the blocks span, since [`block_samples`](@ref) may drop a
+partial block. No bias correction is applied, hence no `naive` field.
 
-It converges **from below** — one sample per block gives exactly `sem`, too small by
-``\\sqrt{2\\tau_\\mathrm{int}}`` — so doubling `blocksize` until the answer settles is the test of
-a block length that the resampling estimators depend on and do not perform.
-
-Blocks must be equally long, since their means are weighted equally; [`jackknife`](@ref) takes
-the unequal blocks of [`sort_samples`](@ref), and also any nonlinear statistic — evaluating one
-per block instead biases it by O(1/`blocksize`).
+It converges **from below** -- one sample per block gives exactly `sem` -- so doubling
+`blocksize` until the answer settles is the check of block length, and neither resampling
+estimator performs it.
 
 Flyvbjerg & Petersen, J. Chem. Phys. **91**, 461 (1989).
 """
@@ -58,9 +53,10 @@ end
 """
     jackknife(f, blocks; naive=f(blocks)) -> (; naive, estimate, stderror)
 
-Jackknife estimate and error of a statistic `f` over a collection of `blocks`: `f` is evaluated
-once on all of them and once per block with that block left out, and the spread of those
-leave-one-out values gives the error.
+Jackknife estimate and error of a **nonlinear** statistic `f` -- a variance, cumulant, ratio or
+fitted parameter. `f` is evaluated once on all blocks and once per block left out, and the
+spread of those leave-one-out values is the error. A plain mean needs no resampling:
+`sqrt(2 * autocorrelation_time(x)) * sem(x)`, or [`blocking`](@ref).
 
 ```julia
 cv = jackknife(block_samples(E, k)) do blocks      # β² (⟨E²⟩ - ⟨E⟩²) / N
@@ -70,31 +66,20 @@ cv = jackknife(block_samples(E, k)) do blocks      # β² (⟨E²⟩ - ⟨E⟩²
 end
 ```
 
-Use it for any **nonlinear** statistic — a variance, a cumulant, a ratio, a fitted parameter.
-A mean needs no resampling: `sqrt(2 * tau_int(x)) * sem(x)`, or [`blocking`](@ref).
-
-`naive` is `f` on all the data and `estimate` is bias-corrected; a gap between them that is
-large compared to `stderror` means the statistic is biased at this sample size. `f` may return
-a scalar or an array, which `estimate` and `stderror` match in shape. Pass `naive` when already
-known, to save one evaluation.
+`naive` is `f` on all the data, `estimate` is bias-corrected, and a gap between them that is
+large next to `stderror` means `f` is biased at this sample size. `f` may return a scalar or an
+array, matched in shape by both. Pass `naive` to save one evaluation.
 
 Blocks must be independent (see [`block_samples`](@ref)) and non-empty. **Unequal lengths are
-exact**, which is what sets this apart from [`blocking`](@ref): the estimator is the
-delete-``m_j`` jackknife, weighting each deleted unit by its share ``h_j = \\sum_k m_k / m_j``
-of the samples and reducing to the textbook delete-1 formula for equal blocks. So the by-label
-blocks of [`sort_samples`](@ref) go in unpadded — write `f` sample-weighted there
-(`sum(sum, blocks) / sum(length, blocks)`). Several observables block together as tuples:
-
-```julia
-jackknife(collect(zip(block_samples(E, k), block_samples(M, k)))) do blocks
-    mean(mean(e) for (e, _) in blocks) / mean(mean(m) for (_, m) in blocks)
-end
-```
+exact** -- the delete-``m_j`` estimator weights each deleted unit by its share
+``h_j = \\sum_k m_k / m_j`` and reduces to the textbook delete-1 formula for equal blocks -- so
+the by-label blocks of [`sort_samples`](@ref) go in unpadded, with `f` written sample-weighted
+(`sum(sum, blocks) / sum(length, blocks)`). A block may also be a tuple of aligned traces, to
+block several observables together.
 
 !!! note
-    Consistent for smooth `f` only — means, variances, ratios, cumulants — not for order
-    statistics such as a median, where deleting a block moves the estimate in jumps. Use
-    [`bootstrap`](@ref) there.
+    Consistent for smooth `f` only, not for order statistics such as a median, where deleting a
+    block moves the estimate in jumps. Use [`bootstrap`](@ref) there.
 
 Busing, Meijer & van Leeuwen, *Delete-m jackknife for unequal m*, Statistics and Computing
 **9**, 3 (1999).
@@ -120,8 +105,8 @@ end
 
 Bootstrap estimate and error of a statistic `f`: `nresample` collections of the same size are
 drawn from `blocks` with replacement and `f` evaluated on each. `stderror` is their spread,
-`estimate` the bias-corrected `2·naive - mean(resamples)`, and `resamples` holds every value,
-so `quantile(resamples, (0.025, 0.975))` gives a percentile interval.
+`estimate` the bias-corrected `2·naive - mean(resamples)`, and `resamples` holds every value, so
+`quantile(resamples, (0.025, 0.975))` gives a percentile interval.
 
 ```julia
 bootstrap(Xoshiro(42), block_samples(E, k), 2_000) do blocks
@@ -129,9 +114,9 @@ bootstrap(Xoshiro(42), block_samples(E, k), 2_000) do blocks
 end
 ```
 
-Prefer [`jackknife`](@ref) for smooth statistics: deterministic, `g` rather than `nresample`
-evaluations, and exact for unequal blocks. Reach for the bootstrap where the jackknife is
-inconsistent — **order statistics** — or when the sampling distribution itself is wanted.
+Use it where [`jackknife`](@ref) is inconsistent -- **order statistics** -- or when the sampling
+distribution itself is wanted; otherwise prefer the jackknife, which is deterministic, needs `g`
+rather than `nresample` evaluations, and is exact for unequal blocks.
 
 Blocks must be independent (see [`block_samples`](@ref)). Whole blocks are drawn, so with
 unequal lengths the resampled sample count varies and `f` must weight by what it is given

@@ -142,7 +142,7 @@ vector measures just as well, and no sampler reaches for any of it.
 - [Measurements](infrastructure/measurements.md) — [`Measurements`](@ref) pairs observables
   with containers and records them on a step, time, or every-call schedule.
 - [Diagnostics](infrastructure/diagnostics.md) — [`acceptance_rate`](@ref),
-  [`tau_int`](@ref) and honest error bars, [`ess`](@ref), [`rhat`](@ref), plus
+  [`autocorrelation_time`](@ref) and honest error bars, [`ess`](@ref), [`rhat`](@ref), plus
   [`flatness`](@ref) and [`Roundtrips`](@ref) for flat-histogram coverage.
 - [Reweighting](infrastructure/reweighting.md) — [`reweight`](@ref) one sample set into a
   family of ensembles, [`wham`](@ref) to combine many histograms.

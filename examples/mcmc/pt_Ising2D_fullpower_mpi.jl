@@ -8,7 +8,7 @@
 #
 # 1) keep a fixed beta ladder,
 # 2) monitor exchange acceptance (target around 50%),
-# 3) adapt local decorrelation effort between exchanges using tau_int.
+# 3) adapt local decorrelation effort between exchanges using autocorrelation_time.
 #
 # Here, each rank hosts one replica. After each exchange attempt, the
 # replica performs an index-dependent number of local sweeps. That sweep
@@ -41,7 +41,7 @@ function main()
     min_post_exchange_sweeps = 10
     max_post_exchange_sweeps = 400
 
-    # Re-estimate tau_int after this many exchange attempts.
+    # Re-estimate autocorrelation_time after this many exchange attempts.
     adapt_every_exchanges = 50
     tau_min_points = 400
     tau_lag_cap = 200
@@ -114,7 +114,7 @@ function main()
 
     on_root(pt) do i, sys, mcmc
         energy_samples = sort_samples(reduce(vcat, traces), nreplicas)
-        taus_final = tau_int(energy_samples; min_points=tau_min_points,
+        taus_final = autocorrelation_time(energy_samples; min_points=tau_min_points,
                              max_lag=tau_lag_cap)
 
         println("PT Ising2D MPI full-power finished")
@@ -127,11 +127,11 @@ function main()
                 " -> ", round(rates[i], digits=4))
         end
 
-        println("\nFinal tau_int(E) and post-exchange sweep schedule by beta index:")
+        println("\nFinal autocorrelation_time(E) and post-exchange sweep schedule by beta index:")
         for i in 1:nreplicas
             tau_print = isfinite(taus_final[i]) ? round(taus_final[i], digits=3) : NaN
             println("  beta[$i] = ", round(betas[i], digits=4),
-                    ": tau_int(E) = ", tau_print,
+                    ": autocorrelation_time(E) = ", tau_print,
                     ", sweeps (last estimate) = ", sweeps_after_exchange[i],
                     ", samples (total) = ", length(energy_samples[i]))
         end

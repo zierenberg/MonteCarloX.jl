@@ -1,40 +1,32 @@
 """
-    tau_int(samples; max_lag=nothing, c=5.0)
+    autocorrelation_time(samples; max_lag = nothing, c = 5.0, positive_sequence = true)
+    autocorrelation_time(traces; min_points = 2, kwargs...) -> Vector{Float64}
 
-Estimate the integrated autocorrelation time
+Integrated autocorrelation time of a scalar trace, ``\\tau_\\mathrm{int} = 1/2 + \\sum_{t \\ge 1}
+C(t)`` with ``C`` the normalized autocorrelation function. In this convention an uncorrelated
+trace gives `0.5`, and so does one with zero variance.
 
-```
-tau_int = 1/2 + sum_{t>=1} C(t),
-```
+Three independent limits truncate the sum, since no single convention is universal:
 
-for a scalar time series `samples` where C(t) is the normalized autocorrelation function at lag t. 
+- `max_lag`: a hard cap, in `1:length(samples) ÷ 2` (`nothing` uses the whole window).
+- `c`: self-consistent windowing, stopping once `lag > c * tau` (Madras & Sokal). `c = Inf`
+  switches it off.
+- `positive_sequence`: stop at the first non-positive ``C(t)``. Set `false` to sum the whole
+  window, which is right when the trace is not from a reversible chain, or when the negative
+  lags carry signal rather than noise.
 
-Implementation notes:
-- Uses a direct lag loop over centered samples.
-- Truncates the sum using a self-consistent lag (`lag > c * tau`).
-- Also truncates if the estimated normalized autocorrelation becomes
-  non-positive.
-
-# Arguments
-- `samples`: scalar time series (e.g. energy trace at fixed beta).
-- `max_lag`: optional hard cap for the lag. Must satisfy
-  `1 <= max_lag <= floor(length(samples)/2)`.
-- `c`: positive constant for the self-consistent cutoff.
-
-# Returns
-- Estimated integrated autocorrelation time as `Float64`.
-- Returns `0.5` for zero-variance input.
+Over a vector of traces (what [`sort_samples`](@ref) returns): one value per trace, `NaN`
+where a trace holds fewer than `min_points` samples, and `max_lag` capped per trace as well.
 """
-function tau_int(samples::AbstractVector{<:Real};
-                 max_lag::Union{Nothing,Integer}=nothing,
-                 c::Real=5.0)
+function autocorrelation_time(samples::AbstractVector{<:Real};
+                              max_lag::Union{Nothing,Integer}=nothing,
+                              c::Real=5.0,
+                              positive_sequence::Bool=true)
     n = length(samples)
-    n >= 2 || throw(ArgumentError("tau_int requires at least 2 samples"))
+    n >= 2 || throw(ArgumentError("autocorrelation_time requires at least 2 samples"))
     c > 0 || throw(ArgumentError("c must be positive"))
 
     lag_cap_max = n ÷ 2
-    lag_cap_max >= 1 || throw(ArgumentError("need at least 2 samples to define a positive lag window"))
-
     lag_cap = isnothing(max_lag) ? lag_cap_max : Int(max_lag)
     1 <= lag_cap <= lag_cap_max ||
         throw(ArgumentError("max_lag must satisfy 1 <= max_lag <= floor(length(samples)/2)"))
@@ -43,19 +35,14 @@ function tau_int(samples::AbstractVector{<:Real};
     μ = sum(x) / n
     centered = x .- μ
 
-    # C(0): variance-like normalization for the autocorrelation function.
-    C0 = dot(centered, centered) / n
-
+    C0 = dot(centered, centered) / n          # the normalization, C(0)
     C0 > 0 || return 0.5
 
     tau = 0.5
     @inbounds for lag in 1:lag_cap
         cov_lag = dot(view(centered, 1:(n - lag)), view(centered, (1 + lag):n)) / (n - lag)
         C = cov_lag / C0
-
-        # Standard positive-sequence style truncation.
-        C <= 0 && break
-
+        positive_sequence && C <= 0 && break
         tau_next = tau + C
         lag > c * tau_next && break
         tau = tau_next
@@ -64,37 +51,19 @@ function tau_int(samples::AbstractVector{<:Real};
     return max(0.5, tau)
 end
 
-"""
-    tau_int(traces; min_points=2, max_lag=nothing, c=5.0)
-
-Compute `tau_int` for each trace in `traces`.
-Entries with fewer than `min_points` samples return `NaN`.
-"""
-function tau_int(traces::AbstractVector{<:AbstractVector{<:Real}};
-                 min_points::Integer=2,
-                 max_lag::Union{Nothing,Integer}=nothing,
-                 c::Real=5.0)
+function autocorrelation_time(traces::AbstractVector{<:AbstractVector{<:Real}};
+                              min_points::Integer=2,
+                              max_lag::Union{Nothing,Integer}=nothing,
+                              kwargs...)
     min_points >= 2 || throw(ArgumentError("min_points must be >= 2"))
 
     taus = fill(NaN, length(traces))
-    @inbounds for i in eachindex(traces)
-        trace = traces[i]
+    @inbounds for (i, trace) in enumerate(traces)
         n = length(trace)
-        if n < min_points
-            continue
-        end
-
-        local_max_lag = if isnothing(max_lag)
-            nothing
-        else
-            min(Int(max_lag), n ÷ 2)
-        end
-
-        if !isnothing(local_max_lag) && local_max_lag < 1
-            continue
-        end
-
-        taus[i] = tau_int(trace; max_lag=local_max_lag, c=c)
+        n < min_points && continue
+        lag_cap = isnothing(max_lag) ? nothing : min(Int(max_lag), n ÷ 2)
+        lag_cap !== nothing && lag_cap < 1 && continue
+        taus[i] = autocorrelation_time(trace; max_lag=lag_cap, kwargs...)
     end
 
     return taus

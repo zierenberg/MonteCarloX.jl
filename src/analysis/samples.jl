@@ -70,13 +70,13 @@ end
 Cut a trace into contiguous blocks of `blocksize` samples, as views:
 
 ```julia
-bs = block_samples(E, 16 * ceil(Int, tau_int(E)))
+bs = block_samples(E, 16 * ceil(Int, autocorrelation_time(E)))
 blocking(bs); jackknife(f, bs); bootstrap(f, rng, bs)
 ```
 
-Blocking is what makes the units independent, so the blocks must be long compared to
-[`tau_int`](@ref) — ``\\gtrsim 10\\,\\tau_\\mathrm{int}``, with at least ~20 of them. Shorter, and
-every estimator built on them understates the error.
+Blocking is what makes the units independent, so the blocks must be long compared to the
+[`autocorrelation_time`](@ref) — ``\\gtrsim 10\\,\\tau_\\mathrm{int}``, with at least ~20 of
+them. Shorter, and every estimator built on them understates the error.
 
 A partial block is **dropped** off the **front**: equal weighting needs equal lengths, and the
 oldest samples are the ones still carrying thermalization bias.

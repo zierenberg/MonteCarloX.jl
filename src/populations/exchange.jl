@@ -204,7 +204,7 @@ autocorrelation time of its own trace: `base_sweeps * tau_i / median(tau)`, clam
 `trace` is this rank's `(labels, values)` pair, labelled by ladder position, as
 [`sort_samples`](@ref) takes it. `sweeps_after_exchange` holds one entry per position and is
 updated in place; the return value is that schedule read at the current position of each locally
-owned member. `min_points` and `max_lag` go to [`tau_int`](@ref).
+owned member. `min_points` and `max_lag` go to [`autocorrelation_time`](@ref).
 
 Under MPI this is **collective**: the pairs are gathered, retuned on the root, and the schedule
 broadcast back.
@@ -234,7 +234,7 @@ function optimize_exchange_interval!(pop::Population,
         chunks = MPI.gather([trace], comm; root=root)
 
         if is_root(pop)
-            taus = tau_int(sort_samples(reduce(vcat, chunks), n);
+            taus = autocorrelation_time(sort_samples(reduce(vcat, chunks), n);
                            min_points=min_points, max_lag=max_lag)
             _retune_exchange_sweeps!(sweeps_after_exchange, taus, base_sweeps,
                                      min_sweeps, max_sweeps)
@@ -244,7 +244,7 @@ function optimize_exchange_interval!(pop::Population,
         return _local_intervals(pop, sweeps_after_exchange)
     end
 
-    taus = tau_int(sort_samples([trace], n); min_points=min_points, max_lag=max_lag)
+    taus = autocorrelation_time(sort_samples([trace], n); min_points=min_points, max_lag=max_lag)
     _retune_exchange_sweeps!(sweeps_after_exchange, taus, base_sweeps, min_sweeps, max_sweeps)
     return _local_intervals(pop, sweeps_after_exchange)
 end

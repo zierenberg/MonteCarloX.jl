@@ -143,12 +143,12 @@ end
 function test_correlated_error_of_a_mean()
     rng = Xoshiro(5)
 
-    ar = zeros(20_000); ar[1] = randn(rng)        # AR(1), phi = 0.8 -> tau_int ~ 4.5
+    ar = zeros(20_000); ar[1] = randn(rng)        # AR(1), phi = 0.8 -> autocorrelation_time ~ 4.5
     for t in 2:length(ar)
         ar[t] = 0.8 * ar[t-1] + randn(rng)
     end
 
-    τ = tau_int(ar)
+    τ = autocorrelation_time(ar)
     correlated = sqrt(2τ) * sem(ar)
     pass = true
     pass &= check(correlated > 2 * sem(ar), "mean: correlation widens the naive error bar\n")

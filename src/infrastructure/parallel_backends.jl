@@ -1,15 +1,3 @@
-"""
-    Parallel backends for MonteCarloX.
-
-A backend says what RANKS are available, nothing about how much work there is:
-
-- `ThreadsBackend`: shared-memory parallelism via Julia threads (single node).
-- `MPIBackend`: distributed-memory parallelism via MPI (multi-node / HPC).
-
-`size(backend)` is therefore how many of them there are -- threads or MPI ranks. How many members a
-[`Population`](@ref) holds is its own business, and `distribute` splits them over the ranks.
-"""
-
 import Base: size
 import LinearAlgebra: rank   # a rank index and a matrix rank are disjoint types, one generic
 

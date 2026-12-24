@@ -6,14 +6,14 @@ estimate carry?** It has exactly two answers, depending on the shape of the esti
 
 | The estimate is | Its error is | Because |
 |---|---|---|
-| a **mean** of recorded samples | `sqrt(2 * tau_int(x)) * sem(x)` | closed form, correct up to the estimate of ``\tau_\mathrm{int}`` |
+| a **mean** of recorded samples | `sqrt(2 * autocorrelation_time(x)) * sem(x)` | closed form, correct up to the estimate of ``\tau_\mathrm{int}`` |
 | **anything nonlinear** — a variance, a ratio, a cumulant, a fit | [`jackknife`](@ref) or [`bootstrap`](@ref) over blocks | no closed form, and the estimator is biased as well |
 
 All three estimators take the same input — one list of blocks from [`block_samples`](@ref) —
 and return the same thing:
 
 ```julia
-bs = block_samples(E, 16 * ceil(Int, tau_int(E)))
+bs = block_samples(E, 16 * ceil(Int, autocorrelation_time(E)))
 
 (; estimate, stderror) = blocking(bs)              # the mean
 (; estimate, stderror) = jackknife(f, bs)          # any smooth statistic
@@ -30,7 +30,7 @@ Nothing is computed for you, and nothing declares a run converged. The verdict s
 ## The mean of a correlated trace
 
 Successive states of a Markov chain are correlated, so ``N`` recorded samples carry fewer than
-``N`` samples' worth of information. [`tau_int`](@ref) estimates the integrated autocorrelation
+``N`` samples' worth of information. [`autocorrelation_time`](@ref) estimates the integrated autocorrelation
 time in the Sokal convention,
 
 ```math
@@ -48,7 +48,7 @@ mean is then
 which is nothing but `StatsBase.sem` — the uncorrelated standard error — widened by the
 correlation factor, and reduces to it exactly when the samples are independent
 (``\tau_\mathrm{int} = 1/2``). **MonteCarloX provides no function for this**, because
-`sqrt(2 * tau_int(x)) * sem(x)` is already the whole of it.
+`sqrt(2 * autocorrelation_time(x)) * sem(x)` is already the whole of it.
 
 Writing `sem(x)` on its own does not widen an error bar, it shrinks it by
 ``\sqrt{2\tau_\mathrm{int}}`` — the dangerous direction. An Ising chain just below ``\beta_c``
@@ -71,9 +71,9 @@ for _ in 1:20_000
 end
 
 E = data(obs, :E)
-τ = tau_int(E)
+τ = autocorrelation_time(E)
 
-(; tau_int    = round(τ; digits = 1),
+(; autocorrelation_time    = round(τ; digits = 1),
    ess        = round(Int, ess(E)),
    mean_E     = round(mean(E); digits = 2),
    err_naive  = round(sem(E); digits = 2),                  # wrong by √(2τ)
@@ -262,7 +262,7 @@ long enough, and a rising one means they were not. Run that check on the mean fi
 ### The mean
 
 ```@docs
-tau_int
+autocorrelation_time
 sort_samples
 block_samples
 blocking

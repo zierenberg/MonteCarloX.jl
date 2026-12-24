@@ -1,35 +1,28 @@
-#### MCMC convergence diagnostics ####
-#
-# Standard quality measures for Markov chain output: an autocorrelation-based
-# effective sample size for a single chain, and the Gelman–Rubin R̂ across chains.
-
 """
-    ess(samples::AbstractVector{<:Real}) -> Float64
+    ess(samples) -> Float64
 
-Autocorrelation-based effective sample size of a single Markov chain:
-`length(samples) / (2 τ_int)`, where `τ_int` is the
-[`tau_int`](@ref) (Sokal convention `1/2 + Σ_{t≥1} C(t)`).
-Equals `length(samples)` for an uncorrelated chain and shrinks as autocorrelation
-grows — the honest count of independent draws behind a Monte Carlo estimate.
+Effective sample size of one chain, `length(samples) / (2 * autocorrelation_time(samples))` --
+the honest number of independent draws behind an estimate. Equals `length(samples)` for an
+uncorrelated chain and shrinks as autocorrelation grows.
 
-(For the reliability of *importance weights*, see the separate
-[`ess(::ImportanceWeights)`](@ref), which measures weight concentration, not autocorrelation.)
+Distinct from [`ess(::ImportanceWeights)`](@ref), which measures weight concentration rather
+than autocorrelation.
 """
 ess(samples::AbstractVector{<:Real}) =
-    length(samples) / (2 * tau_int(samples))
+    length(samples) / (2 * autocorrelation_time(samples))
 
 """
     rhat(chains) -> Float64
 
-Gelman–Rubin potential scale reduction factor R̂ from several independent chains
-(`chains` a collection of scalar chains). It compares the between-chain variance to
-the within-chain variance; R̂ → 1 as the chains mix to the same distribution, while
-values above ≈1.01 signal that they have not yet converged to a common target.
+Gelman-Rubin potential scale reduction factor over several independent scalar chains:
 
 ```math
 \\hat R = \\sqrt{\\frac{\\frac{N-1}{N} W + \\frac{1}{N} B}{W}},
 ```
-with `W` the mean within-chain variance and `B = N · var(chain means)`.
+
+with `W` the mean within-chain variance and `B = N \\cdot \\mathrm{var}` of the chain means. It
+falls to 1 as the chains mix to a common distribution; above ``\\approx 1.01`` they have not.
+The chains are truncated to the shortest, and `W = 0` returns 1.
 """
 function rhat(chains::AbstractVector{<:AbstractVector{<:Real}})
     M = length(chains)

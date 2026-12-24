@@ -138,7 +138,7 @@ export  sort_samples,
         block_samples
 
 include("analysis/autocorrelation.jl")
-export  tau_int
+export  autocorrelation_time
 
 include("analysis/convergence.jl")
 export  rhat,

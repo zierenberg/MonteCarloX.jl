@@ -6,7 +6,7 @@ it. Three questions, in the order they usually need asking:
 | Question | Measure |
 |---|---|
 | Is the chain moving at all? | [`acceptance_rate`](@ref) |
-| How much independent information is in the run? | [`tau_int`](@ref), [`ess`](@ref) |
+| How much independent information is in the run? | [`autocorrelation_time`](@ref), [`ess`](@ref) |
 | Has the chain found the whole target? | [`rhat`](@ref), [`Roundtrips`](@ref), [`flatness`](@ref) |
 
 A fourth question — *what error bar does the estimate carry?* — follows from the same
@@ -42,7 +42,7 @@ mixing diagnostic at all: it estimates ``Z_\text{target}/M``, the efficiency of 
 ## Autocorrelation and effective sample size
 
 Successive states of a Markov chain are correlated, so ``N`` recorded samples carry fewer than
-``N`` samples' worth of information. [`tau_int`](@ref) estimates the integrated autocorrelation
+``N`` samples' worth of information. [`autocorrelation_time`](@ref) estimates the integrated autocorrelation
 time in the Sokal convention, ``\tau_\mathrm{int} = \tfrac{1}{2} + \sum_{t\ge 1} C(t)``, and
 [`ess`](@ref) turns it into the honest count of independent draws behind an estimate:
 
@@ -65,7 +65,7 @@ end
 E = data(obs, :E)
 
 (; acceptance = round(acceptance_rate(mcmc); digits = 3),
-   tau_int     = round(tau_int(E); digits = 1),
+   autocorrelation_time     = round(autocorrelation_time(E); digits = 1),
    samples     = length(E),
    ess         = round(Int, ess(E)))
 ```

@@ -1,6 +1,3 @@
-# Measurement framework
-# Based on examples/api.ipynb
-
 """
     Measurement{F,T}
 
@@ -22,12 +19,6 @@ Create a Measurement from a Pair of observable function => data container.
 """
 Measurement(pair::Pair) = Measurement(pair.first, pair.second)
 
-"""
-    measure!(measurement::Measurement, sys)
-
-Evaluate the observable on the system and store the result. The [`Measurements`](@ref) methods
-decide when to call it.
-"""
 function measure!(measurement::Measurement, sys)
     value = measurement.observable(sys)
     push!(measurement.data, value)
@@ -53,13 +44,26 @@ function Base.empty!(data::Histogram)
 end
 
 # Measurement schedules
-
 """
     MeasurementSchedule
 
-Abstract type for different measurement scheduling strategies.
+When a [`Measurements`](@ref) records. Set by how it was constructed, never chosen directly:
+
+- [`AlwaysSchedule`](@ref) -- every call; `measure!(obs, sys)`
+- [`IntervalSchedule`](@ref) -- each time the time argument reaches the next multiple of
+  `interval`; `measure!(obs, sys, t)`
+- [`TimedSchedule`](@ref) -- at a fixed list of times, catching up on any it passed;
+  `measure!(obs, sys, t)`
 """
 abstract type MeasurementSchedule end
+
+"""
+    reset!(schedule::MeasurementSchedule)
+
+Return a schedule's counters and checkpoints to their initial state, so the next
+[`measure!`](@ref) records as if the run had just begun.
+"""
+function reset! end
 
 """
     AlwaysSchedule <: MeasurementSchedule
@@ -68,14 +72,12 @@ Record on every call. [`measure!`](@ref) takes no time argument.
 """
 struct AlwaysSchedule <: MeasurementSchedule end
 
+reset!(schedule::AlwaysSchedule) = schedule
+
 """
     IntervalSchedule <: MeasurementSchedule
 
-Schedule measurements at regular intervals.
-
-# Fields
-- `interval::Float64`: Time/step interval between measurements
-- `_checkpoint::Float64`: Internal checkpoint for next measurement
+Record once the time argument reaches the next multiple of `interval`.
 """
 mutable struct IntervalSchedule <: MeasurementSchedule
     interval::Float64
@@ -83,31 +85,21 @@ mutable struct IntervalSchedule <: MeasurementSchedule
     IntervalSchedule(interval) = new(interval, 0.0)
 end
 
+function reset!(schedule::IntervalSchedule)
+    schedule._checkpoint = 0.0
+    return schedule
+end
+
 """
     TimedSchedule <: MeasurementSchedule
 
-Schedule measurements at a fixed list of times.
-
-# Fields
-- `times::Vector{Float64}`: Sorted vector of measurement times
-- `checkpoint_idx::Int`: Current index in times vector
+Record at each of `times`, sorted on construction. One call records every time it has passed
+since the last, so a coarse `t` loses none of them.
 """
 mutable struct TimedSchedule <: MeasurementSchedule
     times::Vector{Float64}
     checkpoint_idx::Int
     TimedSchedule(times) = new(sort(times), 1)
-end
-
-"""
-    reset!(schedule::MeasurementSchedule)
-
-Reset schedule counters/checkpoints back to their initial state.
-"""
-reset!(schedule::AlwaysSchedule) = schedule
-
-function reset!(schedule::IntervalSchedule)
-    schedule._checkpoint = 0.0
-    return schedule
 end
 
 function reset!(schedule::TimedSchedule)
@@ -118,14 +110,25 @@ end
 # Main measurements container
 
 """
-    Measurements{NT<:NamedTuple,S<:MeasurementSchedule,L}
+    Measurements(observables::NamedTuple; interval, labeltype = Int)
+    Measurements(observables::NamedTuple, times; labeltype = Int)
 
-Several named measurements sharing one schedule. The set is fixed at construction.
+Several named observables sharing one schedule, both fixed at construction. With neither
+`interval` nor `times` every call records; see [`MeasurementSchedule`](@ref) for what each form
+means and which [`measure!`](@ref) it takes. `labeltype` sets what a label may be.
 
-# Fields
-- `measurements::NT`: named `Measurement`s
-- `schedule::S`: when to measure
-- `labels::Vector{L}`: recorded labels, empty unless [`measure!`](@ref) is given one
+A field is a bare observable, which records to `Float64[]`, or `observable => target`. One field
+needs the usual trailing comma.
+
+```julia
+obs = Measurements((E = energy, M = magnetization))     # every call
+measure!(obs, sys)
+
+obs = Measurements((E = energy,); interval = 100)       # every 100 ticks of a clock you supply
+measure!(obs, sys, sweep)
+
+Measurements((E = energy, h = energy => fit(Histogram, Float64[], bins)); interval = 1)
+```
 """
 mutable struct Measurements{NT<:NamedTuple,S<:MeasurementSchedule,L}
     measurements::NT
@@ -164,31 +167,6 @@ data(m::Measurements, key::Symbol) = m.measurements[key].data
 @inline _as_measurement(p::Pair) = Measurement(p.first, p.second)
 @inline _as_measurement(observable) = Measurement(observable, Float64[])
 
-"""
-    Measurements(observables::NamedTuple; labeltype=Int)
-    Measurements(observables::NamedTuple; interval, labeltype=Int)
-    Measurements(observables::NamedTuple, times; labeltype=Int)
-
-Build from named observables. With no `interval` and no `times` every call records, which is
-plain sequential recording and needs no clock:
-
-```julia
-obs = Measurements((E = energy, M = magnetization))
-measure!(obs, sys)
-
-obs = Measurements((E = energy,); interval = 100)   # every 100 ticks of a clock you supply
-measure!(obs, sys, sweep)
-```
-
-A field is a bare observable, which records to `Float64[]`, or `observable => target`:
-
-```julia
-Measurements((E = energy,
-              h = energy => fit(Histogram, Float64[], bins)); interval = 1)
-```
-
-One field needs the usual trailing comma: `(E = energy,)`.
-"""
 function Measurements(observables::NamedTuple; interval::Union{Nothing,Real}=nothing,
                       labeltype::Type=Int)
     nt = map(_as_measurement, observables)
@@ -220,15 +198,16 @@ end
 end
 
 """
-    measure!(measurements, sys, t; label=nothing)
+    measure!(m::Measurements, sys[, t]; label = nothing)
+    measure!(measurement::Measurement, sys)
 
-Perform the measurements due at time `t` — at regular intervals for an `IntervalSchedule`, at
-every passed checkpoint for a [`TimedSchedule`](@ref).
+Record one tick. [`AlwaysSchedule`](@ref) records on every call and rejects a `t`;
+[`IntervalSchedule`](@ref) and [`TimedSchedule`](@ref) read `t` and may record nothing, once, or
+several times. `label` is stored alongside the observables when given, saying which source the
+sample came from -- see [`labels`](@ref) and [`sort_samples`](@ref).
 
-`label` records which source this sample came from, on the same tick as the observables, and is
-stored only when given. See [`labels`](@ref).
+On a single [`Measurement`](@ref): evaluate the observable and store the result.
 """
-
 function measure!(m::Measurements{NT,AlwaysSchedule}, sys; label=nothing) where NT
     _measure_all!(values(m.measurements), sys)
     label === nothing || push!(m.labels, label)
@@ -275,8 +254,7 @@ end
 """
     is_complete(m::Measurements)
 
-Check if all scheduled measurements are complete. Always `false` for an interval schedule, which
-is open-ended.
+Check if all scheduled measurements are complete. Always `false` for schedules that are open-ended.
 """
 is_complete(m::Measurements{NT,AlwaysSchedule}) where NT = false
 is_complete(m::Measurements{NT,IntervalSchedule}) where NT = false
