@@ -1,35 +1,25 @@
-#### Random-walk step-size adaptation ####
-#
-# A warm-up adaptor that tunes the magnitude of a random-walk proposal from the
-# accept/reject decisions the Metropolis loop already produces, removing the need to
-# hand-tune the step size for a target acceptance rate.
-
 """
     AdaptiveStep(base; target=0.234, rate=1.0, decay=0.7, t0=10)
 
-Warm-up adaptor for a random-walk Metropolis proposal step size.
+Warm-up adaptor for a random-walk Metropolis proposal step size. `base` is the initial step: a
+scalar for an isotropic proposal, or a per-dimension vector whose *ratios* stay fixed while the
+overall magnitude is tuned. Feed each accept/reject decision to [`adapt!`](@ref), which nudges
+the magnitude up on acceptance and down on rejection until the running rate approaches `target`
+(`0.234` is near-optimal for random-walk Metropolis, `~0.44` in one dimension). Read the current
+step with [`step_size`](@ref).
 
-`base` is the initial step: a scalar for an isotropic proposal, or a per-dimension
-vector whose *ratios* are held fixed while the overall magnitude is tuned. During
-warm-up, feed each accept/reject decision to [`adapt!`](@ref): the magnitude is
-nudged up after an acceptance and down after a rejection, so the running acceptance
-rate approaches `target` (`0.234` is near-optimal for random-walk Metropolis; use
-`~0.44` in one dimension). Read the current step with [`step_size`](@ref).
+Stop calling `adapt!` when warm-up ends: the sampling phase then has a fixed proposal and is
+exactly reversible.
 
-The per-step gain is `rate * (t + t0)^{-decay}` (Robbins–Monro):
-- `rate` — learning rate; how aggressively the magnitude moves per step.
-- `decay ∈ (0.5, 1]` — how fast adaptation cools. `0.7` corrects a several-fold-off
-  start within a typical warm-up; `1.0` is the textbook choice but slower to converge
-  from far off.
-- `t0` — an offset that damps the first few (noisy) updates.
+The per-step gain is `rate * (t + t0)^{-decay}` (Robbins-Monro), with `rate` how aggressively the
+magnitude moves, `decay ∈ (0.5, 1]` how fast adaptation cools (`0.7` recovers a several-fold-off
+start within a typical warm-up, `1.0` is the textbook choice but slower from far off), and `t0`
+an offset damping the first, noisiest updates.
 
-Stop calling `adapt!` once warm-up ends to freeze the step — the sampling phase then
-uses a fixed proposal and is exactly reversible.
-
-Adaptation assumes that the target acceptance rate is achievable by adjusting the
-proposal magnitude. If the acceptance rate is capped below `target` by external factors
-(e.g., in ABC-MCMC), the step size can drift toward zero; a warning is issued if the
-step collapses by orders of magnitude while acceptance remains below target.
+Tuning the magnitude can only reach an acceptance rate that the proposal controls. Where
+something else caps it below `target`, as a stochastic kernel does in ABC-MCMC, the step drifts
+toward zero; a warning fires once the step has collapsed by orders of magnitude with acceptance
+still below target.
 
 ```julia
 step = AdaptiveStep(0.1; target=0.234)
@@ -75,7 +65,8 @@ the new [`step_size`](@ref). Call only during warm-up.
     a.accept_count += accepted
     a.logscale += a.rate * (accepted - a.target) / (a.t + a.t0)^a.decay
     if !a.warned && a.logscale < -10.0 && (a.accept_count / a.t) < a.target
-        @warn "AdaptiveStep size has collapsed by orders of magnitude while acceptance rate remains below target. Target acceptance may be unreachable."
+        @warn("AdaptiveStep: the step size has collapsed by orders of magnitude while the " *
+              "acceptance rate is still below target, which it may not be able to reach.")
         a.warned = true
     end
     return step_size(a)

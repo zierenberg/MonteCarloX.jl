@@ -203,6 +203,7 @@ rhat
 ```@docs
 Roundtrips
 record!(rt::Roundtrips, x::Real)
+reset!(rt::Roundtrips)
 ```
 
 ### Step-size adaptation

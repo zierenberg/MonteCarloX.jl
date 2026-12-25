@@ -28,7 +28,7 @@ export  BinnedObject,
         bin_edges,
         domain
 
-include("logweights/abstractions.jl")
+include("logweights/abstract_logweight.jl")
 export  AbstractLogWeight,
 logweight,
 islinear,
@@ -159,7 +159,7 @@ export  ImportanceWeights,
 
 # ── Event handlers (non-equilibrium) ────────────────────────────────────────
 
-include("event_handler/abstractions.jl")
+include("event_handler/abstract_event_handler.jl")
 export  AbstractEventHandler,
         AbstractEventHandlerRate,
         AbstractEventHandlerTime,

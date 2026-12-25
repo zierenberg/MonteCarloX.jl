@@ -121,7 +121,7 @@ function test_multicanonical_ensemble_constructor()
     other_lw = BinnedObject(0.0:1.0:5.0, 0.0)
     threw = try; AdaptiveLogWeight(:E, lw, other_lw,
                                    MonteCarloX.Multicanonical(length(values(lw)))); false
-    catch err; err isa AssertionError; end
+    catch err; err isa ArgumentError; end
     pass &= check(threw, "mismatched domains throw\n")
 
     # logweight methods

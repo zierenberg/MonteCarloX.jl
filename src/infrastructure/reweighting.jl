@@ -1,21 +1,13 @@
-#### Reweighting ####
-#
-# Importance-sampling reweighting: turn samples drawn under a `source` ensemble into
-# expectations under a `target` ensemble. Everything is kept in log space (offset-free,
-# overflow-safe); the linear weights are materialized only on demand via `weights`.
-
 """
-    ImportanceWeights(logw::AbstractVector{<:Real})
+    ImportanceWeights(logw)
 
-Per-sample log importance weights produced by [`reweight`](@ref):
-`gᵢ = logweight(target, argᵢ) - logweight(source, argᵢ)`.
+Per-sample log importance weights, as [`reweight`](@ref) returns them:
+`gᵢ = logweight(target, argᵢ) - logweight(source, argᵢ)`. Kept in log space, so nothing
+overflows and no offset need be chosen; `log Σᵢ exp(gᵢ)` is computed once at construction
+([`log_sum`](@ref)) and reused by `weights`, [`log_normalization`](@ref) and [`ess`](@ref).
 
-Stored in log space (offset-free, overflow-safe). The log of the summed weights
-`log_sum_weights = log Σᵢ exp(gᵢ)` is computed once at construction via [`log_sum`](@ref) and
-reused by `weights`, [`log_normalization`](@ref) and [`ess`](@ref).
-
-Use `weights` to obtain the actual (self-normalized) linear weights for use with
-StatsBase, e.g. `mean(A, weights(iw))`, `var(A, weights(iw))`.
+`weights(iw)` materializes the linear, self-normalized weights for StatsBase:
+`mean(A, weights(iw))`, `var(A, weights(iw))`.
 """
 struct ImportanceWeights{T<:Real,V<:AbstractVector{T}}
     logw::V
@@ -30,32 +22,31 @@ end
 Base.length(iw::ImportanceWeights) = length(iw.logw)
 
 """
-    reweight(args, source) -> ImportanceWeights
-    reweight(args, source => target) -> ImportanceWeights
+    reweight(args, source)                    -> ImportanceWeights
+    reweight(args, source => target)          -> ImportanceWeights
+    reweight(logdensity::BinnedObject, logw)  -> ImportanceWeights
 
-Log importance weights that reweight samples drawn under `source` to expectations under
-`target`, evaluated on the recorded `args` — the coordinate each ensemble's `logweight`
-consumes (e.g. energies for a `BoltzmannEnsemble`, or the multicanonical coordinate).
+One log weight per sample, `gᵢ = logweight(target, argᵢ) - logweight(source, argᵢ)`. Averaging
+with them turns samples drawn under `source` into expectations under `target`. Without a `target`
+only the source bias is removed, `gᵢ = -logweight(source, argᵢ)`, recovering the unbiased density
+such as the density of states of a multicanonical run.
 
-With no `target`, the source bias is simply stripped, so `reweight(args, source)`
-strips the `source` weighting (`wᵢ ∝ exp(-logweight(source, argᵢ))`) — recovering the
-unbiased density, e.g. the density of states from a multicanonical run.
+`args` is what the log-weights are evaluated on: the coordinate each one consumes, such as
+energies for a `BoltzmannEnsemble` or a parameter vector for a log-posterior. A binned
+log-density (a log-DOS) takes its place together with a log-weight aligned to its `centers`,
+giving `gᵢ = logdensity.values[i] + logw[i]`, with no weight where the log-density is not finite.
 
-`source` and `target` may be distributions (with Distributions.jl loaded),
-`AbstractLogWeight`s, or bare callables. Callables must return log-weights, not densities.
-The unified log-weight view serves statistical
-mechanics (`BoltzmannEnsemble`, `MulticanonicalEnsemble`) and Bayesian inference
-(a log-posterior).
-
-Ensemble pairs read in flow order, `source => target`. The pair is the only two-ensemble form:
-two positional ensembles would invert the result in silence if swapped. (State pairs, e.g. in
-`accept!`, follow the acceptance-ratio order — numerator first — instead.)
+`source` and `target` may be `AbstractLogWeight`s, distributions (with Distributions.jl loaded),
+or bare callables returning log-weights, not densities. The pair reads in flow order and is the
+only two-ensemble form: two positionals would silently invert the result if swapped.
 
 ```julia
 w      = reweight(energies, BoltzmannEnsemble(β=0.40) => BoltzmannEnsemble(β=0.44))
 mean_E = mean(energies, weights(w))
-logZ   = log_normalization(w)          # log(Z_target / Z_source)
-neff   = ess(w)
+logZ   = log_normalization(w)                 # log(Z_target / Z_source)
+
+logdos = logdos_exact_ising2D(L); E = centers(logdos)
+P      = weights(reweight(logdos, -β .* E))   # P(E), sums to 1
 ```
 """
 function reweight(args, (source, target)::Pair)
@@ -68,24 +59,6 @@ function reweight(args, source)
     return ImportanceWeights([-logweight(s, a) for a in args])
 end
 
-"""
-    reweight(logdensity::BinnedObject, logw::AbstractVector) -> ImportanceWeights
-
-Per-bin importance weights from a binned log-density (e.g. a log-DOS) and an additional
-log-weight aligned with `centers(logdensity)`: `gᵢ = logdensity.values[i] + logw[i]`.
-Bins with non-finite log-density (`NaN` or `-Inf`, marking empty or forbidden bins)
-receive zero weight.
-
-The canonical distribution and mean energy at inverse temperature `β` from an exact
-log-DOS read
-
-```julia
-logdos = logdos_exact_ising2D(L)
-E      = centers(logdos)
-P      = weights(reweight(logdos, -β .* E))   # P(E), sums to 1
-mean_E = mean(E, P)
-```
-"""
 function reweight(logdensity::BinnedObject, logw::AbstractVector)
     length(logw) == length(logdensity.values) ||
         throw(DimensionMismatch("logw must match the number of bins"))
@@ -97,39 +70,38 @@ end
 """
     weights(iw::ImportanceWeights) -> StatsBase.AnalyticWeights
 
-Self-normalized importance weights `exp(gᵢ - logZ)` (summing to 1) as StatsBase
-`AnalyticWeights`, ready for `mean(A, weights(iw))`, `var`, `std`, `quantile`, …
-
-`AnalyticWeights` gives the effective-sample-size (reliability) variance correction, which
-is the correct one for importance weights and matches [`ess`](@ref).
+Self-normalized importance weights `exp(gᵢ - logZ)`, summing to 1, as StatsBase
+`AnalyticWeights` -- whose reliability variance correction is the right one for importance
+weights and matches [`ess`](@ref). Ready for `mean(A, weights(iw))`, `var`, `std`, `quantile`.
 """
 StatsBase.weights(iw::ImportanceWeights) = AnalyticWeights(exp.(iw.logw .- iw.log_sum_weights))
 
 """
     log_normalization(iw::ImportanceWeights) -> Real
 
-`log(Z_target / Z_source) = logsumexp(g) - log N`, the self-normalized importance-sampling
-estimate of the ratio of normalizing constants (free-energy difference / log-evidence ratio).
+`log(Z_target / Z_source) = logsumexp(g) - log N`: the self-normalized estimate of the ratio of
+normalizing constants, i.e. a free-energy difference or log-evidence ratio.
 """
 log_normalization(iw::ImportanceWeights) = iw.log_sum_weights - log(length(iw))
 
 """
     ess(iw::ImportanceWeights) -> Real
 
-Kish effective sample size `(Σ wᵢ)² / Σ wᵢ²`, computed in log space. Ranges from 1
-(one sample dominates) to `length(iw)` (uniform weights). A value ≪ `length(iw)` signals
-that the source and target distributions overlap too little for reliable reweighting.
+Kish effective sample size `(Σ wᵢ)² / Σ wᵢ²`, in log space: 1 when one sample dominates,
+`length(iw)` for uniform weights. Far below `length(iw)` means source and target overlap too
+little to reweight reliably.
 """
 ess(iw::ImportanceWeights) = exp(2 * iw.log_sum_weights - log_sum(2 .* iw.logw))
 
+#### WHAM ####
+
 """
-    wham(histograms, sources; n_iters=:auto, tol=1e-8, max_iters=100_000, return_logz=false)
+    wham(histograms, sources; n_iters = :auto, tol = 1e-8, max_iters = 100_000,
+         return_logz = false)
 
-Estimate a common log-density from multiple histograms. WHAM means *weighted
-histogram analysis method*: histogram `Hᵢ(x)` contains samples drawn from source
-distribution `pᵢ(x) ∝ exp(bᵢ(x))`, where `bᵢ(x) = logweight(sources[i], x)`.
-
-The estimator solves the coupled equations
+One common log-density from several histograms (*weighted histogram analysis method*): histogram
+`Hᵢ(x)` holds samples drawn under `pᵢ(x) ∝ exp(bᵢ(x))`, with `bᵢ(x) = logweight(sources[i], x)`.
+It solves
 
 ```math
 g(x) = \\frac{\\sum_i H_i(x)}{\\sum_i N_i\\exp[b_i(x)-\\log Z_i]},
@@ -137,23 +109,19 @@ g(x) = \\frac{\\sum_i H_i(x)}{\\sum_i N_i\\exp[b_i(x)-\\log Z_i]},
 Z_i = \\sum_x g(x)\\exp[b_i(x)],
 ```
 
-iteratively in log space. Thus `log Zᵢ` are fitted normalization constants,
-not values that need to be supplied or matched between histograms. `sources[i]`
-may be any `AbstractLogWeight` or callable accepted by [`reweight`](@ref), so
-WHAM is not limited to Boltzmann weights. Histograms must be one-dimensional and non-empty;
-they may cover **different slices of one shared grid**, which is what lets windowed
-Wang-Landau runs be combined without any padding. Empty bins are omitted from the result.
+iteratively in log space, so the `log Zᵢ` are fitted rather than supplied or matched by hand.
+`sources` are any log-weights [`reweight`](@ref) accepts, so WHAM is not limited to Boltzmann
+weights. Histograms must be one-dimensional and non-empty, and may cover **different slices of
+one shared grid**, which is what combines windowed Wang-Landau runs without padding. Empty bins
+are dropped.
 
-By default (`n_iters=:auto`) the iteration runs to self-consistency: it stops once
-no `log Zᵢ` changes by more than `tol` in one iteration, capped at `max_iters`
-(with a warning if the cap is hit before `tol` — raise `max_iters` then). A fixed
-integer `n_iters` runs exactly that many iterations; beware that this can silently
-under-converge when the fitted `log Zᵢ` spread is large (e.g. deep low-temperature
-tails), biasing the poorly-overlapping bins. `tol` and `max_iters` only apply to
-`:auto`.
+`:auto` iterates until no `log Zᵢ` moves by more than `tol`, capped at `max_iters` and warning if
+that cap comes first. A fixed `n_iters` runs exactly that many and can silently under-converge
+where the fitted `log Zᵢ` spread is large (a deep low-temperature tail), biasing the
+poorly-overlapping bins; `tol` and `max_iters` then do nothing.
 
-Returns `(x, log_g)`, normalized only up to the unavoidable additive constant.
-Set `return_logz=true` to additionally return the fitted `log Z` values.
+Returns `(x, log_g)` up to an additive constant, and the fitted `log Z` as well when
+`return_logz = true`.
 """
 function wham(histograms::AbstractVector{<:BinnedObject}, sources::AbstractVector;
              n_iters::Union{Int,Symbol}=:auto, tol::Real=1e-8, max_iters::Int=100_000,
@@ -166,10 +134,9 @@ function wham(histograms::AbstractVector{<:BinnedObject}, sources::AbstractVecto
     all(length(h.bins) == 1 for h in histograms) ||
         throw(ArgumentError("WHAM requires one-dimensional histograms"))
 
-    # Histograms need not cover the same range: replica-exchange windows each see a slice of one
-    # common grid, and outside its own slice a source has no counts and `-Inf` bias, so it drops
-    # out of both sums on its own. Nothing has to be padded by the caller -- the counts matrix is
-    # assembled on the union of the bin centres, zero where a histogram has no bin.
+    # Histograms need not share a range: outside its own slice a source has no counts and `-Inf`
+    # bias, so it drops out of both sums by itself. The counts matrix is assembled on the union
+    # of the bin centres, zero where a histogram has no bin.
     grid = sort!(unique(reduce(vcat, (Float64.(centers(h)) for h in histograms))))
     counts = zeros(Float64, length(grid), length(histograms))
     for (j, h) in enumerate(histograms)
@@ -214,7 +181,8 @@ function wham(histograms::AbstractVector{<:BinnedObject}, sources::AbstractVecto
         end
         auto && Δ < tol && break
     end
-    auto && Δ >= tol && @warn "wham(n_iters=:auto) hit max_iters=$max_iters before reaching tol=$tol (Δ=$Δ)"
+    auto && Δ >= tol && @warn(
+        "wham(n_iters=:auto) hit max_iters=$max_iters before reaching tol=$tol (Δ=$Δ)")
     result = (x, log_g .- minimum(log_g))
     return return_logz ? (result..., log_z) : result
 end

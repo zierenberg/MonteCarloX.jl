@@ -56,7 +56,7 @@ function test_binned_object_discrete()
     bo2 = BinnedObject(0:2:10, 0.0)
     pass &= check(MonteCarloX._assert_same_domain(bo, bo2) == nothing, "same domain passes\n")
     bo3 = BinnedObject(0:1:10, 0.0)
-    threw = try; MonteCarloX._assert_same_domain(bo, bo3); false; catch err; err isa AssertionError; end
+    threw = try; MonteCarloX._assert_same_domain(bo, bo3); false; catch err; err isa ArgumentError; end
     pass &= check(threw, "different domain throws\n")
 
     # 2D
@@ -118,11 +118,11 @@ function test_binned_object_continuous()
     pass &= check(MonteCarloX._assert_same_domain(bo, bo2) == nothing, "same domain passes\n")
 
     bo3 = BinnedObject(0.0:0.5:4.0, 0.0)
-    threw = try; MonteCarloX._assert_same_domain(bo, bo3); false; catch err; err isa AssertionError; end
+    threw = try; MonteCarloX._assert_same_domain(bo, bo3); false; catch err; err isa ArgumentError; end
     pass &= check(threw, "different continuous domain throws\n")
 
     bo_discrete = BinnedObject(0:1:4, 0.0)
-    threw = try; MonteCarloX._assert_same_domain(bo, bo_discrete); false; catch err; err isa AssertionError; end
+    threw = try; MonteCarloX._assert_same_domain(bo, bo_discrete); false; catch err; err isa ArgumentError; end
     pass &= check(threw, "continuous vs discrete throws\n")
 
     # 2D
@@ -386,7 +386,7 @@ end
         @test values(a) == [5.0, 5.0, 5.0, 5.0]
         @test values(b) == [4.0, 3.0, 2.0, 1.0]
         @test values(mergewith!(+, BinnedObject(0:3, 0.0), a, b)) == [9.0, 8.0, 7.0, 6.0]
-        @test_throws AssertionError mergewith!(+, a, BinnedObject(0:4, 0.0))
+        @test_throws ArgumentError mergewith!(+, a, BinnedObject(0:4, 0.0))
 
         m = similar(a, Bool)
         @test m isa BinnedObject{1,Bool}

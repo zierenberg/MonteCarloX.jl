@@ -91,7 +91,7 @@ term -- multicanonical, Wang-Landau -- takes the endpoints instead: it has to kn
 move lands, not only how far it moves. In the named form that choice is made per observable,
 which is the point of it — a Boltzmann weight on one coordinate and a multicanonical weight on
 another need different things, and the fields say so. Extra fields are ignored, so one set of
-changes can serve several targets (a replica-exchange ladder, say); a missing one is an error
+changes can serve several targets, such as a replica-exchange ladder; a missing one is an error
 naming the observable. Field names live in the type, so each lookup resolves at compile time.
 
 `correction` is the log proposal-ratio `log[q(x′→x)/q(x→x′)]` of an asymmetric move, and carries

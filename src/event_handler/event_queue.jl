@@ -56,7 +56,7 @@ Base.time(queue::EventQueue) = queue.time
 Move the queue's clock to `time`. Scheduling an event before the clock is an error, so this is
 how a restored or externally driven run states where in time it resumes.
 """
-set_time!(queue::EventQueue, time::Number) = (queue.time = Float64(time))
+set_time!(queue::EventQueue, time::Number) = (queue.time = Float64(time); queue)
 
 Base.length(queue::EventQueue) = length(queue.heap)
 Base.isempty(queue::EventQueue) = isempty(queue.heap)
@@ -64,8 +64,8 @@ Base.isempty(queue::EventQueue) = isempty(queue.heap)
 """
     first(queue::EventQueue) -> (time, event)
 
-The earliest pending `(time, event)`, without popping it — the peek a loop needs when it races
-the queue against another source, such as a background rate.
+The earliest pending `(time, event)`, without popping it: the peek a loop needs when it races the
+queue against another source such as a background rate. The queue must be non-empty.
 """
 Base.first(queue::EventQueue) = first(queue.heap)
 

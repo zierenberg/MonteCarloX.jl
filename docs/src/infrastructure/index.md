@@ -76,6 +76,5 @@ up in the reweighting and balance code:
 MutableRandomNumbers
 reset!(rng::MutableRandomNumbers, index::Int)
 MonteCarloX.log_sum(a::Real, b::Real)
-MonteCarloX.log_sum(values::AbstractVector{<:Real})
 MonteCarloX.logistic
 ```

@@ -1,11 +1,9 @@
 """
-    Measurement{F,T}
+    Measurement(observable, data)
+    Measurement(observable => data)
 
-A measurement consisting of an observable function and a data container.
-
-# Fields
-- `observable::F`: Function that extracts a value from the system
-- `data::T`: Container for storing measurements (Vector, Histogram, etc.)
+One observable and the container its values go into: `observable(sys)` is pushed into `data`,
+which may be a `Vector`, a `StatsBase.Histogram`, or anything that supports `push!`.
 """
 struct Measurement{F,T}
     observable::F
@@ -140,8 +138,8 @@ end
     labels(m::Measurements) -> Vector
 
 The labels recorded alongside the observables, one per recorded tick, or empty if none were
-given. A label says which of several sources a tick came from — the ladder position a replica
-held when it was measured, say — and [`sort_samples`](@ref) sorts by it afterwards.
+given. A label says which of several sources a tick came from, such as the ladder position a
+replica held when it was measured; [`sort_samples`](@ref) sorts by it afterwards.
 
 `labeltype` at construction (`Int` by default) sets the type: an integer sorts into a vector,
 any other identifier into a dictionary.

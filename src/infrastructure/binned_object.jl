@@ -1,53 +1,39 @@
-# binned log weights for discrete and continuous variables
-# (designed for histogram-based methods like multicanonical sampling and Wang-Landau)
-abstract type AbstractBin end
 import Base: ==
 
-#### Boundary behavior ####
-
 """
-    AbstractBoundary
+    AbstractBin
 
-What a [`BinnedObject`](@ref) does when it is read or written outside its domain:
-[`ErrorBoundary`](@ref), [`NegInfBoundary`](@ref) or [`ZeroBoundary`](@ref). The choice is part
-of the object, not of the call site, so a weight that must forbid the outside and a histogram
-that may ignore it cannot be confused.
+How a coordinate maps to bin indices: `DiscreteBinning` for attainable values,
+`ContinuousBinning` for uniform intervals, `ArbitraryContinuousBinning` for unequal ones. A
+[`BinnedObject`](@ref) carries one per dimension, all of the same type.
+
+Each binning is defined in one block below, implementing `_binindex`, `_nbins`, `centers`,
+`bin_edges`, `domain` and `==`. Everything else here is written against those six.
 """
-abstract type AbstractBoundary end
+abstract type AbstractBin end
 
-"""
-    ErrorBoundary()
+@inline function _binindex(bins::NTuple{N,B}, xs::NTuple{N,Real}) where {N,B<:AbstractBin}
+    ntuple(i -> _binindex(bins[i], xs[i]), N)
+end
 
-Out-of-domain access throws a `BoundsError`. The default, and the right choice for a
-Wang-Landau table whose bins the walker must not leave unnoticed.
-"""
-struct ErrorBoundary   <: AbstractBoundary end
+@inline _binindices(bins::NTuple{N,B}, xs::Vararg{Real,N}) where {N,B<:AbstractBin} =
+    _binindex(bins, xs)
 
-"""
-    NegInfBoundary()
+@inline _is_inbounds(b::AbstractBin, idx::Int) = 1 <= idx <= _nbins(b)
 
-Out-of-domain reads return `-Inf`, writes are ignored: a log-weight that forbids everything
-outside its bins. This is what makes a binned log-weight a hard window.
-"""
-struct NegInfBoundary  <: AbstractBoundary end
+@inline function _checked_binindex(b::AbstractBin, x)
+    idx = _binindex(b, x)
+    _is_inbounds(b, idx) ? idx : nothing
+end
 
-"""
-    ZeroBoundary()
+@inline function _checked_binindices(bins::NTuple{N,B},
+                                     xs::NTuple{N,Real}) where {N,B<:AbstractBin}
+    idxs = ntuple(i -> _binindex(bins[i], xs[i]), Val(N))
+    oob = ntuple(i -> _is_inbounds(bins[i], idxs[i]), Val(N))
+    all(oob) || return nothing
+    return idxs
+end
 
-Out-of-domain reads return `zero(T)`, writes are ignored: a histogram that simply does not
-count what falls outside.
-"""
-struct ZeroBoundary    <: AbstractBoundary end
-
-@inline _oob_value(::ErrorBoundary,  ::Type{T}) where T = throw(BoundsError())
-@inline _oob_value(::NegInfBoundary, ::Type{T}) where T = T(-Inf)
-@inline _oob_value(::ZeroBoundary,   ::Type{T}) where T = zero(T)
-
-@inline _oob_setindex!(::ErrorBoundary)    = throw(BoundsError())
-@inline _oob_setindex!(::AbstractBoundary) = nothing  # no-op for permissive boundaries
-
-
-### Bin types
 
 """
     DiscreteBinning(start, step, num)
@@ -62,6 +48,20 @@ struct DiscreteBinning{T<:Real} <: AbstractBin
     num   :: Int
 end
 
+@inline function _binindex(b::DiscreteBinning, x)
+    @inbounds Int(round((x - b.start) / b.step)) + 1
+end
+@inline function _binindex(b::DiscreteBinning{T}, x::T) where T<:Integer
+    div(x - b.start, b.step) + 1
+end
+@inline _nbins(b::DiscreteBinning) = b.num
+@inline centers(b::DiscreteBinning) = collect(b.start:b.step:b.start + b.step*(b.num-1))
+@inline bin_edges(b::DiscreteBinning) =
+    collect((b.start - b.step/2):(b.step):(b.start + b.step*(b.num-1) + b.step/2))
+@inline domain(b::DiscreteBinning) = range(b.start, step=b.step, length=b.num)
+==(a::DiscreteBinning, b::DiscreteBinning) =
+    (a.start == b.start && a.step == b.step && a.num == b.num)
+
 """
     ContinuousBinning(start, step, num)
 
@@ -74,96 +74,88 @@ struct ContinuousBinning{T<:Real} <: AbstractBin
     num   :: Int  # number of bins
 end
 
+# Clamp before floor() so a coordinate far outside the domain cannot raise an InexactError.
+@inline function _binindex(b::ContinuousBinning, x::Real)
+    raw = (x - b.start) / b.step
+    clamped = clamp(raw, -1.0, b.num + 1.0)
+    floor(Int, clamped) + 1
+end
+@inline _nbins(b::ContinuousBinning) = b.num
+@inline centers(b::ContinuousBinning) =
+    collect(range(b.start + b.step/2, step=b.step, length=b.num))
+@inline bin_edges(b::ContinuousBinning) = collect(range(b.start, step=b.step, length=b.num+1))
+@inline domain(b::ContinuousBinning) = range(b.start + b.step/2, step=b.step, length=b.num)
+==(a::ContinuousBinning, b::ContinuousBinning) =
+    (a.start == b.start && a.step == b.step && a.num == b.num)
+
 """
     ArbitraryContinuousBinning(edges, centers)
 
 Non-uniform binning of a continuous coordinate, bin `i` covering `[edges[i], edges[i+1])`.
-Lookup is a binary search, `O(log n)`. A [`ContinuousBinning`](@ref) promotes to this form when
-bins of unequal width are needed -- a coarse bulk and a finely resolved tail, say.
+Lookup is a binary search, `O(log n)`. A `ContinuousBinning` promotes to this form when
+bins of unequal width are needed, such as a coarse bulk with a finely resolved tail.
 """
 struct ArbitraryContinuousBinning{T<:Real} <: AbstractBin
     edges   :: Vector{T}
     centers :: Vector{T}
 end
-
-# promote uniform → arbitrary
 function ArbitraryContinuousBinning(b::ContinuousBinning{T}) where T
     edges = collect(range(b.start, step=b.step, length=b.num+1))
     bin_centers = collect(range(b.start + b.step/2, step=b.step, length=b.num))
     return ArbitraryContinuousBinning(edges, bin_centers)
 end
 
-
-#### Unchecked bin index ####
-
-@inline function _binindex(bins::NTuple{N,B}, xs::NTuple{N,Real}) where {N,B<:AbstractBin}
-    ntuple(i -> _binindex(bins[i], xs[i]), N)
-end
-@inline _binindices(bins::NTuple{N,B}, xs::Vararg{Real,N}) where {N,B<:AbstractBin} = _binindex(bins, xs)
-
-# DiscreteBinning
-@inline function _binindex(b::DiscreteBinning, x)
-    @inbounds Int(round((x - b.start) / b.step)) + 1
-end
-# special case for integer
-@inline function _binindex(b::DiscreteBinning{T}, x::T) where T<:Integer
-    div(x - b.start, b.step) + 1
-end
-
-# ContinuousBinning (uniform) — O(1)
-# clamp before floor() to avoid InexactError when x is far out of range
-@inline function _binindex(b::ContinuousBinning, x::Real)
-    raw = (x - b.start) / b.step
-    clamped = clamp(raw, -1.0, b.num + 1.0)
-    floor(Int, clamped) + 1
-end
-
-# ArbitraryContinuousBinning — O(log n)
 @inline function _binindex(b::ArbitraryContinuousBinning, x::Real)
     searchsortedlast(b.edges, x)
 end
-
-
-#### Bounds checking ####
-
-@inline _nbins(b::DiscreteBinning) = b.num
-@inline _nbins(b::ContinuousBinning) = b.num
 @inline _nbins(b::ArbitraryContinuousBinning) = length(b.centers)
-
-@inline _is_inbounds(b::AbstractBin, idx::Int) = 1 <= idx <= _nbins(b)
-
-@inline function _checked_binindex(b::AbstractBin, x)
-    idx = _binindex(b, x)
-    _is_inbounds(b, idx) ? idx : nothing
-end
-
-@inline function _checked_binindices(bins::NTuple{N,B}, xs::NTuple{N,Real}) where {N,B<:AbstractBin}
-    idxs = ntuple(i -> _binindex(bins[i], xs[i]), Val(N))
-    oob = ntuple(i -> _is_inbounds(bins[i], idxs[i]), Val(N))
-    all(oob) || return nothing
-    return idxs
-end
-
-
-#### Bin accessors ####
-
-# DiscreteBinning
-@inline centers(b::DiscreteBinning) = collect(b.start:b.step:b.start + b.step*(b.num-1))
-@inline bin_edges(b::DiscreteBinning) = collect(b.start - b.step/2 : b.step : b.start + b.step*(b.num-1) + b.step/2)
-@inline domain(b::DiscreteBinning) = range(b.start, step=b.step, length=b.num)
-==(a::DiscreteBinning, b::DiscreteBinning) = (a.start == b.start && a.step == b.step && a.num == b.num)
-
-# ContinuousBinning (uniform)
-@inline centers(b::ContinuousBinning) = collect(range(b.start + b.step/2, step=b.step, length=b.num))
-@inline bin_edges(b::ContinuousBinning) = collect(range(b.start, step=b.step, length=b.num+1))
-@inline domain(b::ContinuousBinning) = range(b.start + b.step/2, step=b.step, length=b.num)
-==(a::ContinuousBinning, b::ContinuousBinning) = (a.start == b.start && a.step == b.step && a.num == b.num)
-
-# ArbitraryContinuousBinning
 @inline centers(b::ArbitraryContinuousBinning) = b.centers
 @inline bin_edges(b::ArbitraryContinuousBinning) = b.edges
 @inline domain(b::ArbitraryContinuousBinning) = b.centers
-==(a::ArbitraryContinuousBinning, b::ArbitraryContinuousBinning) = (a.edges == b.edges && a.centers == b.centers)
+==(a::ArbitraryContinuousBinning, b::ArbitraryContinuousBinning) =
+    (a.edges == b.edges && a.centers == b.centers)
+
+
+#### Boundaries ####
+
+"""
+    AbstractBoundary
+
+What a [`BinnedObject`](@ref) does when it is read or written outside its domain:
+[`ErrorBoundary`](@ref), [`NegInfBoundary`](@ref) or [`ZeroBoundary`](@ref). The choice is part
+of the object, not of the call site, so a weight that must forbid the outside and a histogram
+that may ignore it cannot be confused.
+"""
+abstract type AbstractBoundary end
+@inline _oob_setindex!(::AbstractBoundary) = nothing  # no-op for permissive boundaries
+
+"""
+    ErrorBoundary()
+
+Out-of-domain access throws a `BoundsError`. The default, and the right choice for a
+Wang-Landau table whose bins the walker must not leave unnoticed.
+"""
+struct ErrorBoundary   <: AbstractBoundary end
+@inline _oob_value(::ErrorBoundary,  ::Type{T}) where T = throw(BoundsError())
+@inline _oob_setindex!(::ErrorBoundary)    = throw(BoundsError())
+
+"""
+    NegInfBoundary()
+
+Out-of-domain reads return `-Inf`, writes are ignored: a log-weight that forbids everything
+outside its bins. This is what makes a binned log-weight a hard window.
+"""
+struct NegInfBoundary  <: AbstractBoundary end
+@inline _oob_value(::NegInfBoundary, ::Type{T}) where T = T(-Inf)
+
+"""
+    ZeroBoundary()
+
+Out-of-domain reads return `zero(T)`, writes are ignored: a histogram that simply does not
+count what falls outside.
+"""
+struct ZeroBoundary    <: AbstractBoundary end
+@inline _oob_value(::ZeroBoundary,   ::Type{T}) where T = zero(T)
 
 
 #### Factory functions ####
@@ -195,7 +187,6 @@ end
     end
     edges = collect(d)
     steps = diff(edges)
-    # uniform spacing → ContinuousBinning (O(1)), otherwise ArbitraryContinuousBinning (O(log n))
     if all(s -> isapprox(s, steps[1]), steps)
         return ContinuousBinning(edges[1], steps[1], length(edges) - 1)
     else
@@ -204,15 +195,18 @@ end
     end
 end
 
-@inline function _bin_from_domain(d::Union{AbstractRange{T},AbstractVector{T}}, interpretation::Symbol) where {T<:Real}
+@inline function _bin_from_domain(d::Union{AbstractRange{T},AbstractVector{T}},
+                                  interpretation::Symbol) where {T<:Real}
     if interpretation === :auto
-        return eltype(d) <: Integer ? _discrete_binning_from_domain(d) : _continuous_binning_from_domain(d)
+        return eltype(d) <: Integer ? _discrete_binning_from_domain(d) :
+                                      _continuous_binning_from_domain(d)
     elseif interpretation === :discrete
         return _discrete_binning_from_domain(d)
     elseif interpretation === :continuous
         return _continuous_binning_from_domain(d)
     else
-        throw(ArgumentError("Invalid interpretation=$(interpretation). Use :auto, :discrete, or :continuous."))
+        throw(ArgumentError(
+            "invalid interpretation=$(interpretation); use :auto, :discrete or :continuous"))
     end
 end
 
@@ -222,25 +216,17 @@ end
 """
     BinnedObject(domain, init; boundary=ErrorBoundary(), interpretation=:auto)
 
-Construct a binned object for the given domain and initial value.
+An array of values addressed by **coordinate** rather than index, over one or more dimensions.
+`domain` is a range or vector per dimension, `init` the value every bin starts at.
+`interpretation` reads an integer domain as `DiscreteBinning` and a floating-point one as
+edges of a `ContinuousBinning`; `:discrete` or `:continuous` forces the reading.
+`boundary` decides what happens outside the domain, see [`AbstractBoundary`](@ref).
 
-The `boundary` keyword controls out-of-bounds access:
-- `ErrorBoundary()` (default): throw `BoundsError`
-- `NegInfBoundary()`: return `-Inf` (useful for log-weights)
-- `ZeroBoundary()`: return `zero(T)` (useful for histograms)
-
-# Examples
 ```julia
-# Discrete 1D
-bo1d = BinnedObject(0:10, 0.0)
-# Discrete ND
-bo2d = BinnedObject((0:5, 0:5), 0.0)
-# Continuous 1D (uniform edges → O(1) lookup)
-bo1d_cont = BinnedObject(0.0:0.5:5.0, 0.0)
-# Continuous ND
-bo2d_cont = BinnedObject((0.0:0.5:5.0, 0.0:0.5:5.0), 0.0)
-# Log-weight that returns -Inf outside domain
-lw = BinnedObject(0:10, 0.0; boundary=NegInfBoundary())
+BinnedObject(0:10, 0.0)                              # discrete, 11 bins
+BinnedObject((0:5, 0:5), 0.0)                        # two dimensions
+BinnedObject(0.0:0.5:5.0, 0.0)                       # continuous, uniform edges, O(1) lookup
+BinnedObject(0:10, 0.0; boundary = NegInfBoundary()) # a hard window for a log-weight
 ```
 """
 struct BinnedObject{N,T<:Real,B<:AbstractBin,Bnd<:AbstractBoundary}
@@ -248,11 +234,15 @@ struct BinnedObject{N,T<:Real,B<:AbstractBin,Bnd<:AbstractBoundary}
     values :: Array{T,N}
 end
 
-function BinnedObject(domain::AbstractRange{T}, init::S; boundary::AbstractBoundary=ErrorBoundary(), interpretation::Symbol=:auto) where {T<:Real, S}
+function BinnedObject(domain::AbstractRange{T}, init::S;
+                      boundary::AbstractBoundary=ErrorBoundary(),
+                      interpretation::Symbol=:auto) where {T<:Real, S}
     return BinnedObject((domain,), init; boundary=boundary, interpretation=interpretation)
 end
 
-function BinnedObject(domain::AbstractVector{T}, init::S; boundary::AbstractBoundary=ErrorBoundary(), interpretation::Symbol=:auto) where {T<:Real, S}
+function BinnedObject(domain::AbstractVector{T}, init::S;
+                      boundary::AbstractBoundary=ErrorBoundary(),
+                      interpretation::Symbol=:auto) where {T<:Real, S}
     return BinnedObject((domain,), init; boundary=boundary, interpretation=interpretation)
 end
 
@@ -263,20 +253,21 @@ function BinnedObject(
     interpretation::Symbol=:auto,
 ) where {N,T<:Real}
     bins = ntuple(i -> _bin_from_domain(domains[i], interpretation), N)
-    # Check all bins are of the same type
-    @assert all(map(b -> typeof(b) == typeof(bins[1]), bins)) "All bins must be of the same type for NTuple type stability."
+    all(b -> typeof(b) == typeof(bins[1]), bins) || throw(ArgumentError(
+        "every dimension must use the same binning type; got $(typeof.(bins))"))
     sizes = ntuple(i -> _nbins(bins[i]), N)
     values = fill(init, sizes...)
     return BinnedObject{N,typeof(init),typeof(bins[1]),typeof(boundary)}(bins, values)
 end
-# catch for invalid domain types
 function BinnedObject(domain, init)
-    throw(ArgumentError("Invalid domain type for BinnedObject: Expected AbstractRange or AbstractVector of Real numbers, or a tuple of such (**but with identical types**)."))
+    throw(ArgumentError(
+        "a BinnedObject domain is a range or vector of reals, or a tuple of such with " *
+        "identical types; got $(typeof(domain))"))
 end
-# default constructor
-@inline BinnedObject(domain; boundary::AbstractBoundary=ErrorBoundary(), interpretation::Symbol=:auto) = BinnedObject(domain, 0.0; boundary=boundary, interpretation=interpretation)
+@inline BinnedObject(domain; boundary::AbstractBoundary=ErrorBoundary(),
+                     interpretation::Symbol=:auto) =
+    BinnedObject(domain, 0.0; boundary=boundary, interpretation=interpretation)
 
-# size of the values array
 @inline Base.size(lw::BinnedObject) = size(lw.values)
 
 """
@@ -338,7 +329,6 @@ generic of theirs to extend -- these methods make the accessor uniform across bo
 @inline bin_edges(h::Histogram{<:Any,1}) = h.edges[1]
 @inline bin_edges(h::Histogram{<:Any,N}) where {N} = h.edges
 
-# access via lw() syntax
 @inline function (lw::BinnedObject{1,T,B,Bnd})(x::Real) where {T,B,Bnd}
     idx = _checked_binindex(lw.bins[1], x)
     idx === nothing && return _oob_value(Bnd(), T)
@@ -350,7 +340,6 @@ end
     return @inbounds lw.values[idxs...]
 end
 
-# access via lw[] syntax
 @inline function Base.getindex(lw::BinnedObject{1,T,B,Bnd}, x::Real) where {T,B,Bnd}
     idx = _checked_binindex(lw.bins[1], x)
     idx === nothing && return _oob_value(Bnd(), T)
@@ -369,7 +358,8 @@ end
     end
     return @inbounds (lw.values[idx] = v)
 end
-@inline function Base.setindex!(lw::BinnedObject{N,T,B,Bnd}, v, xs::Vararg{Real,N}) where {N,T,B,Bnd}
+@inline function Base.setindex!(lw::BinnedObject{N,T,B,Bnd}, v,
+                                xs::Vararg{Real,N}) where {N,T,B,Bnd}
     idxs = _checked_binindices(lw.bins, xs)
     if idxs === nothing
         _oob_setindex!(Bnd())
@@ -455,13 +445,12 @@ end
 """
     similar(bo::BinnedObject, ::Type{S})
 
-A zeroed object over the same bins and boundary, with element type `S` -- a `Bool` mask beside
-a counting histogram, say.
+A zeroed object over the same bins and boundary, with element type `S`, such as a `Bool` mask
+beside a counting histogram.
 """
 @inline Base.similar(bo::BinnedObject{N,T,B,Bnd}, ::Type{S}) where {N,T,B,Bnd,S<:Real} =
     BinnedObject{N,S,B,Bnd}(bo.bins, fill(zero(S), size(bo.values)))
 
-# BinnedObject equality
 ==(a::BinnedObject, b::BinnedObject) = (a.values == b.values && a.bins == b.bins)
 
 """
@@ -474,30 +463,28 @@ function Base.zero(lw::BinnedObject{N,T,B,Bnd}) where {N,T,B,Bnd}
     return BinnedObject{N,T,B,Bnd}(lw.bins, new_values)
 end
 
-# helper to check if two BinnedObject objects have the same binning structure
-@inline function _assert_same_domain(lw1::BinnedObject, lw2::BinnedObject)
-    @assert length(lw1.bins) == length(lw2.bins) "BinnedObject objects must have the same number of dimensions."
-    for i in 1:length(lw1.bins)
-        b1, b2 = lw1.bins[i], lw2.bins[i]
-        @assert typeof(b1) == typeof(b2) "Bin types must match in each dimension."
-        if b1 isa DiscreteBinning
-            @assert b1.start == b2.start "Discrete bins must have the same start."
-            @assert b1.step == b2.step "Discrete bins must have the same step."
-            @assert b1.num == b2.num "Discrete bins must have the same num."
-        end
-        if b1 isa ContinuousBinning
-            @assert b1.start == b2.start "Continuous bins must have the same start."
-            @assert b1.step == b2.step "Continuous bins must have the same step."
-            @assert b1.num == b2.num "Continuous bins must have the same num."
-        end
-        if b1 isa ArbitraryContinuousBinning
-            @assert b1.edges == b2.edges "Arbitrary continuous bins must have the same edges."
-        end
-    end
+# Each binning type defines `==` over exactly the fields that make two domains the same.
+@inline function _assert_same_domain(a::BinnedObject, b::BinnedObject)
+    a.bins == b.bins || throw(ArgumentError(
+        "these binned objects span different domains: $(a.bins) versus $(b.bins)"))
     return nothing
 end
 
 
+"""
+    set_values!(bo, f)
+    set_values!(bo, xrange, f)
+    set_values!(target, source::BinnedObject; rescale_bins = 1.0, rescale_values = 1.0)
+
+Write values into a one-dimensional object and return it. `f(x)` is evaluated at each bin centre,
+over the whole domain or only over `xrange` -- a `(lo, hi)` pair or a range -- which is how a
+multicanonical tail is extended beyond what a run has reached.
+
+From a `source` object instead, each target bin takes the linear interpolation of `source` at its
+centre, held constant beyond the source domain. `rescale_bins` multiplies the source centres
+before interpolating, which reuses a log-weight across system sizes (`N_target / N_source`), and
+`rescale_values` scales the interpolated values for the same reason.
+"""
 function set_values!(
     bo::BinnedObject,
     xrange::Union{Tuple{<:Real,<:Real},AbstractRange{<:Real}},
@@ -529,24 +516,11 @@ function set_values!(
         bo.values[i] = Float64(f(x))
     end
 
-    return nothing
+    return bo
 end
 @inline set_values!(bo::BinnedObject, f::Function) =
     set_values!(bo, (first(centers(bo, 1)), last(centers(bo, 1))), f)
 
-"""
-    set_values!(target::BinnedObject, source::BinnedObject; rescale_bins=1.0, rescale_values=1.0)
-
-Set `target` values by linearly interpolating `source` at each target bin center.
-Outside the source domain, constant extrapolation (boundary values) is used.
-Only 1D binned objects are supported.
-
-- `rescale_bins`: source bin centers are multiplied by this factor before
-  interpolation. Useful for reusing log-weights from a system whose domain
-  is in absolute coordinates (e.g. `E`): pass `rescale_bins = N_target / N_source`.
-- `rescale_values`: interpolated values are multiplied by this factor.
-  Useful when the log-weight magnitude scales with system size.
-"""
 function set_values!(target::BinnedObject, source::BinnedObject;
                      rescale_bins::Real=1.0, rescale_values::Real=1.0)
     ndims(target.values) == 1 ||
@@ -576,10 +550,9 @@ function set_values!(target::BinnedObject, source::BinnedObject;
         end
     end
 
-    return nothing
+    return target
 end
 
-# Plotting
 @recipe function f(bo::BinnedObject{1})
     seriestype --> :path
     centers(bo, 1), bo.values

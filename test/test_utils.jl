@@ -1,6 +1,6 @@
 using MonteCarloX
 import MonteCarloX: logistic
-import MonteCarloX: log_sum, binary_search
+import MonteCarloX: log_sum
 using StatsBase
 using Test
 
@@ -67,16 +67,6 @@ function test_logistic()
     return pass
 end
 
-function test_binary_search()
-    pass = true
-
-    pass &= check(binary_search([1.,2.,3.,4.], 2.5) == 3, "binary_search float\n")
-    pass &= check(binary_search([1.,2.,2.2,2.6,15.0], 2.5) == 4, "binary_search float 2\n")
-    pass &= check(binary_search([1,2,3,4], 2) == 2, "binary_search int\n")
-
-    return pass
-end
-
 @testset "Utils" begin
     @testset "Histogram set/get" begin
         @test test_histogram_set_get()
@@ -86,9 +76,6 @@ end
     end
     @testset "logistic" begin
         @test test_logistic()
-    end
-    @testset "binary_search" begin
-        @test test_binary_search()
     end
 end
 

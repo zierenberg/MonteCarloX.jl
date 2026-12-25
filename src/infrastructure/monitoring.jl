@@ -1,21 +1,18 @@
 """
     Roundtrips(x_min, x_max)
 
-Track completed round trips of a scalar between two boundaries.
-A round trip is completed when the value reaches one boundary and
-subsequently reaches the other.
+Count round trips of a scalar between two boundaries: one completes when the value reaches a
+boundary having last reached the other. Round trips measure whether a multicanonical,
+Wang-Landau or parallel-tempering run actually traverses its range, which [`flatness`](@ref)
+alone cannot show.
 
-Useful for monitoring convergence of multicanonical, Wang-Landau, or
-parallel tempering simulations.
-
-# Example
 ```julia
 rt = Roundtrips(-100.0, 0.0)
 for step in 1:N
     spin_flip!(sys, sampler)
     record!(rt, energy(sys))
 end
-rt.count  # completed round trips
+rt.count
 ```
 """
 mutable struct Roundtrips
@@ -33,8 +30,7 @@ end
 """
     record!(rt::Roundtrips, x)
 
-Update the round-trip counter with the current value `x`.
-Increments `rt.count` when a round trip is completed.
+Feed the current value to the counter, incrementing `rt.count` on a completed round trip.
 """
 function record!(rt::Roundtrips, x::Real)
     if x <= rt.x_min
@@ -51,19 +47,25 @@ function record!(rt::Roundtrips, x::Real)
     return nothing
 end
 
+"""
+    reset!(rt::Roundtrips)
+
+Clear the round-trip count and the boundary last reached.
+"""
 function reset!(rt::Roundtrips)
     rt.at_boundary = 0
     rt.count = 0
-    return nothing
+    return rt
 end
 
-# ── Histogram flatness ─────────────────────────────────────────────────────────
+#### Histogram flatness ####
 
 @inline _window(w::AbstractRange) = (first(w), last(w))
 @inline _window(w::Tuple{Real,Real}) = w
 _window(w) = throw(ArgumentError(
     "a flatness domain is a range (`min:max`) or a pair `(min, max)`; got $(typeof(w)). " *
-    "For expected bins that are not an interval, index the counts: flatness(Histogram(x).weights[m])"))
+    "For expected bins that are not an interval, index the counts: " *
+    "flatness(Histogram(x).weights[m])"))
 
 """
     flatness(counts::AbstractArray; criterion=:max_over_mean)
@@ -72,13 +74,13 @@ _window(w) = throw(ArgumentError(
 Flatness ratio of the counts, `>= 1`, with `1` perfectly flat. `Inf` when nothing was sampled.
 A `window` -- a range `min:max` or a `(min, max)` pair -- measures part of the coordinate only.
 
-**An empty bin counts.** It is a bin the walker has not reached, so it makes the histogram
-unflat -- infinitely so under `:mean_over_min`, where the minimum is zero. That is what the
-measure is for: a histogram covering three bins of thirty is not flat, it is unfinished.
+**An empty bin counts**: a bin the walker has not reached makes the histogram unflat, infinitely
+so under `:mean_over_min`. A histogram covering three bins of thirty is not flat, it is
+unfinished.
 
-Which bins are *expected* is the caller's to say, since only the model knows. Give a coordinate
-domain, or index the counts yourself when the expected bins are not an interval -- a spectrum
-with unreachable energies, say:
+Only the model knows which bins are *expected*, so that choice is the caller's: give a coordinate
+domain, or index the counts directly when the expected bins are not an interval, as for a
+spectrum with unreachable energies:
 
 ```julia
 flatness(Histogram(sampler).weights[isfinite.(values(exact))])
@@ -113,6 +115,7 @@ function flatness(counts::AbstractArray; criterion::Symbol=:max_over_mean)
         lo = minimum(counts)
         return lo > 0 ? average / lo : Inf       # a bin never reached
     else
-        throw(ArgumentError("unsupported criterion=$(criterion), use :max_over_mean or :mean_over_min"))
+        throw(ArgumentError(
+            "unsupported criterion=$(criterion), use :max_over_mean or :mean_over_min"))
     end
 end

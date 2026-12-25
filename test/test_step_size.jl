@@ -88,7 +88,7 @@ end
 # A warning is triggered when the step collapses due to unreachable acceptance rate.
 function test_step_size_collapse_warning()
     step = AdaptiveStep(1.0; target = 0.5)
-    @test_logs (:warn, r"AdaptiveStep size has collapsed") begin
+    @test_logs (:warn, r"step size has collapsed") begin
         for _ in 1:2_000
             adapt!(step, false)
         end

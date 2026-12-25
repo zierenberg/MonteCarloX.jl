@@ -49,6 +49,12 @@ end
 function test_next_event_scalar_rates()
     rng = MersenneTwister(78)
     pass = check(next_event(rng, 5.0) == 1, "scalar rate returns 1\n")
+    pass &= check(total_rate(5.0) == 5.0, "a single rate is its own total\n")
+
+    # Both halves together: a scalar source has to survive a full step.
+    kmc = KineticSampler(MersenneTwister(78), _ -> 5.0)
+    dt, event = step!(kmc, nothing)
+    pass &= check(event == 1 && dt > 0, "a scalar source steps\n")
 
     return pass
 end

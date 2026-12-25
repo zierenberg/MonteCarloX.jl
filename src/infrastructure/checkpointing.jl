@@ -1,31 +1,14 @@
-# Checkpointing: rolling checkpoint/restore via Serialization
-#
-# Public API
-#   ckpt = init_checkpoint(file, state; kw...)   -> create session & write initial checkpoint
-#   checkpoint!(ckpt; kw...)                     -> serialize state (merged with kw) to file
-#   ckpt = restore_checkpoint(file)              -> deserialize -> new CheckpointSession
-#   finalize!(ckpt)                              -> remove checkpoint file
-#   ckpt.sys, ckpt.sampler, ...                      -> access stored objects directly
-
 """
     CheckpointSession
 
-Holds the checkpoint file path and a `NamedTuple` of objects that will be
-serialized on every `checkpoint!` call.
-
-Fields are accessed directly on the session object:
+The checkpoint file and the objects [`checkpoint!`](@ref) serializes into it, read straight off
+the session. `file` is reserved for the path, so no stored object may use that name.
 
 ```julia
 ckpt = restore_checkpoint("run/ckpt.mcx")
-ckpt.sys          # restored system
-ckpt.sampler          # restored sampler
-ckpt.sweep        # metadata counter
-ckpt.file         # checkpoint file path (reserved)
+ckpt.sys, ckpt.sampler, ckpt.sweep      # whatever was stored
+ckpt.file                               # the path
 ```
-
-Keyword arguments passed to `checkpoint!` override same-named fields,
-allowing progress counters (e.g. `sweep`) to be updated without mutating
-the stored tuple.
 """
 mutable struct CheckpointSession
     file::String
@@ -37,11 +20,36 @@ function Base.getproperty(ckpt::CheckpointSession, name::Symbol)
 end
 
 """
+    init_checkpoint(file, state; kwargs...) -> CheckpointSession
+    init_checkpoint(file; kwargs...)
+    init_checkpoint(state; kwargs...)
+    init_checkpoint(; kwargs...)
+
+Create a session, make the parent directory, and write the first checkpoint. `kwargs` override
+same-named fields of `state` for that snapshot. Without `file` the checkpoint goes to a temporary
+directory; without `state` it starts empty.
+
+```julia
+ckpt = init_checkpoint("run/ckpt.mcx", (sys = sys, sampler = sampler, sweep = 0))
+```
+"""
+function init_checkpoint(file::String, state::NamedTuple; kwargs...)
+    mkpath(dirname(file))
+    ckpt = CheckpointSession(file, state)
+    checkpoint!(ckpt; kwargs...)
+    return ckpt
+end
+init_checkpoint(file::String; kwargs...) = init_checkpoint(file, (;); kwargs...)
+init_checkpoint(state::NamedTuple; kwargs...) =
+    init_checkpoint(joinpath(mktempdir(), "ckpt.mcx"), state; kwargs...)
+init_checkpoint(; kwargs...) = init_checkpoint(joinpath(mktempdir(), "ckpt.mcx"), (;); kwargs...)
+
+"""
     checkpoint!(ckpt::CheckpointSession; kwargs...)
 
-Serialize the stored objects to the checkpoint file.  Keyword arguments
-override same-named fields (e.g. `sweep=100` updates the stored sweep
-counter).  Uses atomic write (tmp + mv) to avoid corruption.
+Serialize the stored objects to the checkpoint file, writing to a temporary file and moving it
+into place so an interrupted write cannot corrupt the previous checkpoint. `kwargs` override
+same-named fields, so `sweep = 100` advances the stored counter without mutating the tuple.
 """
 function checkpoint!(ckpt::CheckpointSession; kwargs...)
     state = merge(getfield(ckpt, :_state), (; kwargs...))
@@ -54,39 +62,13 @@ function checkpoint!(ckpt::CheckpointSession; kwargs...)
 end
 
 """
-    init_checkpoint(file::String, state::NamedTuple; kwargs...)
-
-Create a `CheckpointSession`, ensure the parent directory exists,
-and write an initial checkpoint.  Any keyword arguments (e.g. `sweep=0`)
-override same-named fields in `state` for the initial snapshot.
-
-# Example
-```julia
-ckpt = init_checkpoint("run/ckpt.mcx", (sys=sys, sampler=sampler, sweep=0))
-```
-"""
-function init_checkpoint(file::String, state::NamedTuple; kwargs...)
-    mkpath(dirname(file))
-    ckpt = CheckpointSession(file, state)
-    checkpoint!(ckpt; kwargs...)
-    return ckpt
-end
-# special constructors without file or state
-init_checkpoint(file::String; kwargs...) = init_checkpoint(file, (;); kwargs...)
-init_checkpoint(state::NamedTuple; kwargs...) = init_checkpoint(joinpath(mktempdir(), "ckpt.mcx"), state; kwargs...)
-init_checkpoint(; kwargs...) = init_checkpoint(joinpath(mktempdir(), "ckpt.mcx"), (;); kwargs...)
-
-"""
     restore_checkpoint(path::String) -> CheckpointSession
 
-Deserialize a checkpoint file and return a new `CheckpointSession`.
-Access restored fields directly on the returned object.
+Deserialize a checkpoint file into a new [`CheckpointSession`](@ref), whose stored objects are
+read off it directly.
 
-# Example
 ```julia
 ckpt  = restore_checkpoint("run/ckpt.mcx")
-sys   = ckpt.sys
-sampler   = ckpt.sampler
 start = ckpt.sweep + 1
 ```
 """
@@ -100,8 +82,7 @@ end
 """
     finalize!(ckpt::CheckpointSession)
 
-Remove the checkpoint file.  Call this after a simulation completes
-successfully so the checkpoint does not linger.
+Remove the checkpoint file. Call it once a run has completed so the checkpoint does not linger.
 """
 function finalize!(ckpt::CheckpointSession)
     rm(ckpt.file; force=true)
