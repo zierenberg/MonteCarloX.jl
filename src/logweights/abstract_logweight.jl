@@ -25,8 +25,8 @@ The log weight at `x`. Unnormalized: that is what separates it from a `logpdf`.
 """
 function logweight end
 @inline (lw::AbstractLogWeight)(x) = logweight(lw, x)
-@inline logweight(lw::AbstractLogWeight) = lw # identify the logweight itself, for composition and dispatch
-@inline _as_logweight(lw::AbstractLogWeight) = lw # conversion to logweight needed for FunctionLogWeight
+@inline logweight(lw::AbstractLogWeight) = lw            # itself, for composition and dispatch
+@inline _as_logweight(lw::AbstractLogWeight) = lw        # a callable wraps, a log-weight passes
 
 function Base.:(==)(a::T, b::T) where {T<:AbstractLogWeight}
     all(getfield(a, f) == getfield(b, f) for f in fieldnames(T))
@@ -83,8 +83,13 @@ assert_linear(lw, what) =
     isadaptive(lw) -> Bool
 
 Whether the log-weight accumulates visit statistics (multicanonical, Wang-Landau).
+[`record!`](@ref) and [`adapt!`](@ref) answer for every log-weight, a fixed one recording nothing
+and refusing to adapt; `MonteCarloX.histogram`, [`sampled`](@ref), [`gain`](@ref) and
+[`set_gain!`](@ref) exist only where this holds.
 """
 isadaptive(::AbstractLogWeight) = false
+
+#### The adaptive interface ####
 
 """
     record!(lw, x)
@@ -111,8 +116,8 @@ adapt!(lw::AbstractLogWeight; kwargs...) = throw(ArgumentError(
 
 Visit histogram of an adaptive log-weight, as a [`BinnedObject`](@ref). Cleared by `reset!`.
 Not exported: `histogram` is also Plots' plotting function, and a name a user who plots cannot
-then write unqualified. The exported route is [`StatsBase.Histogram`](@ref), which wraps these counts in
-`StatsBase.Histogram` (shares the array, does not copy) and plots directly.
+then write unqualified. The exported route is [`StatsBase.Histogram`](@ref), which wraps these
+counts (sharing the array, not copying) and plots directly.
 """
 function histogram end
 
@@ -140,6 +145,7 @@ function gain end
 """
     set_gain!(lw, value)
 
-Set the Wang-Landau [`gain`](@ref). SAMC updates its gain automatically.
+Set the gain of a protocol that has a settable one, which is Wang-Landau alone: SAMC's follows
+its own schedule, and Multicanonical has none. Either raises an error naming the reason.
 """
 function set_gain! end

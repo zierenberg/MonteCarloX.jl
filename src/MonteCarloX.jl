@@ -53,7 +53,6 @@ export  CompositeLogWeight
 include("logweights/box.jl")
 export  BoxLogWeight
 
-include("logweights/protocols.jl")
 include("logweights/adaptive.jl")
 export  AdaptiveLogWeight,
         indomain,

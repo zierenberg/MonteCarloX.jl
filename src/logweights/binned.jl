@@ -1,3 +1,11 @@
+"""
+    AbstractBinnedLogWeight
+
+A log-weight tabulated over a [`BinnedObject`](@ref): [`BinnedLogWeight`](@ref) for a fixed
+table, [`AdaptiveLogWeight`](@ref) for one that learns. Both answer `_binned_object`, and
+everything below is written against that -- indexing by coordinate, `values`, `centers`,
+`bin_edges`, `domain` and [`indomain`](@ref).
+"""
 abstract type AbstractBinnedLogWeight <: AbstractLogWeight end
 
 """
@@ -33,21 +41,16 @@ BinnedLogWeight(bins; kwargs...) = BinnedLogWeight(DEFAULT_OBSERVABLE, bins; kwa
 @inline bin_edges(lw::AbstractBinnedLogWeight) = bin_edges(_binned_object(lw))
 @inline bin_edges(lw::AbstractBinnedLogWeight, dim::Int) = bin_edges(_binned_object(lw), dim)
 
-#### The domain the target allows ####
-#
-# `domain` is the interval the table covers -- every bin, whatever its weight. What the target
-# actually permits is narrower: a bin at `-Inf` carries no weight, so the walker can never be
-# there and no amount of sampling will fill it. That is one declaration, in the weight, which
-# both the sampler and every diagnostic then honour -- rather than a mask the caller has to
-# remember to pass.
-
 """
     indomain(lw) -> BitArray
 
-Mask over bins, `true` where the target allows the bin -- that is, where its log-weight is
-finite. A spin model whose spectrum has gaps (no state has `E = 2L^2 - 4`) says so by setting
-those bins to `-Inf`, and they then drop out of [`flatness`](@ref) and of anything else that
-asks what was expected.
+Mask over bins, `true` where the target allows the bin, meaning its log-weight is finite. Where
+`domain` is every bin the table covers, this is the narrower set the walker can actually reach: a
+bin at `-Inf` carries no weight, so no amount of sampling will fill it. A spin model whose
+spectrum has gaps (no state has `E = 2L^2 - 4`) says so by setting those bins to `-Inf`, one
+declaration in the weight that the sampler and every diagnostic then honour, rather than a mask
+the caller must remember to pass. Such bins drop out of [`flatness`](@ref) and of anything else
+that asks what was expected.
 
 This is what to index with when reading the counts out, since centres and counts must be
 indexed together:

@@ -1,12 +1,104 @@
 """
+    AbstractProtocol
+
+How an [`AdaptiveLogWeight`](@ref) refines its table: `Multicanonical` reshapes it from the
+recorded histogram at each [`adapt!`](@ref), `WangLandau` lowers the visited bin as it goes and
+shrinks its gain at each `adapt!`, `SAMC` lowers it on a decaying schedule with no iteration
+boundary at all. A protocol provides `onvisit!`, and `gain`/`set_gain!` where it has one.
+"""
+abstract type AbstractProtocol end
+
+function Base.:(==)(a::T, b::T) where {T<:AbstractProtocol}
+    all(getfield(a, f) == getfield(b, f) for f in fieldnames(T))
+end
+
+"""
+    onvisit!(protocol, table, x)
+
+Per-visit table update. A no-op for batch protocols.
+"""
+@inline onvisit!(::AbstractProtocol, _table, _x) = nothing
+
+gain(p::AbstractProtocol) = throw(ArgumentError(
+    "$(nameof(typeof(p))) has no gain: only protocols that lower the visited bin as they go " *
+    "carry one, WangLandau as `logf` and SAMC as its decaying step."))
+
+set_gain!(p::AbstractProtocol, _value) = throw(ArgumentError(
+    "$(nameof(typeof(p)))'s gain cannot be set; WangLandau's is the only settable one. " *
+    "SAMC's follows t0 / max(t0, t^ζ) on its own and is read with gain(lw)."))
+
+"""
+    Multicanonical(n)
+
+Berg-Neuhaus iterative refinement over `n` bins: sample under the current weights, then reshape
+them from the recorded histogram. Carries the `n-1` transition slopes and their cumulative
+statistical weights between iterations.
+"""
+mutable struct Multicanonical <: AbstractProtocol
+    d_logweight   :: Vector{Float64}
+    log_cumweight :: Vector{Float64}
+end
+
+Multicanonical(n::Integer) =
+    Multicanonical(Vector{Float64}(undef, max(n - 1, 0)), fill(-Inf, max(n - 1, 0)))
+
+"""
+    WangLandau(; logf = 1.0, power = 0.5)
+
+On-the-fly refinement: every accepted visit lowers that bin's weight by `logf`, and each
+[`adapt!`](@ref) shrinks `logf` by `power` and rebases the sampled entries so their minimum is
+zero — housekeeping against the drift of per-visit decrements, switched off there with
+`rebase = false`.
+"""
+mutable struct WangLandau <: AbstractProtocol
+    logf  :: Float64
+    power :: Float64
+end
+
+WangLandau(; logf::Real = 1.0, power::Real = 0.5) = WangLandau(Float64(logf), Float64(power))
+
+@inline onvisit!(p::WangLandau, table, x) =
+    (_update_bin!(v -> v - p.logf, table, x); nothing)
+@inline gain(p::WangLandau) = p.logf
+@inline function set_gain!(p::WangLandau, logf::Real)
+    p.logf = Float64(logf)
+    return p
+end
+
+"""
+    SAMC(; t0 = 1000.0, ζ = 1.0)
+
+Stochastic approximation (Liang 2007): Wang-Landau with the gain `γ_t = t₀ / max(t₀, tᶻ)`
+decaying on its own schedule, so there is no flatness test and no iteration boundary —
+convergence follows from the Robbins-Monro conditions rather than from a stopping rule.
+"""
+mutable struct SAMC <: AbstractProtocol
+    t0 :: Float64
+    ζ  :: Float64
+    t  :: Int
+end
+
+SAMC(; t0::Real = 1000.0, ζ::Real = 1.0) = SAMC(Float64(t0), Float64(ζ), 0)
+
+@inline gain(p::SAMC) = p.t0 / max(p.t0, Float64(p.t)^p.ζ)
+@inline onvisit!(p::SAMC, table, x) =
+    (p.t += 1; _update_bin!(v -> v - gain(p), table, x); nothing)
+
+"""
     AdaptiveLogWeight([obs,] logweight, histogram, protocol)
 
-Instead of specified up front, the `logweight` (a [`BinnedObject`](@ref) over the observable `obs`) is learned from the run's own statistics recorded in `histogram` (a second [`BinnedObject`](@ref) over the same bins) under a certain `protocol` -- [`Multicanonical`](@ref), [`WangLandau`](@ref) or [`SAMC`](@ref), the learning rule that decides what a visit does and what an iteration boundary means.
-The physics names -- [`MulticanonicalEnsemble`](@ref), [`WangLandauEnsemble`](@ref), [`SAMCEnsemble`](@ref) -- are constructors over this one type, so switching scheme never changes the sampler.
+A log-weight that is learned rather than given: `logweight` is a [`BinnedObject`](@ref) over the
+observable `obs`, refined from the run's own visits recorded in `histogram`, a second
+[`BinnedObject`](@ref) over the same bins. The `protocol` is the learning rule --
+[`Multicanonical`](@ref), [`WangLandau`](@ref) or [`SAMC`](@ref) -- deciding what a visit does and
+what an iteration boundary means.
 
-[`record!`](@ref) takes one accepted visit; [`adapt!`](@ref) (multicanonical) or
-[`adapt!`](@ref) (Wang-Landau) acts at an iteration boundary; [`reset!`](@ref) clears the
-statistics and keeps the learned table.
+[`record!`](@ref) takes one accepted visit, [`adapt!`](@ref) acts at an iteration boundary, and
+[`reset!`](@ref) clears the statistics while keeping the learned table.
+
+The physics names [`MulticanonicalEnsemble`](@ref), [`WangLandauEnsemble`](@ref) and
+[`SAMCEnsemble`](@ref) are constructors over this one type, so changing scheme never changes the
+sampler.
 """
 mutable struct AdaptiveLogWeight{
     name,
@@ -15,14 +107,14 @@ mutable struct AdaptiveLogWeight{
     MBO<:BinnedObject,
     P<:AbstractProtocol,
 } <: AbstractBinnedLogWeight
-    logweight    :: BO
-    histogram     :: HBO
-    visited       :: MBO
-    protocol      :: P
+    logweight :: BO
+    histogram :: HBO
+    visited   :: MBO
+    protocol  :: P
 end
 
-function AdaptiveLogWeight(obs::Symbol, logweight::BO, histogram::HBO,
-                           protocol::P) where {BO<:BinnedObject,HBO<:BinnedObject,P<:AbstractProtocol}
+function AdaptiveLogWeight(obs::Symbol, logweight::BO, histogram::HBO, protocol::P) where
+        {BO<:BinnedObject,HBO<:BinnedObject,P<:AbstractProtocol}
     _assert_same_domain(logweight, histogram)
     visited = similar(histogram, Bool)
     values(visited) .= values(histogram) .> 0
@@ -109,8 +201,6 @@ function flatness(lw::AdaptiveLogWeight, window; kwargs...)
     return flatness(view(values(histogram(lw)), selected); kwargs...)
 end
 
-#### Recording and adapting ####
-
 """
     record!(lw::AdaptiveLogWeight, x)
 
@@ -193,16 +283,15 @@ function _extend!(::Multicanonical, e::AdaptiveLogWeight, direction::Symbol;
                   anchor::Real, slope::Real, limit::Real=NaN)
     cs = centers(e.logweight, 1)
     n = length(cs)
+    # `k` indexes transitions, not bins: d_logweight[k] spans centres k to k+1.
     if direction === :low
         idx_anchor = clamp(searchsortedlast(cs, Float64(anchor)), 1, n)
         idx_limit  = isnan(limit) ? 1 : clamp(searchsortedfirst(cs, Float64(limit)), 1, n)
-        # d_logweight indices for transitions within [idx_limit, idx_anchor)
         k_first = max(idx_limit, 1)
         k_last  = idx_anchor - 1
     elseif direction === :high
         idx_anchor = clamp(searchsortedfirst(cs, Float64(anchor)), 1, n)
         idx_limit  = isnan(limit) ? n : clamp(searchsortedlast(cs, Float64(limit)), 1, n)
-        # d_logweight indices for transitions within [idx_anchor, idx_limit)
         k_first = idx_anchor
         k_last  = idx_limit - 1
     else
@@ -211,15 +300,13 @@ function _extend!(::Multicanonical, e::AdaptiveLogWeight, direction::Symbol;
 
     k_first <= k_last || return nothing
 
-    # Set d_logweight[k] = slope * dx for each transition in range
     log_w = values(e)
     @inbounds for k in k_first:k_last
         dx = cs[k+1] - cs[k]
         e.protocol.d_logweight[k] = slope * dx
     end
 
-    # Local integration from anchor to preserve anchor value.
-    # For :low, integrate backward from anchor; for :high, integrate forward.
+    # Integrate away from the anchor so its own value is preserved.
     if direction === :low
         @inbounds for k in k_last:-1:k_first
             log_w[k] = log_w[k+1] - e.protocol.d_logweight[k]
@@ -275,13 +362,12 @@ function _smooth!(::Multicanonical, e::AdaptiveLogWeight, x_range::Tuple{Real,Re
     return nothing
 end
 
-#### Protocols ####
-
 _no_slopes(p::AbstractProtocol, verb::AbstractString) = throw(ArgumentError(
     "$verb corrects the slopes between adjacent bins, which only Multicanonical keeps; " *
     "$(nameof(typeof(p))) learns the weight bin by bin."))
 _extend!(p::AbstractProtocol, ::AdaptiveLogWeight, ::Symbol; kwargs...) = _no_slopes(p, "extend!")
-_smooth!(p::AbstractProtocol, ::AdaptiveLogWeight, ::Tuple{Real,Real}; kwargs...) = _no_slopes(p, "smooth!")
+_smooth!(p::AbstractProtocol, ::AdaptiveLogWeight, ::Tuple{Real,Real}; kwargs...) =
+    _no_slopes(p, "smooth!")
 _integrate!(p::AbstractProtocol, ::AdaptiveLogWeight) = _no_slopes(p, "integration")
 
 _adapt!(p::AbstractProtocol, ::AdaptiveLogWeight; kwargs...) = throw(ArgumentError(

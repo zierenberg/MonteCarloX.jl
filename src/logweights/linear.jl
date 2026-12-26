@@ -1,8 +1,9 @@
 """
     LinearLogWeight([obs,] slope)
 
-A linear log-weight is a log-weight of the form `logweight(x) = slope * x`, e.g. `logweight(x) = -β * E` for a Boltzmann distribution (`BoltzmannEnsemble(β)`).
-This is the simplest form of a log-weight, and the one for which a bare delta suffices.
+`logweight(x) = slope * x`, as in `-β * E` for a Boltzmann weight
+(`BoltzmannEnsemble(β = β)`). The only form where a bare delta determines the acceptance, so
+[`islinear`](@ref) holds.
 """
 struct LinearLogWeight{name,T<:Real} <: AbstractLogWeight
     slope::T
@@ -15,8 +16,11 @@ LinearLogWeight(slope::Real) = LinearLogWeight(DEFAULT_OBSERVABLE, slope)
 @inline islinear(::LinearLogWeight) = true
 """
     coef(lw)
+    coef(lw, observable)
 
-Coefficient of a linear log-weight; extends `StatsBase.coef`.
+Slope of a linear log-weight, extending `StatsBase.coef`. For a [`CompositeLogWeight`](@ref) it
+is the sum of the slopes on one `observable`, or over all terms when every term reads the same
+one; a non-linear term in that sum is an error, since it has no slope.
 """
 @inline StatsBase.coef(lw::LinearLogWeight) = lw.slope
 
