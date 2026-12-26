@@ -256,7 +256,7 @@ step!(sampler::KineticSampler) = throw(ArgumentError(
 """
     observe!(sys, event, t)
 
-Observe `sys` at time `t`, BEFORE [`modify!`](@ref) applies the event, so observables can be
+Observe `sys` at time `t`, BEFORE `modify!` applies the event, so observables can be
 weighted by the elapsed time into continuous-time averages. A no-op by default, and distinct
 from `measure!`, which records into a `Measurements` container.
 """

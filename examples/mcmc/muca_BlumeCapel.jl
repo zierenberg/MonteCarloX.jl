@@ -59,7 +59,7 @@ sweep!(sys, mcmc, n_sweeps) =
 function sweep!(sys, mcmc, roundtrips, n_sweeps)
     for _ in 1:n_sweeps, _ in 1:length(sys.spins)
         spin_flip!(sys, mcmc)
-        record!(roundtrips, sys.interactions.M2.cache.val)
+        record!(roundtrips, sys.interactions.M2.cache[])
     end
 end
 

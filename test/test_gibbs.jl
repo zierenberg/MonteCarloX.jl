@@ -139,16 +139,8 @@ mutable struct ToyParamagnet
     h::Float64
 end
 
-MonteCarloX.nsites(sys::ToyParamagnet) = length(sys.spins)
-MonteCarloX.local_state(sys::ToyParamagnet, i) = @inbounds sys.spins[i]
-MonteCarloX.local_alternatives(sys::ToyParamagnet, i) = (Int8(-sys.spins[i]),)
-# the toy serves the unnamed default coordinate :x (and :E, the same thing here)
-MonteCarloX.delta_observable(sys::ToyParamagnet, ::Val{:x}, i, s_new) =
-    sys.h * (Int(s_new) - Int(sys.spins[i]))
-MonteCarloX.delta_observable(sys::ToyParamagnet, ::Val{:E}, i, s_new) =
-    MonteCarloX.delta_observable(sys, Val(:x), i, s_new)
-MonteCarloX.modify!(sys::ToyParamagnet, i::Int, s_new::Int8) = (sys.spins[i] = s_new; nothing)
-MonteCarloX.partners(::ToyParamagnet, i) = ()
+delta_E(sys::ToyParamagnet, i, s_new) = sys.h * (Int(s_new) - Int(sys.spins[i]))
+set_spin!(sys::ToyParamagnet, i, s_new) = (sys.spins[i] = s_new; nothing)
 
 @testset "select! (heat bath over the site interface)" begin
     β, h, N = 0.7, 0.8, 64
@@ -156,13 +148,13 @@ MonteCarloX.partners(::ToyParamagnet, i) = ()
     lw = BoltzmannEnsemble(β=β)
     # the system solves its own conditional: both local states, the current one at Δ = 0
     local_states(sys, i) = (sys.spins[i], Int8(-sys.spins[i]))
-    conditional(sys, i) = heat_bath_logweights(lw, (0.0, delta_observable(sys, Val(:E), i,
-                                                                         Int8(-sys.spins[i]))))
+    conditional(sys, i) =
+        heat_bath_logweights(lw, (0.0, delta_E(sys, i, Int8(-sys.spins[i]))))
     sampler = GibbsSampler(MersenneTwister(11), conditional)
     heat_bath_update!(sampler, sys) = begin                              # the MCMC template:
-        i = rand(sampler.rng, 1:nsites(sys))                             # pick, decide, apply
+        i = rand(sampler.rng, 1:length(sys.spins))                       # pick, decide, apply
         s_new = local_states(sys, i)[select!(sampler, sys, i)]
-        s_new == sys.spins[i] || modify!(sys, i, s_new)                  # null move: nothing to do
+        s_new == sys.spins[i] || set_spin!(sys, i, s_new)                # null move: nothing to do
     end
     for _ in 1:20_000                                                # thermalize
         heat_bath_update!(sampler, sys)

@@ -19,14 +19,14 @@ mutable struct Network
     ⋮
 end
 
-function MonteCarloX.modify!(net::Network, spiking::Int, t)
+function fire!(net::Network, spiking::Int, t)
     for j in postsynaptic(net, spiking)
         net.v[j] += weight(net, spiking, j)
         net.v[j] > net.θ && push!(net.queue, (t + delay(net, spiking, j), j))
     end
 end
 
-advance!(KineticSampler(rng, net -> net.queue), net, T; modify! = modify!)
+advance!(KineticSampler(rng, net -> net.queue), net, T; modify! = fire!)
 ```
 
 # API implemented

@@ -89,7 +89,7 @@ function run_rewl_mcx(backend = init(:threads))
     end
 
     sweep!(sys, mcmc, n) =
-        (for _ in 1:n, _ in 1:MonteCarloX.nsites(sys); spin_flip!(sys, mcmc); end)
+        (for _ in 1:n, _ in 1:length(sys); spin_flip!(sys, mcmc); end)
 
     ## Stage 1 — drive each replica into its window
     with_parallel(pop) do m, sys, mcmc

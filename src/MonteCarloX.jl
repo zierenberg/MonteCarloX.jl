@@ -1,6 +1,5 @@
 module MonteCarloX
 
-# Dependencies (declared once here; included files must not repeat `using`)
 using Random
 using StatsBase
 import StatsBase: coef, islinear
@@ -8,15 +7,6 @@ using LinearAlgebra
 using MPI
 using Serialization
 using RecipesBase
-
-# Optional adapters used by specialized convenience components
-include("system_adapters.jl")
-export  nsites,
-        local_state,
-        local_alternatives,
-        partners,
-        delta_observable,
-        modify!
 
 include("infrastructure/binned_object.jl")
 export  BinnedObject,
@@ -26,17 +16,18 @@ export  BinnedObject,
         ZeroBoundary,
         centers,
         bin_edges,
-        domain
+        domain,
+        set_values!
 
 include("logweights/abstract_logweight.jl")
 export  AbstractLogWeight,
-logweight,
-islinear,
-record!,
-logweight_terms,
-set_values!,
-gain,
-set_gain!
+        logweight,
+        logweight_terms,
+        islinear,
+        record!,
+        adapt!,
+        gain,
+        set_gain!
 
 include("logweights/linear.jl")
 export  LinearLogWeight
@@ -58,7 +49,8 @@ export  AdaptiveLogWeight,
         indomain,
         sampled,
         extend!,
-        smooth!
+        smooth!,
+        reset!
 
 include("ensembles/physics.jl")
 export  BoltzmannEnsemble,
@@ -74,14 +66,11 @@ export  AbstractSampler,
         accepted,
         acceptance_rate
 
-# ── Infrastructure ──────────────────────────────────────────────────────────
-
 include("infrastructure/utils.jl")
 export  split_domain
 
 include("infrastructure/rng.jl")
-export  MutableRandomNumbers,
-        reset!
+export  MutableRandomNumbers
 
 include("infrastructure/parallel_backends.jl")
 export  ThreadsBackend,
@@ -111,26 +100,18 @@ include("infrastructure/monitoring.jl")
 export  Roundtrips,
         flatness
 
-# ── Measurements ────────────────────────────────────────────────────────────
-
 include("infrastructure/measurements.jl")
 export  Measurement,
-        labels,
         Measurements,
         MeasurementSchedule,
         AlwaysSchedule,
         IntervalSchedule,
         TimedSchedule,
+        labels,
         times,
         data,
         measure!,
         is_complete
-
-# ── Analysis ────────────────────────────────────────────────────────────────
-#
-# Post-hoc statistics of a recorded trace: how much independent information it holds, whether
-# several chains agree, and what error bar the estimate carries. Distinct from the online
-# monitors in `infrastructure/monitoring.jl`, which judge a run while it is still going.
 
 include("analysis/samples.jl")
 export  sort_samples,
@@ -148,15 +129,11 @@ export  blocking,
         jackknife,
         bootstrap
 
-# ── Reweighting ─────────────────────────────────────────────────────────────
-
 include("infrastructure/reweighting.jl")
 export  ImportanceWeights,
         reweight,
         wham,
         log_normalization
-
-# ── Event handlers (non-equilibrium) ────────────────────────────────────────
 
 include("event_handler/abstract_event_handler.jl")
 export  AbstractEventHandler,
@@ -167,8 +144,6 @@ export  AbstractEventHandler,
 include("event_handler/event_queue.jl")
 export  EventQueue,
         set_time!
-
-# ── Markov-chain Monte Carlo ────────────────────────────────────────────────
 
 include("samplers/balance.jl")
 export  BalanceFunction,
@@ -209,10 +184,7 @@ export  exchange!,
 
 include("infrastructure/step_size.jl")
 export  AdaptiveStep,
-        step_size,
-        adapt!
-
-# ── Kinetic Monte Carlo ─────────────────────────────────────────────────────
+        step_size
 
 include("samplers/kinetic.jl")
 export  AbstractKineticSampler,
@@ -224,12 +196,8 @@ export  AbstractKineticSampler,
         KineticSampler,
         GillespieSampler
 
-# Fenwick-tree rate handler: lives in event_handler/, included here so the KMC
-# `total_rate`/`next_event` generics it overloads already exist.
 include("event_handler/event_rate_tree.jl")
 export  EventRateTree
-
-# ── Independent sampling ───────────────────────────────────────────────────
 
 include("samplers/independent.jl")
 export  IndependentSampler,
@@ -237,4 +205,4 @@ export  IndependentSampler,
         RejectionSampling,
         sample!
 
-end # module MonteCarloX
+end

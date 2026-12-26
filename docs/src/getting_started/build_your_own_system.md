@@ -107,15 +107,7 @@ the [Catalogue](../algorithms/catalogue.md) for complete recipes.
 
 ## Optional adapter hooks
 
-MonteCarloX requires none of these. They are the names its *convenience* components reach for
-when a model opts in — a specialized sweep template or an event generator that has to enumerate
-a site's alternatives. A model that drives the sampler primitives directly can ignore them.
-
-```@docs
-nsites
-local_state
-local_alternatives
-partners
-delta_observable
-modify!
-```
+MonteCarloX declares none. A site vocabulary — `local_alternatives`, `partners`,
+`delta_observable`, `modify!` and `length` — lives in MCXSpins, alongside the components that
+reach for it: `HeatBathConditional`, `SiteEvents` and `NFoldRates`. A model that drives the
+sampler primitives directly needs none of it.
