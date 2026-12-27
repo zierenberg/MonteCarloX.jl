@@ -1,94 +1,65 @@
-# ── SpinSystem: a spin type + a tuple of interactions ─────────────────────────
-#
-# A system is
-#
-#     SpinSystem(spintype, interactions::Tuple)
-#
-# where `spintype` fixes the local degree of freedom (value set, storage, proposal — see
-# spin_types.jl) and each interaction owns its couplings, index structure, and cache (see
-# interactions/). The system plugs into the generic spin_flip! via the standard hooks
-# (propose_state → delta_interactions → accept! → modify!).
-
 """
-    SpinSystem(spintype, interactions::Tuple; geometry=nothing)
+    SpinSystem(spintype, interactions, N; geometry=nothing, track_magnetization=true)
 
-Spin system composed of a spin type and a tuple of interaction terms, e.g.
+Spin system of `N` sites, composed of a spin type and a tuple of interaction terms, each
+owning its couplings, index structure and cache:
 
-    SpinSystem(Spin(1), (PairInteraction(J, partners), CrystalField(Δ)))
+    SpinSystem(Spin(1), (PairInteraction(J, partners), CrystalField(Δ)), N)
 
-Starts in the all-up reference state; use [`init!`](@ref). The
-SpinSystem is immutable: the mutable pieces (interaction caches, running spin sum) live in
-`Cache` cells. 
-
-Per default, the system tracks the total spin sum Σσ (magnetization) in a cache for O(1) access. To disable this, pass `track_magnetization=false` (the system then has no `:M` term and recomputes the magnetization in O(N) on demand).
+Starts in the all-up reference state; see [`init!`](@ref). By default the system also tracks
+Σσ as a `:M` term, so [`magnetization`](@ref) is O(1); `track_magnetization=false` drops it.
+`geometry` is passive metadata (see [`geometry`](@ref)).
 """
 struct SpinSystem{V, S<:SpinType, I<:NamedTuple, G} <: AbstractSpinSystem
     spins::Vector{V}
     spintype::S
     interactions::I
-    geometry::G      # PASSIVE metadata (dims tuple, graph, or nothing) for observables and
-                     # parallel scheduling — the dynamics never reads it; topology used by the
-                     # dynamics lives inside the interactions
+    geometry::G
 end
 
 function SpinSystem(spintype::SpinType, interactions, N::Integer; geometry=nothing,
                     track_magnetization::Bool=true)
     spins = fill(one_state(spintype), N)
     ints = named_interactions(interactions)
-    # h = 0 in spin space; the cache is typed like Σσ, not like a single spin (Int8 would
-    # overflow past 127 sites)
+    # The cache is typed like Σσ, not like a single spin: Int8 would overflow past 127 sites.
     track_magnetization && !haskey(ints, :M) &&
         (ints = (; ints..., M = ExternalField(zero(one_state(spintype)),
-                                              Cache(zero(_spin_sum(spins))))))
+                                              Ref(zero(sum(spins))))))
     check_shape(ints, spintype, N)
     return recompute_all!(SpinSystem(spins, spintype, ints, geometry))
 end
 
-# ── Hooks for the generic spin_flip! ──────────────────────────────────────────
-#
-# δs holds one delta per interaction term, computed ONCE in delta_interactions and then used
-# twice: to score the move and, on acceptance, to commit the term caches (four-argument
-# modify!). Only the system-level updates hold a δs, so only they call that form; the
-# three-argument modify!(sys, i, s_new) below remains the raw-state entry point (heat bath,
-# n-fold way, tests) and computes δs itself.
-
-# Fetch the current state at site i and hand it to the spin type's proposal. Any extra proposal
-# parameter (e.g. the XY rotation half-width Δθ) passes straight through.
 @inline propose_state(rng::AbstractRNG, sys::SpinSystem, i, params...) =
     propose_state(rng, sys.spintype, (@inbounds sys.spins[i]), params...)
 
 @inline delta_interactions(sys::SpinSystem, i, s_new) = delta(sys.interactions, sys.spins, i, s_new)
 
-# What a log-weight asks the system for, by name. Exactly two cases: the energy is the walk
-# over every term, anything else is one term's own observable.
-@inline MonteCarloX.delta_observable(sys::SpinSystem, ::Val{:E}, i, s_new) =
-    energy(sys.interactions, delta_interactions(sys, i, s_new))
-@inline MonteCarloX.delta_observable(sys::SpinSystem, ::Val{:x}, i, s_new) =
-    MonteCarloX.delta_observable(sys, Val(:E), i, s_new)   # MonteCarloX's unnamed default
+@inline function modify!(sys::SpinSystem, i::Int, s_new, δs::NamedTuple)
+    commit!(sys.interactions, δs)
+    @inbounds sys.spins[i] = s_new
+    return nothing
+end
+modify!(sys::SpinSystem, i::Int, s_new) =
+    modify!(sys, i, s_new, delta_interactions(sys, i, s_new))
 
-@inline function MonteCarloX.delta_observable(sys::SpinSystem, ::Val{name}, i, s_new) where {name}
+# What a log-weight asks for by name without a δs in hand (heat bath, n-fold way).
+@inline delta_observable(sys::SpinSystem, ::Val{:E}, i, s_new) =
+    energy(sys.interactions, delta_interactions(sys, i, s_new))
+@inline delta_observable(sys::SpinSystem, ::Val{:x}, i, s_new) =
+    delta_observable(sys, Val(:E), i, s_new)
+
+@inline function delta_observable(sys::SpinSystem, ::Val{name}, i, s_new) where {name}
     haskey(sys.interactions, name) || throw(ArgumentError(
         "a spin system has no local rule for observable :$(name); it serves :E (the walk over " *
         "all terms) and its terms $(keys(sys.interactions))"))
     return delta(sys.interactions[name], sys.spins, i, s_new)
 end
 
-@inline function MonteCarloX.modify!(sys::SpinSystem, i::Int, s_new, δs::NamedTuple)
-    commit!(sys.interactions, δs)
-    @inbounds sys.spins[i] = s_new
-    return nothing
-end
-# Raw-state entry point (heat bath, n-fold way, tests, external drivers): compute δs here.
-MonteCarloX.modify!(sys::SpinSystem, i::Int, s_new) = modify!(sys, i, s_new, delta_interactions(sys, i, s_new))
-
-# ── Observables and bookkeeping ───────────────────────────────────────────────
-
 """
     energy(sys::SpinSystem; full=false)
 
-Total energy: strictly O(1) from the interaction caches; throws if any term is cache-free,
-i.e. if the system has no Hamiltonian (see [`is_hamiltonian`](@ref)). `full=true` rebuilds all
-caches first (O(N) reference path).
+Total energy, O(1) from the interaction caches; throws if any term is cache-free, i.e. if the
+system has no Hamiltonian (see [`is_hamiltonian`](@ref)). `full=true` rebuilds all caches first.
 """
 @inline energy(sys::SpinSystem; full=false) =
     (full && recompute_all!(sys); energy(sys.interactions))
@@ -96,12 +67,11 @@ caches first (O(N) reference path).
 """
     magnetization(sys::SpinSystem; full=false)
 
-Total spin sum Σσ. O(1) from the `:M` term's cache; a system built with
-`track_magnetization=false` has no such term and recomputes in O(N). `full=true` always
-recomputes.
+Total spin sum Σσ — O(1) from the `:M` cache, or O(N) under `track_magnetization=false`.
+`full=true` always recomputes.
 """
 @inline magnetization(sys::SpinSystem; full=false) =
-    (full || !haskey(sys.interactions, :M)) ? _spin_sum(sys.spins) : sys.interactions.M.cache.val
+    (full || !haskey(sys.interactions, :M)) ? sum(sys.spins) : sys.interactions.M.cache[]
 
 """
     is_hamiltonian(sys::SpinSystem)
@@ -110,73 +80,67 @@ Whether every interaction derives from a proper Hamiltonian (no asymmetric coupl
 """
 is_hamiltonian(sys::SpinSystem) = all(t -> symmetry(t) isa SymmetricCoupling, sys.interactions)
 
-# O(N) reference path: rebuild every interaction cache from the spins. Called at construction, by init!, and after cluster moves.
+"O(N) reference path: rebuild every interaction cache from the spins."
 function recompute_all!(sys::SpinSystem)
-    foreach(t -> recompute!(t, sys.spins), sys.interactions)
+    foreach(t -> recompute!(t, sys.spins), values(sys.interactions))
     return sys
 end
 
 """
-    init!(sys::SpinSystem, type::Symbol; rng=nothing)
+    init!(sys::SpinSystem, scheme::Symbol; rng=nothing)
     init!(sys::SpinSystem, spins::AbstractVector)
 
-Initialize the configuration, either from a named scheme — `:up` (all `one_state`), `:down`
-(all `-one_state`), `:zero` (all σ = 0; discrete spin types containing 0 only), or `:random`
-(uniform draws, requires `rng`) — or from an explicit configuration. Rebuilds all caches.
+Initialize the configuration from a named scheme — `:up`, `:down`, `:zero` (discrete spin types
+containing σ = 0 only) or `:random` (requires `rng`) — or from an explicit configuration, and
+rebuild all caches.
 """
 function init!(sys::SpinSystem, spins::AbstractVector)
     sys.spins .= spins
     return recompute_all!(sys)
 end
 
-function init!(sys::SpinSystem, type::Symbol; rng=nothing)
-    if type == :up
+function init!(sys::SpinSystem, scheme::Symbol; rng=nothing)
+    if scheme === :up
         fill!(sys.spins, one_state(sys.spintype))
-    elseif type == :down
+    elseif scheme === :down
         fill!(sys.spins, -one_state(sys.spintype))
-    elseif type == :zero
+    elseif scheme === :zero
         sys.spintype isa Spin && Int8(0) in states(sys.spintype) ||
-            error("Initialization :zero requires a discrete spin type containing σ = 0")
+            error("init! :zero requires a discrete spin type containing σ = 0")
         fill!(sys.spins, Int8(0))
-    elseif type == :random
-        @assert rng !== nothing "Random initialization requires rng"
+    elseif scheme === :random
+        rng === nothing && error("init! :random requires an rng")
         @inbounds for i in eachindex(sys.spins)
-            sys.spins[i] = random_state(rng, sys.spintype)
+            sys.spins[i] = rand(rng, sys.spintype)
         end
     else
-        error("Unknown initialization type: $type")
+        error("Unknown initialization scheme: $scheme (use :up, :down, :zero or :random)")
     end
     return recompute_all!(sys)
 end
 
-# ── Geometry queries (setup/observable utilities — not hot-path) ──────────────
+"""
+    geometry(sys)
+
+Passive metadata attached at construction: lattice dimensions (`NTuple`), a `SimpleGraph`, or
+`nothing`. For observables and parallel scheduling; the dynamics reads only the topology inside
+the interactions.
+"""
+geometry(sys::SpinSystem) = sys.geometry
 
 partners(sys::SpinSystem, i) = partners(sys.interactions, i)
 
-# ── local-state and transition interfaces ─────────────────────────────────────
-
-MonteCarloX.nsites(sys::SpinSystem) = length(sys.spins)
-@inline MonteCarloX.local_state(sys::SpinSystem, i) = @inbounds sys.spins[i]
+Base.length(sys::SpinSystem) = length(sys.spins)
 
 """
     local_alternatives(sys::SpinSystem{<:Any, <:Spin}, i)
 
-All target states of site `i` except its current one, as a compile-time tuple (the
-skip-current mapping: slot `a` holds `states[a]`, a collision with the current state maps
-to the last state — each alternative appears exactly once).
+All target states of site `i` except its current one, as a compile-time tuple: slot `a` holds
+`states[a]`, and a collision with the current state maps to the last state.
 """
-@inline MonteCarloX.local_alternatives(sys::SpinSystem{<:Any, <:Spin}, i) =
+@inline local_alternatives(sys::SpinSystem{<:Any, <:Spin}, i) =
     _local_states(states(sys.spintype), @inbounds sys.spins[i])
 @inline _local_states(sts::NTuple{N, Int8}, s::Int8) where N =
     ntuple(a -> (@inbounds sts[a] == s ? sts[N] : sts[a]), Val(N - 1))
-MonteCarloX.local_alternatives(sys::SpinSystem, i) =
+local_alternatives(sys::SpinSystem, i) =
     error("local-transition events require a discrete spin type (Spin{S})")
-
-"""
-    geometry(sys)
-
-Passive geometry metadata attached at construction: lattice dimensions (`NTuple`), a
-`SimpleGraph`, or `nothing` (e.g. bare coupling matrices). For observables (structure
-factor, correlation length) and parallel scheduling; the dynamics never reads it.
-"""
-geometry(sys::SpinSystem) = sys.geometry

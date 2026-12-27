@@ -1,17 +1,3 @@
-# ── Cluster updates ──────────────────────────────────────────────────────────
-#
-# Built like spin_flip!: the sampler carries the rng and the target, the system the physics,
-# the scheme the rule. One sampler therefore drives a hybrid run, so β and rng cannot drift
-# apart and replica exchange moves both move types at once.
-#
-# A move reflects a cluster through an involution R with
-#     ⟨s,t⟩ − ⟨reflect(R,s), t⟩ = 2·component(R,s)·component(R,t),
-# activating bond (i,j) with bond_probability(logweight(lw, 2J·cᵢcⱼ)). Bonds are tested on the
-# unflipped configuration, so each is tested once.
-#
-# σ = 0 sites never join a cluster, so Blume–Capel conserves its zero count under pure cluster
-# moves: interleave with spin_flip! for ergodicity.
-
 struct SpinFlip end
 @inline reflect(::SpinFlip, s::Int8) = -s
 @inline component(::SpinFlip, s::Int8) = Int(s)
@@ -25,7 +11,7 @@ end
 random_reflection(rng::AbstractRNG, ::Spin) = SpinFlip()
 random_reflection(rng::AbstractRNG, ::XYSpin) = PlaneReflection(cis(2π * rand(rng)))
 random_reflection(rng::AbstractRNG, spintype::HeisenbergSpin) =
-    PlaneReflection(random_state(rng, spintype))
+    PlaneReflection(rand(rng, spintype))
 
 assert_clusterable(t::AbstractInteraction) =
     error("cluster updates: $(typeof(t)) is not supported")
@@ -34,19 +20,35 @@ assert_clusterable(::PairInteractionMatrix{TJ,SymmetricCoupling}) where TJ = not
 assert_clusterable(::CrystalField) = nothing
 assert_clusterable(t::ExternalField) = iszero(t.h) ? nothing :
     error("cluster updates: external field breaks the flip symmetry (ghost site not implemented)")
-assert_clusterable(ints::NamedTuple) = assert_clusterable(values(ints))
-assert_clusterable(ints::Tuple) =
-    (assert_clusterable(first(ints)); assert_clusterable(Base.tail(ints)))
-assert_clusterable(::Tuple{}) = nothing
+assert_clusterable(ints::NamedTuple) = foreach(assert_clusterable, values(ints))
 
-# A scheme owns its buffers and statistics, never an rng or a target. New schemes implement
-# `build_cluster!` and `flipmask`, and may override `bond_probability` or `involution`.
+"""
+    AbstractClusterUpdate
+
+A cluster scheme owns its buffers and statistics, never an rng or a target. New schemes
+implement `build_cluster!` and `flipmask`, and may override `bond_probability` or
+[`involution`](@ref).
+"""
 abstract type AbstractClusterUpdate end
+
+"""
+    ClusterMove(sys, rng, logweight, involution)
+
+The one collective move being built: everything the bond tests read, bundled so that `grow!`
+and `percolate!` take only the scheme and the site they act on.
+"""
+struct ClusterMove{S<:SpinSystem, R<:AbstractRNG, L, V}
+    sys::S
+    rng::R
+    logweight::L
+    involution::V
+end
 
 """
     involution(scheme, rng, sys)
 
-The symmetry operation the move applies. Defaults to a random reflection of the spin type.
+The symmetry operation the move applies. Defaults to a random reflection of the spin type,
+which satisfies ⟨s,t⟩ − ⟨reflect(R,s), t⟩ = 2·component(R,s)·component(R,t).
 """
 @inline involution(::AbstractClusterUpdate, rng::AbstractRNG, sys) =
     random_reflection(rng, sys.spintype)
@@ -60,9 +62,9 @@ would have rejected breaking it, which is what makes the move rejection-free.
 """
 @inline bond_probability(::AbstractClusterUpdate, Δ::Real) = Δ < 0 ? -expm1(Δ) : 0.0
 
-@inline function _activates(scheme::AbstractClusterUpdate, rng::AbstractRNG, lw, Δ_arg)
-    p = bond_probability(scheme, logweight(lw, Δ_arg))
-    return p > 0 && rand(rng) < p
+@inline function activates(scheme::AbstractClusterUpdate, move::ClusterMove, Δ_arg)
+    p = bond_probability(scheme, logweight(move.logweight, Δ_arg))
+    return p > 0 && rand(move.rng) < p
 end
 
 """
@@ -76,17 +78,20 @@ function cluster_statistics end
 """
     cluster_update!(sys, sampler, scheme) -> Int
 
-One collective move: grow the cluster(s) through the activated bonds and reflect them.
-Returns the scheme's size measure.
+One collective move: grow the cluster(s) through the activated bonds and reflect them,
+returning the scheme's size measure. Bonds are tested on the unflipped configuration, so each
+is tested once.
+
+σ = 0 sites never join a cluster, so Blume–Capel conserves its zero count under pure cluster
+moves: interleave with [`spin_flip!`](@ref) for ergodicity.
 """
 function cluster_update!(sys::SpinSystem, sampler::AbstractAcceptSampler,
                          scheme::AbstractClusterUpdate)
     assert_clusterable(sys.interactions)
-    # the bond rule evaluates the log-weight AT a delta
-    MonteCarloX.assert_linear(logweight(sampler), "cluster updates")
+    assert_linear(logweight(sampler), "cluster updates")
     spins = sys.spins
     R = involution(scheme, sampler.rng, sys)
-    n = build_cluster!(scheme, sys, sampler.rng, logweight(sampler), R)
+    n = build_cluster!(scheme, ClusterMove(sys, sampler.rng, logweight(sampler), R))
     mask = flipmask(scheme)
     @inbounds for i in eachindex(spins)
         mask[i] && (spins[i] = reflect(R, spins[i]))
@@ -115,65 +120,56 @@ cluster_statistics(scheme::Wolff) =
     (moves = scheme.moves,
      mean_size = scheme.moves == 0 ? 0.0 : scheme.summed_size / scheme.moves)
 
-# On-site terms contribute no bonds.
-@inline grow!(t::AbstractInteraction, scheme, rng, lw, spins, i, c_i, R, in_cluster, stack) = nothing
-@inline function grow!(t::PairInteraction, scheme, rng, lw, spins, i, c_i, R, in_cluster, stack)
+# Explicit recursion, not `foreach`: this runs per popped site, where the closure
+# costs a measured 8% per Wolff move.
+@inline grow!(::AbstractInteraction, ::Wolff, ::ClusterMove, i, c_i) = nothing
+@inline grow!(ints::NamedTuple, scheme::Wolff, move::ClusterMove, i, c_i) =
+    grow!(values(ints), scheme, move, i, c_i)
+@inline grow!(ints::Tuple, scheme::Wolff, move::ClusterMove, i, c_i) =
+    (grow!(first(ints), scheme, move, i, c_i); grow!(Base.tail(ints), scheme, move, i, c_i))
+@inline grow!(::Tuple{}, ::Wolff, ::ClusterMove, i, c_i) = nothing
+@inline function grow!(t::PairInteraction, scheme::Wolff, move::ClusterMove, i, c_i)
+    in_cluster, stack, spins = scheme.in_cluster, scheme.stack, move.sys.spins
     twoJ = 2 * t.J
     @inbounds for j in t.partners[i]
-        if !in_cluster[j] && _activates(scheme, rng, lw, twoJ * c_i * component(R, spins[j]))
+        if !in_cluster[j] && activates(scheme, move, twoJ * c_i * component(move.involution, spins[j]))
             in_cluster[j] = true
             push!(stack, j)
         end
     end
     return nothing
 end
-@inline function grow!(t::PairInteractionMatrix{TJ,SymmetricCoupling}, scheme, rng, lw, spins, i,
-                       c_i, R, in_cluster, stack) where TJ
-    J = t.J
+@inline function grow!(t::PairInteractionMatrix{TJ,SymmetricCoupling}, scheme::Wolff,
+                       move::ClusterMove, i, c_i) where TJ
+    in_cluster, stack, spins, J = scheme.in_cluster, scheme.stack, move.sys.spins, t.J
     @inbounds for ptr in J.colptr[i]:(J.colptr[i+1]-1)
         j = J.rowval[ptr]
         (j == i || in_cluster[j]) && continue
-        if _activates(scheme, rng, lw, 2 * J.nzval[ptr] * c_i * component(R, spins[j]))
+        if activates(scheme, move, 2 * J.nzval[ptr] * c_i * component(move.involution, spins[j]))
             in_cluster[j] = true
             push!(stack, j)
         end
     end
     return nothing
 end
-@inline grow!(ints::NamedTuple, scheme, rng, lw, spins, i, c_i, R, in_cluster, stack) =
-    grow!(values(ints), scheme, rng, lw, spins, i, c_i, R, in_cluster, stack)
-@inline grow!(ints::Tuple, scheme, rng, lw, spins, i, c_i, R, in_cluster, stack) =
-    (grow!(first(ints), scheme, rng, lw, spins, i, c_i, R, in_cluster, stack);
-     grow!(Base.tail(ints), scheme, rng, lw, spins, i, c_i, R, in_cluster, stack))
-@inline grow!(::Tuple{}, scheme, rng, lw, spins, i, c_i, R, in_cluster, stack) = nothing
 
-function build_cluster!(scheme::Wolff, sys::SpinSystem, rng::AbstractRNG, lw, R)
-    spins = sys.spins
+function build_cluster!(scheme::Wolff, move::ClusterMove)
+    spins = move.sys.spins
     length(scheme.in_cluster) == length(spins) || (scheme.in_cluster = falses(length(spins)))
-    in_cluster, stack = scheme.in_cluster, scheme.stack
-    fill!(in_cluster, false)
-    empty!(stack)
-    seed = pick_site(rng, length(spins))
-    in_cluster[seed] = true
-    push!(stack, seed)
+    fill!(scheme.in_cluster, false)
+    empty!(scheme.stack)
+    seed = pick_site(move.rng, length(spins))
+    scheme.in_cluster[seed] = true
+    push!(scheme.stack, seed)
     size = 0
-    while !isempty(stack)
-        i = pop!(stack)
+    while !isempty(scheme.stack)
+        i = pop!(scheme.stack)
         size += 1
-        c_i = component(R, @inbounds spins[i])
-        grow!(sys.interactions, scheme, rng, lw, spins, i, c_i, R, in_cluster, stack)
+        c_i = component(move.involution, @inbounds spins[i])
+        grow!(move.sys.interactions, scheme, move, i, c_i)
     end
     scheme.summed_size += size
     return size
-end
-
-# Union-find with path halving.
-function find_root!(parent::Vector{Int}, i::Int)
-    @inbounds while parent[i] != i
-        parent[i] = parent[parent[i]]
-        i = parent[i]
-    end
-    return i
 end
 
 """
@@ -198,40 +194,42 @@ cluster_statistics(scheme::SwendsenWang) =
     (moves = scheme.moves,
      mean_clusters = scheme.moves == 0 ? 0.0 : scheme.summed_clusters / scheme.moves)
 
-percolate!(t::AbstractInteraction, scheme, rng, lw, spins, R, parent) = nothing
-function percolate!(t::PairInteraction, scheme, rng, lw, spins, R, parent)
+"Union-find with path halving."
+function find_root!(parent::Vector{Int}, i::Int)
+    @inbounds while parent[i] != i
+        parent[i] = parent[parent[i]]
+        i = parent[i]
+    end
+    return i
+end
+
+percolate!(::AbstractInteraction, ::SwendsenWang, ::ClusterMove) = nothing
+function percolate!(t::PairInteraction, scheme::SwendsenWang, move::ClusterMove)
+    parent, spins, R = scheme.parent, move.sys.spins, move.involution
     twoJ = 2 * t.J
     @inbounds for i in eachindex(spins), j in t.partners[i]
         j > i || continue
-        if _activates(scheme, rng, lw, twoJ * component(R, spins[i]) * component(R, spins[j]))
+        if activates(scheme, move, twoJ * component(R, spins[i]) * component(R, spins[j]))
             parent[find_root!(parent, i)] = find_root!(parent, j)
         end
     end
     return nothing
 end
-function percolate!(t::PairInteractionMatrix{TJ,SymmetricCoupling}, scheme, rng, lw, spins, R,
-                    parent) where TJ
-    J = t.J
+function percolate!(t::PairInteractionMatrix{TJ,SymmetricCoupling}, scheme::SwendsenWang,
+                    move::ClusterMove) where TJ
+    parent, spins, R, J = scheme.parent, move.sys.spins, move.involution, t.J
     @inbounds for i in eachindex(spins), ptr in J.colptr[i]:(J.colptr[i+1]-1)
         j = J.rowval[ptr]
         j > i || continue
-        if _activates(scheme, rng, lw,
-                      2 * J.nzval[ptr] * component(R, spins[i]) * component(R, spins[j]))
+        if activates(scheme, move, 2 * J.nzval[ptr] * component(R, spins[i]) * component(R, spins[j]))
             parent[find_root!(parent, i)] = find_root!(parent, j)
         end
     end
     return nothing
 end
-percolate!(ints::NamedTuple, scheme, rng, lw, spins, R, parent) =
-    percolate!(values(ints), scheme, rng, lw, spins, R, parent)
-percolate!(ints::Tuple, scheme, rng, lw, spins, R, parent) =
-    (percolate!(first(ints), scheme, rng, lw, spins, R, parent);
-     percolate!(Base.tail(ints), scheme, rng, lw, spins, R, parent))
-percolate!(::Tuple{}, scheme, rng, lw, spins, R, parent) = nothing
 
-function build_cluster!(scheme::SwendsenWang, sys::SpinSystem, rng::AbstractRNG, lw, R)
-    spins = sys.spins
-    N = length(spins)
+function build_cluster!(scheme::SwendsenWang, move::ClusterMove)
+    N = length(move.sys.spins)
     if length(scheme.parent) != N
         scheme.parent = collect(1:N)
         scheme.flip_root = falses(N)
@@ -242,14 +240,14 @@ function build_cluster!(scheme::SwendsenWang, sys::SpinSystem, rng::AbstractRNG,
     @inbounds for i in 1:N
         parent[i] = i
     end
-    percolate!(sys.interactions, scheme, rng, lw, spins, R, parent)
+    foreach(t -> percolate!(t, scheme, move), values(move.sys.interactions))
     fill!(scheme.decided, false)
     n_clusters = 0
     @inbounds for i in 1:N
         r = find_root!(parent, i)
         if !scheme.decided[r]
             scheme.decided[r] = true
-            scheme.flip_root[r] = rand(rng, Bool)
+            scheme.flip_root[r] = rand(move.rng, Bool)
             n_clusters += 1
         end
         scheme.flip_site[i] = scheme.flip_root[r]
