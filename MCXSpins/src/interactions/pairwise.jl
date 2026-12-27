@@ -32,7 +32,7 @@ partners(t::PairInteraction, i) = t.partners[i]
 observable(::PairInteraction) = :E_pair
 
 # Kawasaki: the cross-term corrects the i-j bond(s), which each partner sum sees from one end.
-@inline function delta(t::PairInteraction, spins, ij::NTuple{2,Int}, s_new::NTuple{2})
+@inline function delta(t::PairInteraction, spins, ij::Tuple{Integer,Integer}, s_new::NTuple{2})
     i, j = ij
     @inbounds dsi = s_new[1] - spins[i]
     @inbounds dsj = s_new[2] - spins[j]

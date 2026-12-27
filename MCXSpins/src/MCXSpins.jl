@@ -63,7 +63,6 @@ import MonteCarloX: logweight_terms, observable, observables
 
 include("abstractions.jl")
 export  AbstractSpinSystem,
-        pick_site,
         propose_state,
         init!,
         local_alternatives,
@@ -99,6 +98,7 @@ export  AbstractInteraction,
 
 include("systems/spin_system.jl")
 export  SpinSystem,
+        observable_value,
         is_hamiltonian,
         geometry,
         energy,

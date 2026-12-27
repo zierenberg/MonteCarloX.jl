@@ -62,4 +62,5 @@ end
     include("test_systems.jl")
     include("test_updates.jl")
     include("test_observables.jl")
+    include("test_performance_contract.jl")
 end

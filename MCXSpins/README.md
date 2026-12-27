@@ -12,7 +12,7 @@ A system is composed of a **spin type** (the local degree of freedom) and a tupl
 **interactions** (the energy terms):
 
 ```julia
-SpinSystem(Spin(1), (PairInteraction(J, partners), CrystalField(Δ)))
+SpinSystem(Spin(1), (PairInteraction(J, partners), CrystalField(Δ)), N)
 ```
 
 - **Spin types**: `Spin(S)` (discrete, σ-convention: `Spin(1//2)` ↦ {−1,+1}, `Spin(1)` ↦

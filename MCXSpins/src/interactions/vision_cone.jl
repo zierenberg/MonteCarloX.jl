@@ -33,5 +33,5 @@ energy(::VisionConeInteraction) = error("vision-cone coupling: no Hamiltonian, c
 partners(t::VisionConeInteraction, i) = (t.partners_pos[i]..., t.partners_neg[i]...)
 observable(::VisionConeInteraction) = :E_cone
 
-delta(::VisionConeInteraction, spins, ::NTuple{2,Int}, ::NTuple{2}) =
+delta(::VisionConeInteraction, spins, ::Tuple{Integer,Integer}, ::NTuple{2}) =
     error("two-site exchange: not defined for the vision-cone dynamics")

@@ -1,14 +1,16 @@
 """
-    SpinSystem(spintype, interactions, N; geometry=nothing, track_magnetization=true)
+    SpinSystem(spintype, interactions, N; geometry=nothing, track_magnetization=false)
 
 Spin system of `N` sites, composed of a spin type and a tuple of interaction terms, each
 owning its couplings, index structure and cache:
 
     SpinSystem(Spin(1), (PairInteraction(J, partners), CrystalField(Δ)), N)
 
-Starts in the all-up reference state; see [`init!`](@ref). By default the system also tracks
-Σσ as a `:M` term, so [`magnetization`](@ref) is O(1); `track_magnetization=false` drops it.
-`geometry` is passive metadata (see [`geometry`](@ref)).
+Starts in the all-up reference state; see [`init!`](@ref). `track_magnetization=true` adds a
+`:M` term tracking Σσ, which makes [`magnetization`](@ref) O(1) at the price of one more delta
+and cache commit on every move; without it the magnetization is summed in O(N) on demand, which
+is the cheaper trade unless a log-weight is defined over `:M`. `geometry` is passive metadata
+(see [`geometry`](@ref)).
 """
 struct SpinSystem{V, S<:SpinType, I<:NamedTuple, G} <: AbstractSpinSystem
     spins::Vector{V}
@@ -18,7 +20,7 @@ struct SpinSystem{V, S<:SpinType, I<:NamedTuple, G} <: AbstractSpinSystem
 end
 
 function SpinSystem(spintype::SpinType, interactions, N::Integer; geometry=nothing,
-                    track_magnetization::Bool=true)
+                    track_magnetization::Bool=false)
     spins = fill(one_state(spintype), N)
     ints = named_interactions(interactions)
     # The cache is typed like Σσ, not like a single spin: Int8 would overflow past 127 sites.
@@ -72,6 +74,19 @@ Total spin sum Σσ — O(1) from the `:M` cache, or O(N) under `track_magnetiza
 """
 @inline magnetization(sys::SpinSystem; full=false) =
     (full || !haskey(sys.interactions, :M)) ? sum(sys.spins) : sys.interactions.M.cache[]
+
+"""
+    observable_value(sys::SpinSystem, name::Symbol)
+
+Cached value of the interaction term named `name` — `observable_value(sys, :M2)` for the Σσ² a
+crystal field tracks. A measurement-time accessor ([`observable`](@ref) returns a term's *name*,
+this its value); [`energy`](@ref) and [`magnetization`](@ref) are the two named shortcuts.
+"""
+observable_value(sys::SpinSystem, name::Symbol) = sys.interactions[name].cache[]
+
+Base.show(io::IO, sys::SpinSystem) = print(io,
+    "SpinSystem(", sys.spintype, ", ", keys(sys.interactions), ", ", length(sys),
+    sys.geometry === nothing ? "" : "; geometry=$(sys.geometry)", ")")
 
 """
     is_hamiltonian(sys::SpinSystem)

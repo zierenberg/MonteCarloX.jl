@@ -18,6 +18,6 @@ recompute!(t::CrystalField, spins) = (t.cache[] = sum(s -> Int(s)^2, spins); not
 
 observable(::CrystalField) = :M2
 
-@inline delta(t::CrystalField, spins, ij::NTuple{2,Int}, s_new::NTuple{2,Int8}) =
+@inline delta(t::CrystalField, spins, ij::Tuple{Integer,Integer}, s_new::NTuple{2,Int8}) =
     (Int(s_new[1])^2 - Int(@inbounds spins[ij[1]])^2) +
     (Int(s_new[2])^2 - Int(@inbounds spins[ij[2]])^2)

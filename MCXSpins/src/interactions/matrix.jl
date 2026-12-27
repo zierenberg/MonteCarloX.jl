@@ -52,7 +52,7 @@ partners(t::PairInteractionMatrix, i) =
     Iterators.filter(!=(i), @view t.J.rowval[t.J.colptr[i]:(t.J.colptr[i+1]-1)])
 observable(::PairInteractionMatrix) = :E_pair
 
-@inline function delta(t::PairInteractionMatrix{TJ,SymmetricCoupling}, spins, ij::NTuple{2,Int},
+@inline function delta(t::PairInteractionMatrix{TJ,SymmetricCoupling}, spins, ij::Tuple{Integer,Integer},
                        s_new::NTuple{2}) where TJ
     i, j = ij
     @inbounds dsi = s_new[1] - spins[i]
@@ -65,7 +65,7 @@ observable(::PairInteractionMatrix) = :E_pair
     return δ + Jij * _dot(dsi, dsj)
 end
 
-delta(::PairInteractionMatrix{TJ,AsymmetricCoupling}, spins, ::NTuple{2,Int}, ::NTuple{2}) where TJ =
+delta(::PairInteractionMatrix{TJ,AsymmetricCoupling}, spins, ::Tuple{Integer,Integer}, ::NTuple{2}) where TJ =
     error("two-site exchange: asymmetric J_ij has no Hamiltonian")
 
 function check_shape(t::PairInteractionMatrix, spintype, N)

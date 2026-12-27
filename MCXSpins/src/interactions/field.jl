@@ -40,9 +40,9 @@ recompute!(t::PerSiteField, spins) =
     (t.cache[] = sum(i -> _dot(spins[i], t.h[i]), eachindex(spins)); nothing)
 observable(::PerSiteField) = :E_field
 
-@inline delta(t::UniformField, spins, ij::NTuple{2,Int}, s_new::NTuple{2}) =
+@inline delta(t::UniformField, spins, ij::Tuple{Integer,Integer}, s_new::NTuple{2}) =
     _spin_sum_delta(s_new[1], @inbounds spins[ij[1]]) + _spin_sum_delta(s_new[2], @inbounds spins[ij[2]])
-@inline delta(t::PerSiteField, spins, ij::NTuple{2,Int}, s_new::NTuple{2}) =
+@inline delta(t::PerSiteField, spins, ij::Tuple{Integer,Integer}, s_new::NTuple{2}) =
     _dot(s_new[1] - (@inbounds spins[ij[1]]), @inbounds t.h[ij[1]]) +
     _dot(s_new[2] - (@inbounds spins[ij[2]]), @inbounds t.h[ij[2]])
 
