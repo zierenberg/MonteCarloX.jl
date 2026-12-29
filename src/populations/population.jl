@@ -165,8 +165,10 @@ Run `f` once per locally owned member -- over the available threads under Thread
 MPI. Called as `f(i, system, sampler)`, or `f(i, sampler)` without systems. Order is not
 guaranteed; use [`Population`](@ref)'s factory form when it must be.
 
-`i` is the member's **global** index: it addresses the schedule ([`indices`](@ref)), not local
-storage, so never index your own per-member arrays with it.
+`i` is the member's **global** index, so give your own per-member arrays `size(pop)` entries and
+index them with `i` -- the convention [`indices`](@ref) uses and [`gather_to_root`](@ref) requires.
+Sizing them by the local count instead is the one real trap: global and local coincide on rank 0,
+so it works there and throws a `BoundsError` on every other rank.
 
 `combine` folds the per-member results and reduces them across ranks, so the verdict covers the
 whole population -- local flatness is not flatness. Collective, and `f` runs serially there, so

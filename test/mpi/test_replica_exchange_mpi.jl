@@ -171,6 +171,39 @@ if MonteCarloX.is_root(pt3)
         "remote system moves preserve the system multiset")
 end
 
+# ---- per-member state: global length, global index ----
+# `with_parallel` hands `f` the GLOBAL member index, which is what `indices` uses and what
+# `gather_to_root` requires. Sizing per-member state by the local count instead is the trap the
+# docstring names: it works on rank 0, where global and local coincide, and throws everywhere else.
+smps4 = [MetropolisSampler(MersenneTwister(900 + i), BoltzmannEnsemble(β = 1.0)) for i in mine2]
+pt4 = Population(backend, smps4)
+
+global_state = zeros(nmem)                       # size(pop) entries -- the convention
+with_parallel(pt4) do i, _sampler
+    global_state[i] += 1.0
+end
+chk(all(global_state[i] == 1.0 for i in members(pt4)),
+    "global-length per-member state is written at every owned member")
+chk(all(global_state[i] == 0.0 for i in 1:nmem if !(i in members(pt4))),
+    "a rank touches only its own members")
+chk(gather_to_root(pt4, global_state) |> (g -> !MonteCarloX.is_root(pt4) || all(isone, g)),
+    "gather_to_root accepts the global-length array and sees every member written")
+
+local_state = zeros(length(members(pt4)))        # the trap
+threw = try
+    with_parallel(pt4) do i, _sampler
+        local_state[i] += 1.0
+    end
+    false
+catch err
+    err isa BoundsError
+end
+chk(rank == 0 ? !threw : threw,
+    "local-length per-member state indexed globally: fine on rank 0, BoundsError beyond it")
+
+chk((try; gather_to_root(pt4, local_state); false; catch e; e isa ArgumentError; end),
+    "gather_to_root rejects a local-length per-member array")
+
 # ---- global pass/fail: every rank must pass ----
 all_pass = MPI.Allreduce(pass ? 1 : 0, MPI.PROD, comm) == 1
 if MonteCarloX.is_root(pt)
