@@ -6,14 +6,14 @@
 # This example follows the practical strategy from
 # Bittner, Nussbaumer, Janke (PRL 101, 130603, 2008):
 #
-# 1) keep a fixed beta ladder,
+# 1) keep a fixed beta schedule,
 # 2) monitor exchange acceptance (target around 50%),
 # 3) adapt local decorrelation effort between exchanges using autocorrelation_time.
 #
 # Here, each rank hosts one replica. After each exchange attempt, the
 # replica performs an index-dependent number of local sweeps. That sweep
 # budget is periodically recomputed from measured energy autocorrelation
-# times per ladder index.
+# times per schedule index.
 
 # %% #src
 import Pkg
@@ -32,7 +32,7 @@ function main()
     nmeasurements = 20_000
     ntherm_init = 2_000
 
-    # Fixed beta ladder (PRL strategy): acceptance is monitored, not dynamically retuned.
+    # Fixed beta schedule (PRL strategy): acceptance is monitored, not dynamically retuned.
     Tmin = 1.5
     Tmax = 3.0
 
@@ -100,7 +100,7 @@ function main()
                     max_lag=tau_lag_cap,
                 )
 
-                # Propose a rank-local interval from the current ladder position, then
+                # Propose a rank-local interval from the current schedule position, then
                 # synchronize to one global interval via max-reduction.
                 interval_buf = [maximum(sweeps_after_exchange[indices(pt)[i]] for i in members(pt))]
                 MPI.Allreduce!(interval_buf, max, backend.comm)

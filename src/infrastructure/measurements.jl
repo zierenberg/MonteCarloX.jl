@@ -138,7 +138,7 @@ end
     labels(m::Measurements) -> Vector
 
 The labels recorded alongside the observables, one per recorded tick, or empty if none were
-given. A label says which of several sources a tick came from, such as the ladder position a
+given. A label says which of several sources a tick came from, such as the schedule position a
 replica held when it was measured; [`sort_samples`](@ref) sorts by it afterwards.
 
 `labeltype` at construction (`Int` by default) sets the type: an integer sorts into a vector,

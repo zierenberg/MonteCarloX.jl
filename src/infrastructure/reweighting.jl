@@ -95,6 +95,36 @@ ess(iw::ImportanceWeights) = exp(2 * iw.log_sum_weights - log_sum(2 .* iw.logw))
 
 #### WHAM ####
 
+function _wham_cells(histograms::AbstractVector{<:BinnedObject})
+    N = length(first(histograms).bins)
+    grids = ntuple(N) do d
+        sort!(unique(reduce(vcat, (Float64.(centers(h, d)) for h in histograms))))
+    end
+    dims = length.(grids)
+    counts = zeros(Float64, prod(dims), length(histograms))
+    linear = LinearIndices(dims)
+    for (j, h) in enumerate(histograms)
+        offsets = ntuple(N) do d
+            cs = Float64.(centers(h, d))
+            lo = searchsortedfirst(grids[d], first(cs))
+            hi = lo + length(cs) - 1
+            (hi <= dims[d] && grids[d][lo:hi] == cs) || throw(DimensionMismatch(
+                "histogram $j does not sit on the same grid as the others along axis $d: its " *
+                "bin centres are not a contiguous run of the shared grid"))
+            lo
+        end
+        vals = values(h)
+        @inbounds for I in CartesianIndices(vals)
+            counts[linear[ntuple(d -> offsets[d] + I[d] - 1, N)...], j] = Float64(vals[I])
+        end
+    end
+    return grids, counts
+end
+
+@inline _wham_coordinate(grids, cell, ::Tuple{}) = @inbounds grids[1][cell[1]]
+@inline _wham_coordinate(grids, cell, names::NTuple{N,Symbol}) where {N} =
+    NamedTuple{names}(ntuple(d -> (@inbounds grids[d][cell[d]]), N))
+
 """
     wham(histograms, sources; n_iters = :auto, tol = 1e-8, max_iters = 100_000,
          return_logz = false)
@@ -111,9 +141,14 @@ Z_i = \\sum_x g(x)\\exp[b_i(x)],
 
 iteratively in log space, so the `log Zᵢ` are fitted rather than supplied or matched by hand.
 `sources` are any log-weights [`reweight`](@ref) accepts, so WHAM is not limited to Boltzmann
-weights. Histograms must be one-dimensional and non-empty, and may cover **different slices of
-one shared grid**, which is what combines windowed Wang-Landau runs without padding. Empty bins
-are dropped.
+weights. Histograms must be non-empty and of one shared dimension, and may cover **different
+slices of one shared grid** along every axis, which is what combines windowed Wang-Landau runs
+without padding. Empty bins are dropped.
+
+A coordinate is the bin centre in one dimension, as `x` returns it. In `N` dimensions it is a
+`NamedTuple` keyed by the sources' [`observables`](@ref) in axis order -- the form a
+[`CompositeLogWeight`](@ref) over several observables evaluates -- so parallel tempering in one
+parameter and Wang-Landau in another need no special case.
 
 `:auto` iterates until no `log Zᵢ` moves by more than `tol`, capped at `max_iters` and warning if
 that cap comes first. A fixed `n_iters` runs exactly that many and can silently under-converge
@@ -131,30 +166,24 @@ function wham(histograms::AbstractVector{<:BinnedObject}, sources::AbstractVecto
     isempty(histograms) && throw(ArgumentError("histograms must be non-empty"))
     length(histograms) == length(sources) ||
         throw(DimensionMismatch("one source is required per histogram"))
-    all(length(h.bins) == 1 for h in histograms) ||
-        throw(ArgumentError("WHAM requires one-dimensional histograms"))
+    N = length(first(histograms).bins)
+    all(length(h.bins) == N for h in histograms) || throw(ArgumentError(
+        "every histogram must have the same number of dimensions; got " *
+        "$(length.(getfield.(histograms, :bins)))"))
 
-    # Histograms need not share a range: outside its own slice a source has no counts and `-Inf`
-    # bias, so it drops out of both sums by itself. The counts matrix is assembled on the union
-    # of the bin centres, zero where a histogram has no bin.
-    grid = sort!(unique(reduce(vcat, (Float64.(centers(h)) for h in histograms))))
-    counts = zeros(Float64, length(grid), length(histograms))
-    for (j, h) in enumerate(histograms)
-        cs = Float64.(centers(h))
-        lo = searchsortedfirst(grid, first(cs))
-        hi = lo + length(cs) - 1
-        (hi <= length(grid) && grid[lo:hi] == cs) || throw(DimensionMismatch(
-            "histogram $j does not sit on the same grid as the others: its bin centres are not " *
-            "a contiguous run of the shared grid"))
-        counts[lo:hi, j] = Float64.(h.values)
-    end
+    log_sources = [_as_logweight(source) for source in sources]
+    names = N == 1 ? () : observables(first(log_sources))
+    N == 1 || length(names) == N || throw(ArgumentError(
+        "a $(N)-dimensional histogram needs sources over $(N) observables, in axis order; " *
+        "the first declares $(names)"))
 
+    grids, counts = _wham_cells(histograms)
     totals = vec(sum(counts; dims=1))
     any(iszero, totals) && throw(ArgumentError("histograms must contain at least one sample each"))
-    observed = vec(sum(counts; dims=2)) .> 0
-    x = grid[observed]
+    observed = findall(>(0), vec(sum(counts; dims=2)))
+    cells = CartesianIndices(length.(grids))
+    x = [_wham_coordinate(grids, cells[k], names) for k in observed]
     counts = counts[observed, :]
-    log_sources = [_as_logweight(source) for source in sources]
     log_bias = [logweight(source, xᵢ) for xᵢ in x, source in log_sources]
 
     log_g = log.(vec(sum(counts; dims=2)))

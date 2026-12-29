@@ -31,6 +31,9 @@ function model_specific_step!(state, sampler, rng)
 end
 ```
 
+Names prefixed `model_specific_` are placeholders: the model supplies them, and MonteCarloX
+prescribes neither their names nor their signatures.
+
 Pass a bare change only when every target term on that observable is linear. Otherwise pass the
 old and new observable values:
 

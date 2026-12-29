@@ -21,7 +21,8 @@ An algorithm combines:
 
 The common constructors are:
 
-```julia
+```@example algos
+using Random, MonteCarloX # hide
 algorithm = MetropolisSampler(
     Xoshiro(42),
     BoltzmannEnsemble(β = 0.44),

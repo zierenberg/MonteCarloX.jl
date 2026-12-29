@@ -212,7 +212,8 @@ actual production source and desired target to remove the bias.
 A kinetic target can be given by rates instead of an equilibrium log-weight. Rate vectors and
 time-dependent callbacks are sufficient for small models:
 
-```julia
+```@example weights
+rng = Xoshiro(7) # hide
 rates = [0.2, 0.1]
 event_time, event = step!(KineticSampler(rng), rates)
 ```

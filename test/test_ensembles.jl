@@ -6,72 +6,61 @@ struct BadEnsemble <: AbstractLogWeight end
 
 function test_abstract_ensemble_constructor()
     ens = BadEnsemble()
-    pass = true
-
-    pass &= check(logweight(ens) === ens, "logweight(lw) is the log-weight itself\n")
+    @test logweight(ens) === ens
 
     threw = try; logweight(ens, 1.0); false; catch err; err isa MethodError; end
-    pass &= check(threw, "logweight(BadEnsemble, x) is a MethodError\n")
+    @test threw
 
     threw = try; adapt!(ens); false; catch err; err isa ArgumentError; end
-    pass &= check(threw, "adapt!(BadEnsemble) is an ArgumentError\n")
+    @test threw
 
     # check default implementations of isadaptive and record!
-    pass &= check(MonteCarloX.isadaptive(ens) == false, "isadaptive(BadEnsemble) returns false\n")
-    pass &= check(MonteCarloX.record!(ens, 1.0) === nothing, "record!(BadEnsemble, x) is no-op\n")
-
-    return pass
+    @test MonteCarloX.isadaptive(ens) == false
+    @test MonteCarloX.record!(ens, 1.0) === nothing
 end
 
 function test_boltzmann_ensemble_constructor()
-    pass = true
-
     ens1 = BoltzmannEnsemble(beta=2.0)
-    pass &= check(-coef(ens1) == 2.0, "BoltzmannEnsemble(beta=2.0)\n")
+    @test -coef(ens1) == 2.0
 
     ens2 = BoltzmannEnsemble(β=3.0)
-    pass &= check(-coef(ens2) == 3.0, "BoltzmannEnsemble(beta=3.0)\n")
+    @test -coef(ens2) == 3.0
 
     ens3 = BoltzmannEnsemble(T=1.0)
-    pass &= check(isapprox(-coef(ens3), 1.0), "BoltzmannEnsemble(T=1.0)\n")
+    @test isapprox(-coef(ens3), 1.0)
 
     # error: both beta and beta
     threw = try; BoltzmannEnsemble(beta=2.0, β=3.0); false
     catch err; err isa ArgumentError && contains(err.msg, "specify only one of"); end
-    pass &= check(threw, "error: both beta and beta\n")
+    @test threw
 
     threw = try; BoltzmannEnsemble(beta=2.0, T=1.0); false
     catch err; err isa ArgumentError && contains(err.msg, "specify exactly one"); end
-    pass &= check(threw, "error: beta and T\n")
+    @test threw
 
     threw = try; BoltzmannEnsemble(β=2.0, T=1.0); false
     catch err; err isa ArgumentError && contains(err.msg, "specify exactly one"); end
-    pass &= check(threw, "error: beta and T\n")
+    @test threw
 
     threw = try; BoltzmannEnsemble(); false
     catch err; err isa ArgumentError && contains(err.msg, "specify exactly one"); end
-    pass &= check(threw, "error: no arguments\n")
+    @test threw
 
     # logweight methods
     lw = logweight(ens1)
-    pass &= check(lw(1.0) == -2.0, "logweight scalar\n")
-    pass &= check(lw([1.0, 2.0, 3.0]) == -12.0, "logweight vector\n")
+    @test lw(1.0) == -2.0
+    @test lw([1.0, 2.0, 3.0]) == -12.0
 
     # CanonicalEnsemble is the same constructor under its thermodynamic name
-    pass &= check(MonteCarloX.CanonicalEnsemble(beta=2.0) === ens1,
-                  "CanonicalEnsemble(beta=2.0) === BoltzmannEnsemble(beta=2.0)\n")
-    pass &= check(MonteCarloX.CanonicalEnsemble(:M; T=0.5) === BoltzmannEnsemble(:M; T=0.5),
-                  "CanonicalEnsemble forwards observable and T\n")
+    @test MonteCarloX.CanonicalEnsemble(beta=2.0) === ens1
+    @test MonteCarloX.CanonicalEnsemble(:M; T=0.5) === BoltzmannEnsemble(:M; T=0.5)
     threw = try; MonteCarloX.CanonicalEnsemble(β=2.0, T=1.0); false
     catch err; err isa ArgumentError && contains(err.msg, "specify exactly one"); end
-    pass &= check(threw, "CanonicalEnsemble validates keywords like BoltzmannEnsemble\n")
+    @test threw
 
     # both names infer concretely, keyword sentinels notwithstanding
-    pass &= check(@inferred(BoltzmannEnsemble(β=2.0)) === ens1, "BoltzmannEnsemble is inferable\n")
-    pass &= check(@inferred(MonteCarloX.CanonicalEnsemble(β=2.0)) === ens1,
-                  "CanonicalEnsemble is inferable\n")
-
-    return pass
+    @test @inferred(BoltzmannEnsemble(β=2.0)) === ens1
+    @test @inferred(MonteCarloX.CanonicalEnsemble(β=2.0)) === ens1
 end
 
 function test_microcanonical_ensemble_constructor()
@@ -94,96 +83,124 @@ function test_microcanonical_ensemble_constructor()
 
     @test_throws UndefKeywordError MicrocanonicalEnsemble(E=0.0, ΔE=2.0)
     @test_throws UndefKeywordError MicrocanonicalEnsemble()
-    return true
+end
+
+# The shell is only usable through the endpoint form, and only from inside: with `old` outside,
+# both ends give -Inf, the ratio is NaN, and every proposal is rejected forever.
+function test_microcanonical_sampling()
+    energy(p) = (p[1]^2 + p[2]^2) / 2
+    E0, halfwidth = 2.0, 0.2
+    shell = MicrocanonicalEnsemble(center=E0, halfwidth=halfwidth)
+
+    mcmc = MetropolisSampler(Xoshiro(42), shell)
+    @test_throws ArgumentError accept!(mcmc, 0.1)        # a box is not linear
+
+    rng = Xoshiro(7)
+    p = [sqrt(2 * E0), 0.0]
+    inside = true
+    for _ in 1:2_000
+        q = p .+ 0.3 .* randn(rng, 2)
+        accept!(mcmc, energy(p) => energy(q)) && (p = q)
+        inside &= MonteCarloX.isinside(shell, energy(p))
+    end
+    @test inside                                         # never leaves the shell
+    @test 0.1 < acceptance_rate(mcmc) < 0.6
+
+    frozen = MetropolisSampler(Xoshiro(42), shell)
+    outside = [10.0, 0.0]
+    for _ in 1:100
+        q = outside .+ 0.3 .* randn(rng, 2)
+        @test !accept!(frozen, energy(outside) => energy(q))
+    end
+    @test accepted(frozen) == 0                          # started outside: frozen, silently
 end
 
 function test_multicanonical_ensemble_constructor()
-    pass = true
-
     bins = 0.0:1.0:4.0
     ens1 = MulticanonicalEnsemble(bins)
-    pass &= check(all(iszero, values(ens1)), "from bins\n")
-    pass &= check(MonteCarloX.histogram(ens1) isa BinnedObject, "histogram created\n")
-    pass &= check(all(iszero, values(MonteCarloX.histogram(ens1))), "histogram zeroed\n")
+    @test all(iszero, values(ens1))
+    @test MonteCarloX.histogram(ens1) isa BinnedObject
+    @test all(iszero, values(MonteCarloX.histogram(ens1)))
 
     lw = BinnedObject(bins, 0.0)
     hist = BinnedObject(bins, 0.0)
     ens2 = AdaptiveLogWeight(:E, lw, hist, MonteCarloX.Multicanonical(length(values(lw))))
-    pass &= check(values(ens2) === values(lw), "AdaptiveLogWeight takes a given logweight\n")
-    pass &= check(MonteCarloX.histogram(ens2) === hist, "AdaptiveLogWeight takes a given histogram\n")
+    @test values(ens2) === values(lw)
+    @test MonteCarloX.histogram(ens2) === hist
 
     ens3 = MulticanonicalEnsemble(bins; init=-1.0)
-    pass &= check(MonteCarloX.isadaptive(ens3), "an adaptive log-weight is adaptive\n")
-    pass &= check(values(ens3) isa AbstractArray, "from bins\n")
-    pass &= check(all(w -> isapprox(w, -1.0), values(logweight(ens3))), "from bins with init\n")
+    @test MonteCarloX.isadaptive(ens3)
+    @test values(ens3) isa AbstractArray
+    @test all(w -> isapprox(w, -1.0), values(logweight(ens3)))
 
     # mismatched domains
     other_lw = BinnedObject(0.0:1.0:5.0, 0.0)
     threw = try; AdaptiveLogWeight(:E, lw, other_lw,
                                    MonteCarloX.Multicanonical(length(values(lw)))); false
     catch err; err isa ArgumentError; end
-    pass &= check(threw, "mismatched domains throw\n")
+    @test threw
 
     # logweight methods
     ens = MulticanonicalEnsemble(bins, init=-2.0)
-    pass &= check(logweight(ens)(2.0) === logweight(ens, 2.0), "logweight(ens, x) consistent\n")
-
-    return pass
+    @test logweight(ens)(2.0) === logweight(ens, 2.0)
 end
 
 function test_wang_landau_ensemble_constructor()
-    pass = true
-
     bins = 0.0:1.0:4.0
     ens1 = WangLandauEnsemble(bins)
-    pass &= check(all(iszero, values(ens1)), "from bins\n")
-    pass &= check(isapprox(gain(ens1), 1.0), "default logf=1.0\n")
+    @test all(iszero, values(ens1))
+    @test isapprox(gain(ens1), 1.0)
 
     ens2 = WangLandauEnsemble(bins; logf=0.5)
-    pass &= check(isapprox(gain(ens2), 0.5), "custom logf\n")
+    @test isapprox(gain(ens2), 0.5)
 
     ens3 = WangLandauEnsemble(bins)
-    pass &= check(values(ens3) isa AbstractArray, "from bins\n")
-    pass &= check(all(iszero, values(logweight(ens3))), "logweight zeroed\n")
+    @test values(ens3) isa AbstractArray
+    @test all(iszero, values(logweight(ens3)))
 
     ens4 = WangLandauEnsemble(bins; init=-1.0)
-    pass &= check(all(w -> isapprox(w, -1.0), values(logweight(ens4))), "from bins with init\n")
+    @test all(w -> isapprox(w, -1.0), values(logweight(ens4)))
 
     ens5 = WangLandauEnsemble(bins; boundary=NegInfBoundary())
-    pass &= check(isinf(logweight(ens5)(10.0)) && logweight(ens5)(10.0) < 0,
-                  "from bins with boundary\n")
+    @test isinf(logweight(ens5)(10.0)) && logweight(ens5)(10.0) < 0
 
     # logweight methods
     ens = WangLandauEnsemble(bins, init=-2.0)
-    pass &= check(logweight(ens)(2.0) === logweight(ens, 2.0), "logweight(ens, x) consistent\n")
-
-    return pass
+    @test logweight(ens)(2.0) === logweight(ens, 2.0)
 end
 
 function test_function_ensemble_constructor()
-    pass = true
-
     f(x) = -x^2
     ens1 = FunctionLogWeight(f)
-    pass &= check(logweight(ens1, 2.0) == -4.0, "FunctionLogWeight with named function\n")
+    @test logweight(ens1, 2.0) == -4.0
 
     ens2 = FunctionLogWeight(x -> -exp(x))
-    pass &= check(isapprox(logweight(ens2, 0.0), -1.0), "FunctionLogWeight with lambda\n")
+    @test isapprox(logweight(ens2, 0.0), -1.0)
 
     lw = logweight(ens1)
-    pass &= check(lw === ens1, "logweight(lw) is the log-weight itself\n")
-    pass &= check(lw(3.0) == -9.0, "log-weight is callable\n")
+    @test lw === ens1
+    @test lw(3.0) == -9.0
+end
 
-    return pass
+# A parameter given as an integer must not narrow the stored type: re-pointing a sampler at a new
+# parameter, as population annealing does every step, is a field assignment and would otherwise fail.
+function test_parameter_is_float()
+    @test typeof(BoltzmannEnsemble(β = 1)) === typeof(BoltzmannEnsemble(β = 0.9))
+    @test typeof(BoltzmannEnsemble(T = 2)) === typeof(BoltzmannEnsemble(T = 2.0))
+    sampler = MetropolisSampler(MersenneTwister(5), BoltzmannEnsemble(β = 1))
+    sampler.logweight = BoltzmannEnsemble(β = 0.9)
+    @test coef(sampler.logweight) == -0.9
 end
 
 @testset "Ensemble Constructors" begin
-    @test test_abstract_ensemble_constructor()
-    @test test_boltzmann_ensemble_constructor()
-    @test test_microcanonical_ensemble_constructor()
-    @test test_multicanonical_ensemble_constructor()
-    @test test_wang_landau_ensemble_constructor()
-    @test test_function_ensemble_constructor()
+    test_abstract_ensemble_constructor()
+    test_boltzmann_ensemble_constructor()
+    test_parameter_is_float()
+    test_microcanonical_ensemble_constructor()
+    test_microcanonical_sampling()
+    test_multicanonical_ensemble_constructor()
+    test_wang_landau_ensemble_constructor()
+    test_function_ensemble_constructor()
 end
 
 @testset "Grand canonical ensemble" begin

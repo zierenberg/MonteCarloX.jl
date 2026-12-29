@@ -15,11 +15,14 @@ and [`flatness`](@ref) measures it.
 
 ## Construction
 
-```julia
+```@example binned
+using MonteCarloX, StatsBase # hide
+L = 4 # hide
 BinnedObject(0:10, 0.0)                                 # discrete: 11 bins, one per value
 BinnedObject(0.0:0.5:5.0, 0.0)                          # continuous: 10 bins between the edges
 BinnedObject((0:5, 0:5), 0.0)                           # 2D, one value per cell
 BinnedObject(-2L^2:4:2L^2, 0.0)                         # an Ising energy spectrum
+nothing # hide
 ```
 
 The first argument is the domain, the second the initial value every bin starts at. A range
@@ -48,9 +51,11 @@ left its window, or a spectrum bound that was off by one bin — and the first r
 so rather than quietly drop samples. Choose a permissive boundary when dropping really is
 the intent:
 
-```julia
+```@example binned
+E = (-2L^2):4:(2L^2) # hide
 BinnedObject(E, 0.0; boundary = NegInfBoundary())        # windowed Wang–Landau weight
 BinnedObject(-2L^2:4:2L^2, 0; boundary = ZeroBoundary()) # replica histogram, outside ignored
+nothing # hide
 ```
 
 `NegInfBoundary` is what turns a binned log-weight into a window, which is how a
@@ -58,10 +63,11 @@ BinnedObject(-2L^2:4:2L^2, 0; boundary = ZeroBoundary()) # replica histogram, ou
 walker to its own energy range. [`split_domain`](@ref) cuts a spectrum into exactly such
 overlapping windows:
 
-```julia
+```@example binned
 spectrum = (-2L^2):4:(2L^2)
 windows  = [WangLandauEnsemble(w; boundary = NegInfBoundary())
             for w in split_domain(spectrum, 4, 0.8)]
+nothing # hide
 ```
 
 The pieces are a *cover*, not a partition: consecutive windows share a fraction `overlap` of
@@ -69,7 +75,10 @@ their width, which is what later lets [`wham`](@ref) stitch the per-window densi
 
 ## Reading and writing
 
-```julia
+```@example binned
+bo, x, v = BinnedObject(0:10, 0.0), 3, 1.5 # hide
+xs, bins = [0.5, 0.5, 2.5], 0:3 # hide
+a, b = BinnedObject(0:3, 0.0), BinnedObject(0:3, 0.0) # hide
 bo[x]                 # value at coordinate x (not bin index)
 bo[x] = v             # set it
 push!(bo, x)          # increment the bin containing x — histogram use
@@ -82,6 +91,7 @@ zero(bo)              # a same-binning object with zeroed values
 similar(bo, Bool)     # a same-binning object with another element type, zeroed
 fit(BinnedObject, xs, bins)   # count samples into bins
 mergewith!(+, a, b)   # fold b's values into a — pool two histograms, union two masks
+nothing # hide
 ```
 
 Indexing is by **coordinate**, not by bin index: `bo[-96.0]` reads the bin that contains the
@@ -117,6 +127,15 @@ Base.similar(bo::BinnedObject, ::Type{S}) where {S<:Real}
 Base.mergewith!(op, a::BinnedObject, bs::BinnedObject...)
 StatsBase.fit(::Type{BinnedObject}, samples, bins)
 split_domain
+```
+
+### Binnings
+
+```@docs
+MonteCarloX.AbstractBin
+MonteCarloX.DiscreteBinning
+MonteCarloX.ContinuousBinning
+MonteCarloX.ArbitraryContinuousBinning
 ```
 
 ### Boundaries

@@ -8,7 +8,7 @@ end
 
 @inline _accept_exchange(log_ratio::Real, u::Real) = (log_ratio > 0) || (u < exp(log_ratio))
 
-# position[ladder_index] = member holding it. Built once per exchange in O(n), so pair lookups are
+# position[schedule_index] = member holding it. Built once per exchange in O(n), so pair lookups are
 # O(1) rather than a findfirst scan.
 function _positions(indices::Vector{Int})
     position = Vector{Int}(undef, length(indices))
@@ -18,7 +18,7 @@ function _positions(indices::Vector{Int})
     return position
 end
 
-# Ladder positions that open a pair this stage.
+# Schedule positions that open a pair this stage.
 @inline _pair_ids(pop::Population) = (iseven(pop.stage) ? 1 : 2):2:(size(pop) - 1)
 
 @inline function _check_move(move::Symbol)
@@ -31,7 +31,7 @@ end
 """
     exchange!(pop, coordinate; move = :logweight)
 
-Attempt one round of swaps between adjacent ladder positions. `coordinate(system)` is the
+Attempt one round of swaps between adjacent schedule positions. `coordinate(system)` is the
 observable the ratio is computed from -- `energy` for parallel tempering. The call is identical
 under Threads and MPI and with any number of members per rank; under MPI every rank must
 make it.
@@ -86,7 +86,7 @@ function _swap_local!(pop::Population, mi::Int, mj::Int, k::Int, x_i, x_j, u::Re
 end
 
 # A blocking swap ordered by rank, so the two sides never both sit in `send`. The tag is the
-# ladder position, which keeps concurrent pairs between the same two ranks apart.
+# schedule position, which keeps concurrent pairs between the same two ranks apart.
 function _trade(comm, packet, partner::Int, tag::Integer, send_first::Bool)
     if send_first
         MPI.send(packet, comm; dest=partner, tag=tag)
@@ -126,7 +126,7 @@ function _swap_remote!(pop::Population{<:MPIBackend}, mine::Int, partner::Int, k
     if move === :logweight
         sampler.logweight = _trade(pop.backend.comm, sampler.logweight, partner, 3k + 1,
                                    rank(pop) < partner)
-        # The pair spans ladder positions k and k+1, so each side takes the other's.
+        # The pair spans schedule positions k and k+1, so each side takes the other's.
         pop.indices[mine] = pop.indices[mine] == k ? k + 1 : k
     else
         pop.systems[kl] = _trade(pop.backend.comm, pop.systems[kl], partner, 3k + 1,
@@ -160,7 +160,7 @@ function exchange!(pop::Population{<:MPIBackend}, coordinate; move::Symbol = :lo
     return nothing
 end
 
-# Each rank knows only its own members' new ladder positions; blocks are contiguous and in rank
+# Each rank knows only its own members' new schedule positions; blocks are contiguous and in rank
 # order, so gathering them end to end reproduces the global permutation.
 function _publish_indices!(pop::Population{<:MPIBackend})
     counts = diff(pop.member_bounds)
@@ -174,7 +174,7 @@ end
     exchange_statistics(pop; pooled = false) -> (; attempts, accepted, acceptance)
 
 Three vectors of length `size(pop) - 1`, indexed by the lower position of each adjacent pair:
-swaps attempted, swaps accepted, and their ratio. Per pair rather than pooled over the ladder,
+swaps attempted, swaps accepted, and their ratio. Per pair rather than pooled over the schedule,
 because one stuck pair is the diagnostic that matters. Cleared by [`reset!`](@ref).
 
 By default nothing communicates: under MPI each pair is counted by the rank that owns it, so
@@ -197,11 +197,11 @@ end
 """
     optimize_exchange_interval!(pop, trace, sweeps_after_exchange; base_sweeps, kwargs...)
 
-Retune how many local sweeps each ladder position runs between exchanges, from the integrated
+Retune how many local sweeps each schedule position runs between exchanges, from the integrated
 autocorrelation time of its own trace: `base_sweeps * tau_i / median(tau)`, clamped to
 `[min_sweeps, max_sweeps]`. A position whose tau is not finite keeps `base_sweeps`.
 
-`trace` is this rank's `(labels, values)` pair, labelled by ladder position, as
+`trace` is this rank's `(labels, values)` pair, labelled by schedule position, as
 [`sort_samples`](@ref) takes it. `sweeps_after_exchange` holds one entry per position and is
 updated in place; the return value is that schedule read at the current position of each locally
 owned member. `min_points` and `max_lag` go to [`autocorrelation_time`](@ref).
@@ -249,7 +249,7 @@ function optimize_exchange_interval!(pop::Population,
     return _local_intervals(pop, sweeps_after_exchange)
 end
 
-# The tuned interval of each locally owned member, read at its current ladder position.
+# The tuned interval of each locally owned member, read at its current schedule position.
 _local_intervals(pop::Population, sweeps_after_exchange) =
     [sweeps_after_exchange[indices(pop)[i]] for i in members(pop)]
 

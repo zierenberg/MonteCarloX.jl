@@ -58,7 +58,9 @@ the name are set out under [Diagnostics](diagnostics.md#Effective-sample-size). 
 — callables must return log-weights, not densities. Ensemble pairs read in flow order,
 source → target:
 
-```julia
+```@example rw
+using Random, StatsBase, MonteCarloX # hide
+energies = randn(Xoshiro(1), 1_000) .* 10 .- 100 # hide
 reweight(energies, BoltzmannEnsemble(β = 0.40) => BoltzmannEnsemble(β = 0.44))
 ```
 
@@ -99,7 +101,7 @@ nuisance normalizations — nothing has to be supplied or manually matched betwe
 
 ```julia
 x, log_g = wham(histograms, [source_1, source_2, source_3])
-x, log_g = wham(histograms, [BoltzmannEnsemble(β = β) for β in betas])     # a β ladder
+x, log_g = wham(histograms, [BoltzmannEnsemble(β = β) for β in betas])     # a β schedule
 x, log_g = wham([fit(BinnedObject, g, bins) for g in sort_samples(obs, :E, n)], sources)
 ```
 
@@ -121,7 +123,7 @@ constant.
 
 Poor overlap between neighbouring histograms, rather than the iteration count, is the usual
 reason a WHAM estimate goes wrong. Overlap is a property of the *schedule* that produced the
-histograms, so it is fixed upstream — by a denser ladder or wider windows — not by iterating
+histograms, so it is fixed upstream — by a denser schedule or wider windows — not by iterating
 longer.
 
 ## Extensions

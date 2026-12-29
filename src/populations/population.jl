@@ -56,7 +56,7 @@ mutable struct Population{B,A,S}
     member_bounds :: Vector{Int}   # rank r holds member_bounds[r+1]+1 : member_bounds[r+2]
     indices       :: Vector{Int}   # global: indices[i] is the log-weight member i now holds
     stage         :: Int
-    steps         :: Vector{Int}   # per adjacent pair of the ladder
+    steps         :: Vector{Int}   # per adjacent pair of the schedule
     accepted      :: Vector{Int}
 end
 
@@ -144,7 +144,7 @@ end
 """
     indices(pop) -> Vector{Int}
 
-The ladder permutation: `indices(pop)[i]` is the log-weight member `i` holds. [`exchange!`](@ref)
+The schedule permutation: `indices(pop)[i]` is the log-weight member `i` holds. [`exchange!`](@ref)
 permutes it, so record it as a sample's label when the measurement belongs to the position.
 """
 @inline indices(pop::Population) = pop.indices
@@ -165,7 +165,7 @@ Run `f` once per locally owned member -- over the available threads under Thread
 MPI. Called as `f(i, system, sampler)`, or `f(i, sampler)` without systems. Order is not
 guaranteed; use [`Population`](@ref)'s factory form when it must be.
 
-`i` is the member's **global** index: it addresses the ladder ([`indices`](@ref)), not local
+`i` is the member's **global** index: it addresses the schedule ([`indices`](@ref)), not local
 storage, so never index your own per-member arrays with it.
 
 `combine` folds the per-member results and reduces them across ranks, so the verdict covers the

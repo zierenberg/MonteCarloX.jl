@@ -294,7 +294,7 @@ p = make_comparison_plot(;
     xbins       = xbins,
     Ebins       = Ebins)
 
-savefig(p, "parallel_chains_threads.png")
+savefig(p, joinpath(@__DIR__, "parallel_chains_threads.png"))
 nothing #hide
 # ## References
 #

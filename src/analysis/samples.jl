@@ -9,7 +9,7 @@ value: a [`Measurements`](@ref) read for one `observable`, one or one per member
 
 Integer labels are positions and sort dense -- `n` entries, empty where a source produced
 nothing. Without `n` it is the largest label seen, which cannot see trailing empty sources, so
-pass it where the ladder length is known. Any other label type sorts into a `Dict`.
+pass it where the schedule length is known. Any other label type sorts into a `Dict`.
 
 ```julia
 sort_samples(obs, :E, size(pop))

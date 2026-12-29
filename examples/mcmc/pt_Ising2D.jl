@@ -4,7 +4,7 @@
 # temperatures ``\beta``. Each replica performs local Metropolis sweeps, then
 # neighboring replicas attempt to swap configurations. The benefit is robust
 # sampling across phase transitions and better exploration of rugged energy
-# landscapes, via repeated annealing across the temperature ladder.
+# landscapes, via repeated annealing across the temperature schedule.
 #
 # The loop is intentionally simple: (1) thermalize, (2) run measurement sweeps,
 # (3) attempt exchanges, and (4) compare the sampled energy distributions to the
@@ -39,7 +39,7 @@ nothing # hide
 
 # ## Serial parallel-tempering run
 #
-# We build a temperature ladder, thermalize each replica, then alternate between
+# We build a temperature schedule, thermalize each replica, then alternate between
 # measurement sweeps (recording each replica's energy, tagged by its current
 # temperature index) and exchange attempts between neighbors.
 
@@ -116,11 +116,11 @@ for (i, β) in enumerate(betas)
 end
 plot(plots...; layout = (2, 2), size = (950, 720), margin = 3Plots.mm)
 
-# ## Joining the ladder: WHAM
+# ## Joining the schedule: WHAM
 #
 # Every rung sampled the same spectrum under a different log-weight, which is exactly the input
 # WHAM was built for: `sort_samples` has already split the trace per rung, `fit` counts each
-# group into the spectrum's bins, and the sources are the ladder the population was built from.
+# group into the spectrum's bins, and the sources are the schedule the population was built from.
 # A production run writes the labelled trace to one file per member and analyses it afterwards;
 # here it stays in memory.
 
@@ -130,7 +130,7 @@ x_wham, log_g = wham(hists, [BoltzmannEnsemble(β = β) for β in betas])
 # The result is the density of states up to an additive constant, from canonical runs alone.
 
 exact_at_x = [logdos[xi] for xi in x_wham]
-plot(x_wham, log_g .- maximum(log_g); label = "WHAM over the ladder", lw = 2,
+plot(x_wham, log_g .- maximum(log_g); label = "WHAM over the schedule", lw = 2,
      color = :steelblue, xlabel = "energy", ylabel = "log g(E) − max")
 plot!(x_wham, exact_at_x .- maximum(exact_at_x); label = "exact", lw = 2,
       color = :black, ls = :dash)
@@ -212,7 +212,7 @@ nothing # hide
 
 # ### Canonical energy: serial vs threads vs MPI
 #
-# All three reproduce the exact ``\langle E \rangle(\beta)`` across the temperature ladder:
+# All three reproduce the exact ``\langle E \rangle(\beta)`` across the temperature schedule:
 
 if isfile(pt_threads_file) && isfile(pt_mpi_file)                 # hide
 dt = readdlm(pt_threads_file, '\t'; header = true)[1]             # hide

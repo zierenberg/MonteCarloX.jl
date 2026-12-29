@@ -7,7 +7,9 @@ where a domain-specific model meets MonteCarloX; they do not define mandatory mo
 
 For a spin model, the target is often canonical:
 
-```julia
+```@example domains
+using Random, MonteCarloX # hide
+rng = Xoshiro(42) # hide
 target = BoltzmannEnsemble(β = 0.44)
 sampler = MetropolisSampler(rng, target)
 ```
@@ -21,14 +23,20 @@ for _ in 1:nsteps
 end
 ```
 
+Names prefixed `model_specific_` are placeholders: the model supplies them, and MonteCarloX
+prescribes neither their names nor their signatures.
+
 Replace the target with a multicanonical or Wang–Landau log-weight for flat-histogram work.
-Coordinate a temperature ladder with `Population` and `exchange!`.
+Coordinate a temperature schedule with `Population` and `exchange!`.
 
 ## Bayesian inference
 
 A log-posterior is a log-weight:
 
-```julia
+```@example domains
+logprior(θ) = -sum(abs2, θ) / 2 # hide
+loglikelihood(data, θ) = -sum(abs2, data .- θ[1]) / 2 # hide
+data = randn(rng, 10) # hide
 logposterior(θ) = logprior(θ) + loglikelihood(data, θ)
 sampler = MetropolisSampler(rng, logposterior)
 ```
@@ -68,4 +76,4 @@ separate MonteCarloX neuroscience subsystem.
 - MCMC: inspect acceptance rate, autocorrelation, effective sample size, and convergence
   diagnostics across chains.
 - Kinetic sampling: distinguish event-count averages from time-weighted averages.
-- Populations: track exchange rates and collect samples by ladder index after exchange.
+- Populations: track exchange rates and collect samples by schedule index after exchange.

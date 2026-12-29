@@ -13,7 +13,7 @@ algorithm on it. The shortest route is:
 
 This example samples a one-dimensional log-target with acceptance-based MCMC:
 
-```julia
+```@example quickstart
 using Random, MonteCarloX
 
 logtarget(x) = -x^2 / 2

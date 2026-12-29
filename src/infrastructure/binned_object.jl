@@ -3,8 +3,8 @@ import Base: ==
 """
     AbstractBin
 
-How a coordinate maps to bin indices: `DiscreteBinning` for attainable values,
-`ContinuousBinning` for uniform intervals, `ArbitraryContinuousBinning` for unequal ones. A
+How a coordinate maps to bin indices: [`DiscreteBinning`](@ref) for attainable values,
+[`ContinuousBinning`](@ref) for uniform intervals, [`ArbitraryContinuousBinning`](@ref) for unequal ones. A
 [`BinnedObject`](@ref) carries one per dimension, all of the same type.
 
 Each binning is defined in one block below, implementing `_binindex`, `_nbins`, `centers`,
@@ -92,7 +92,7 @@ end
     ArbitraryContinuousBinning(edges, centers)
 
 Non-uniform binning of a continuous coordinate, bin `i` covering `[edges[i], edges[i+1])`.
-Lookup is a binary search, `O(log n)`. A `ContinuousBinning` promotes to this form when
+Lookup is a binary search, `O(log n)`. A [`ContinuousBinning`](@ref) promotes to this form when
 bins of unequal width are needed, such as a coarse bulk with a finely resolved tail.
 """
 struct ArbitraryContinuousBinning{T<:Real} <: AbstractBin
@@ -218,8 +218,8 @@ end
 
 An array of values addressed by **coordinate** rather than index, over one or more dimensions.
 `domain` is a range or vector per dimension, `init` the value every bin starts at.
-`interpretation` reads an integer domain as `DiscreteBinning` and a floating-point one as
-edges of a `ContinuousBinning`; `:discrete` or `:continuous` forces the reading.
+`interpretation` reads an integer domain as [`DiscreteBinning`](@ref) and a floating-point one as
+edges of a [`ContinuousBinning`](@ref); `:discrete` or `:continuous` forces the reading.
 `boundary` decides what happens outside the domain, see [`AbstractBoundary`](@ref).
 
 ```julia

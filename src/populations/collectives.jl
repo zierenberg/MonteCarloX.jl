@@ -65,8 +65,8 @@ Collect a per-member container onto the root, in global member order. Every rank
 the root gets a new vector of all `size(pop)` entries, the others an empty one. `per_member`
 itself is never written, on either backend.
 
-This is how a measurement that belongs to a ladder position rather than to a member comes back
-together -- each member records the ladder position it held as the sample's label, the pairs
+This is how a measurement that belongs to a schedule position rather than to a member comes back
+together -- each member records the schedule position it held as the sample's label, the pairs
 gather in one collective, and the sorting happens afterwards with [`sort_samples`](@ref):
 
 ```julia

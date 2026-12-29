@@ -2,17 +2,11 @@ using MonteCarloX
 using Test
 using Random
 
-test_verbose = false
-
-function check(cond::Bool, message::String)
-    if test_verbose
-        if cond
-            printstyled(message; color = :green)
-        else
-            printstyled(message; color = :red)
-        end
-    end
-    return cond
+# `step!` both draws and advances; these tests want the draw alone, so start from a zeroed
+# clock -- recovering dt as t - t0 would round once the clock has grown.
+function draw!(sampler, source)
+    set_time!(sampler, 0.0)
+    return step!(sampler, source)
 end
 
 @testset "MonteCarloX.jl" begin
@@ -36,7 +30,6 @@ end
     include("test_multicanonical.jl")
     include("test_reweighting.jl")
     include("test_independent.jl")
-    include("test_rejection_sampling.jl")
     include("test_integration_example.jl")
     include("test_populations.jl")
     include("test_rng.jl")

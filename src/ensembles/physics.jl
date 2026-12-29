@@ -4,14 +4,17 @@ function _inverse_temperature(beta, β, T)
     b = beta === nothing ? β : beta
     (b === nothing) == (T === nothing) &&
         throw(ArgumentError("specify exactly one of `beta`/`β` or `T`"))
-    return b === nothing ? inv(T) : b
+    return b === nothing ? inv(float(T)) : float(b)
 end
 
 """
     BoltzmannEnsemble([obs=:E]; beta|β|T)
     CanonicalEnsemble([obs=:E]; beta|β|T)
 
-The canonical ensemble (alt. Boltzmann ensemble) returns a `LinearLogWeight(obs, -β)`.
+The canonical ensemble (alt. Boltzmann ensemble) returns a `LinearLogWeight(obs, -β)`. The
+parameter is stored as a float whatever it was given as, so re-pointing a sampler at a new one
+(`sampler.logweight = BoltzmannEnsemble(β = βs[k])`, as population annealing does each step)
+preserves the sampler's type and costs no allocation.
 """
 BoltzmannEnsemble(obs::Symbol=:E; beta=nothing, β=nothing, T=nothing) =
     LinearLogWeight(obs, -_inverse_temperature(beta, β, T))

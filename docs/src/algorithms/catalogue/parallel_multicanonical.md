@@ -32,8 +32,8 @@ for _ in 1:10
     end
     distribute_logweight!(pop)
 end
-centers = centers(logweight(first(samplers(pop))))
-plot(centers, values(logweight(first(samplers(pop))));
+bias = logweight(first(samplers(pop)))
+plot(centers(bias), values(bias);
      xlabel = "x", ylabel = "log bias", label = "learned bias")
 ```
 

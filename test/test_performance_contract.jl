@@ -9,14 +9,13 @@ using Random
 # accept! — so they are asserted here.
 
 function test_terms_are_a_tuple()
-    pass = true
-    pass &= check(fieldtype(CompositeLogWeight, :terms) <: Tuple, "composite stores a Tuple\n")
+    @test fieldtype(CompositeLogWeight, :terms) <: Tuple
 
     for lw in (LinearLogWeight(-0.5), BinnedLogWeight(0:1.0:4), FunctionLogWeight(x -> -x^2),
                BoxLogWeight(0.0, 1.0), MulticanonicalEnsemble(0:1.0:4),
                WangLandauEnsemble(0:1.0:4), SAMCEnsemble(0:1.0:4),
                BoltzmannEnsemble(:E; β = 0.5) + MulticanonicalEnsemble(:M, 0:1.0:4))
-        pass &= check(logweight_terms(lw) isa Tuple, "logweight_terms($(nameof(typeof(lw)))) is a Tuple\n")
+        @test logweight_terms(lw) isa Tuple
     end
 
     # A Vector of log-weights must not be constructible: it would reintroduce dynamic dispatch.
@@ -26,8 +25,7 @@ function test_terms_are_a_tuple()
     catch err
         err isa MethodError
     end
-    pass &= check(threw, "a Vector of terms is rejected\n")
-    return pass
+    @test threw
 end
 
 # `@allocated` reports the second call, after compilation.
@@ -38,7 +36,6 @@ function allocs(f, args...)
 end
 
 function test_accept_is_allocation_free()
-    pass = true
     cases = (
         ("linear, delta",      MetropolisSampler(Xoshiro(1), BoltzmannEnsemble(β = 0.5)), -1.0),
         ("linear, pair",       MetropolisSampler(Xoshiro(1), BoltzmannEnsemble(β = 0.5)), 1.0 => 2.0),
@@ -53,14 +50,13 @@ function test_accept_is_allocation_free()
     )
     for (name, sampler, deltas) in cases
         n = allocs(accept!, sampler, deltas)
-        pass &= check(n == 0, "accept! allocates nothing — $name (got $n bytes)\n")
+        @test n == 0
     end
-    return pass
 end
 
 @testset "Performance contract" begin
-    @test test_terms_are_a_tuple()
-    @test test_accept_is_allocation_free()
+    test_terms_are_a_tuple()
+    test_accept_is_allocation_free()
     conditional(s, i) = (-0.44 * s[i], 0.44 * s[i])
     gibbs = GibbsSampler(Xoshiro(1), conditional)
     @test allocs(select!, gibbs, [1, -1], 1) == 0

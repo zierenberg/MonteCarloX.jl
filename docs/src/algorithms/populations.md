@@ -24,13 +24,16 @@ with_parallel(pop) do i, system, sampler
 end
 ```
 
+Names prefixed `model_specific_` are placeholders: the model supplies them, and MonteCarloX
+prescribes neither their names nor their signatures.
+
 `with_parallel` coordinates execution only. The model still owns the state transition. Plain
 accessors such as `members`, `indices`, `samplers`, and `systems` do not communicate; explicit
 collectives do.
 
 ## Replica exchange and parallel tempering
 
-Members sample different targets, usually a ladder of temperatures or interpolation
+Members sample different targets, usually a schedule of temperatures or interpolation
 parameters. After local evolution, adjacent members exchange their log-weights:
 
 ```julia
@@ -118,7 +121,7 @@ The algorithm should preserve:
 - independent copies when a parent is selected more than once;
 - independent offspring random streams;
 - transfer of model state and caches across backends;
-- updated sampler targets without stale ladder state;
+- updated sampler targets without stale schedule state;
 - ancestry information for uncertainty estimates.
 
 `Population` already supplies member execution and backend coordination. The missing primitive
@@ -132,7 +135,7 @@ Population operations divide into:
 |---|---|
 | local access | `members`, `indices`, `samplers`, `systems` |
 | member execution | `with_parallel` |
-| reduction | `reduce_to_root!`, `merge_statistics!` (per member), `with_parallel(f, pop; combine)` (per-member value), `exchange_statistics(pop; pooled = true)` (per ladder pair) |
+| reduction | `reduce_to_root!`, `merge_statistics!` (per member), `with_parallel(f, pop; combine)` (per-member value), `exchange_statistics(pop; pooled = true)` (per schedule pair) |
 | broadcast | `broadcast_from_root!`, `distribute_logweight!` |
 | gathering | `gather_to_root` |
 | target exchange | `exchange!` |
@@ -178,7 +181,7 @@ init
 finalize!(backend::MPIBackend)
 ```
 
-### Exchange and ladder
+### Exchange and schedule
 
 ```@docs
 exchange!

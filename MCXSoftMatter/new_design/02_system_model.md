@@ -292,8 +292,8 @@ For `Monatomic` this is equivalent to a single-particle move.
 # Noble gas
 sys = noble_gas(N=500, L=10.0, pair_potential=LennardJones(ε=1.0, σ=1.0))
 init!(sys, :random; rng)
-sampler = Metropolis(rng; β=1.0)
-meas = Measurements([:energy => total_energy => Float64[]], interval=100)
+sampler = MetropolisSampler(rng, BoltzmannEnsemble(β = 1.0))
+meas = Measurements((energy = total_energy,); interval = 100)
 for step in 1:100_000
     translate!(sys, sampler, 0.2)
     measure!(meas, sys, step)

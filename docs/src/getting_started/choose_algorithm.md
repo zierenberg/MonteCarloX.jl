@@ -51,6 +51,9 @@ new_time, event = step!(sampler, rates)
 model_specific_apply!(system, event, new_time)
 ```
 
+Names prefixed `model_specific_` are placeholders: the model supplies them, and MonteCarloX
+prescribes neither their names nor their signatures.
+
 This is selection plus time. For time-dependent rates, use an appropriate inhomogeneous-time
 method rather than assuming a function passed to `step!` performs thinning.
 

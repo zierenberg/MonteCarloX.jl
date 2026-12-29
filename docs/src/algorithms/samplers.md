@@ -90,6 +90,9 @@ change = model_specific_proposal(sys)
 accept!(sampler, change) && model_specific_apply!(sys, change)
 ```
 
+Names prefixed `model_specific_` are placeholders: the model supplies them, and MonteCarloX
+prescribes neither their names nor their signatures.
+
 #### Variants
 
 | Form | Meaning |

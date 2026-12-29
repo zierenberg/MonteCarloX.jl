@@ -6,48 +6,44 @@ using Distributions
 using Test
 
 function test_mcmc_constructors()
-    pass = true
-
     # AcceptSampler engine with a FunctionLogWeight
     rng = MersenneTwister(42)
     logdensity(x) = -0.5 * x^2
     sampler = MetropolisSampler(rng, logdensity)
-    pass &= check(sampler.rng === rng, "rng stored\n")
-    pass &= check(sampler.logweight === FunctionLogWeight(logdensity), "log-weight stored\n")
-    pass &= check(logweight(sampler) isa FunctionLogWeight, "log-weight accessor\n")
-    pass &= check(logweight(sampler) === sampler.logweight, "accessor reads the field\n")
-    pass &= check(logweight(sampler)(2.0) == logdensity(2.0), "log-weight is callable\n")
-    pass &= check(balance(sampler) === MetropolisBalance(), "MetropolisSampler sets Metropolis balance\n")
-    pass &= check(MonteCarloX.isadaptive(logweight(sampler)) == false, "no visit recording\n")
-    pass &= check(MonteCarloX.record!(logweight(sampler), 1.0) === nothing, "record! is no-op\n")
+    @test sampler.rng === rng
+    @test sampler.logweight === FunctionLogWeight(logdensity)
+    @test logweight(sampler) isa FunctionLogWeight
+    @test logweight(sampler) === sampler.logweight
+    @test logweight(sampler)(2.0) == logdensity(2.0)
+    @test balance(sampler) === MetropolisBalance()
+    @test MonteCarloX.isadaptive(logweight(sampler)) == false
+    @test MonteCarloX.record!(logweight(sampler), 1.0) === nothing
 
     # MetropolisSampler convenience constructor with BoltzmannEnsemble
     β = 0.75
     met = MetropolisSampler(MersenneTwister(500), BoltzmannEnsemble(β=β))
-    pass &= check(logweight(met) isa LinearLogWeight, "LinearLogWeight created\n")
-    pass &= check(balance(met) === MetropolisBalance(), "MetropolisSampler uses Metropolis balance\n")
-    pass &= check(met.steps == 0, "Metropolis steps == 0\n")
-    pass &= check(met.accepted == 0, "Metropolis accepted == 0\n")
+    @test logweight(met) isa LinearLogWeight
+    @test balance(met) === MetropolisBalance()
+    @test met.steps == 0
+    @test met.accepted == 0
 
     # GlauberSampler — same engine, Glauber balance
     glauber = GlauberSampler(MersenneTwister(777), BoltzmannEnsemble(β=0.8))
-    pass &= check(glauber isa AcceptSampler, "Glauber builds AcceptSampler\n")
-    pass &= check(balance(glauber) === GlauberBalance(), "GlauberSampler uses Glauber balance\n")
-    pass &= check(glauber.rng isa MersenneTwister, "Glauber rng stored\n")
-    pass &= check(glauber.steps == 0, "Glauber steps == 0\n")
-    pass &= check(glauber.accepted == 0, "Glauber accepted == 0\n")
+    @test glauber isa AcceptSampler
+    @test balance(glauber) === GlauberBalance()
+    @test glauber.rng isa MersenneTwister
+    @test glauber.steps == 0
+    @test glauber.accepted == 0
 
     # A GibbsSampler carries no target: the system owns the conditional
     lw = BoltzmannEnsemble(β=0.8)
     gibbs = GibbsSampler(MersenneTwister(778), (s, i) -> heat_bath_logweights(lw, (0.0, -2.0)))
-    pass &= check(gibbs isa AbstractMarkovChainSampler, "Gibbs is MCMC (under the umbrella)\n")
-    pass &= check(gibbs.rng isa MersenneTwister, "Gibbs rng stored\n")
-    pass &= check(gibbs.steps == 0, "Gibbs steps == 0\n")
+    @test gibbs isa AbstractMarkovChainSampler
+    @test gibbs.rng isa MersenneTwister
+    @test gibbs.steps == 0
     threw = try; logweight(gibbs); false; catch err; err isa ArgumentError; end
-    pass &= check(threw, "Gibbs has no target to read\n")
-    pass &= check(select!(gibbs, nothing, 1) in (1, 2), "Gibbs selects an index\n")
-
-    return pass
+    @test threw
+    @test select!(gibbs, nothing, 1) in (1, 2)
 end
 
 function test_glauber_acceptance()
@@ -61,12 +57,9 @@ function test_glauber_acceptance()
         accepted += accept_logratio!(glauber, logR)
     end
 
-    pass = true
-    pass &= check(accepted > 990, "favorable moves accepted (>990/1000)\n")
-    pass &= check(glauber.steps == 1_000, "steps counted\n")
-    pass &= check(0.0 <= acceptance_rate(glauber) <= 1.0, "acceptance rate in [0,1]\n")
-
-    return pass
+    @test accepted > 990
+    @test glauber.steps == 1_000
+    @test 0.0 <= acceptance_rate(glauber) <= 1.0
 end
 
 function test_mcmc_1d_gaussian()
@@ -117,20 +110,17 @@ function test_mcmc_1d_gaussian()
     expected_mean_error = sigma / sqrt(samples)
     expected_std_error = sigma / sqrt(2 * samples)
 
-    pass = true
-    pass &= check(abs(mean_x - mu) < expected_mean_error * 3, "mean within 3-sigma\n")
-    pass &= check(abs(std_x - sigma) < expected_std_error * 3, "std within 3-sigma\n")
-    pass &= check(acceptance_rate(sampler) > 0.5, "acceptance rate > 0.5\n")
-    pass &= check(kld < 0.5, "KL divergence small\n")
+    @test abs(mean_x - mu) < expected_mean_error * 3
+    @test abs(std_x - sigma) < expected_std_error * 3
+    @test acceptance_rate(sampler) > 0.5
+    @test kld < 0.5
 
     # acceptance tracking and reset
-    pass &= check(sampler.steps > 0, "steps counted\n")
+    @test sampler.steps > 0
     reset!(sampler)
-    pass &= check(sampler.steps == 0, "steps reset\n")
-    pass &= check(sampler.accepted == 0, "accepted reset\n")
-    pass &= check(acceptance_rate(sampler) == 0.0, "acceptance rate reset\n")
-
-    return pass
+    @test sampler.steps == 0
+    @test sampler.accepted == 0
+    @test acceptance_rate(sampler) == 0.0
 end
 
 function test_mcmc_2d_gaussian()
@@ -172,19 +162,14 @@ function test_mcmc_2d_gaussian()
     kld_x = kldivergence(hist_x, x -> pdf(Normal(mu[1], 1.0), x))
     kld_y = kldivergence(hist_y, y -> pdf(Normal(mu[2], 1.0), y))
 
-    pass = true
-    pass &= check(abs(mean(samples_x) - mu[1]) < 0.1, "mean x correct\n")
-    pass &= check(abs(mean(samples_y) - mu[2]) < 0.1, "mean y correct\n")
-    pass &= check(acceptance_rate(sampler) > 0.4, "acceptance rate > 0.4\n")
-    pass &= check(kld_x < 0.5, "KL divergence x small\n")
-    pass &= check(kld_y < 0.5, "KL divergence y small\n")
-
-    return pass
+    @test abs(mean(samples_x) - mu[1]) < 0.1
+    @test abs(mean(samples_y) - mu[2]) < 0.1
+    @test acceptance_rate(sampler) > 0.4
+    @test kld_x < 0.5
+    @test kld_y < 0.5
 end
 
 function test_metropolis_temperature()
-    pass = true
-
     for β in [0.5, 1.0, 2.0]
         rng = MersenneTwister(300 + Int(β * 100))
 
@@ -217,11 +202,9 @@ function test_metropolis_temperature()
         est_var = var(samples_data)
         expected_var = 1.0 / (2.0 * β)
 
-        pass &= check(est_var > expected_var * 0.7, "beta=$β: variance not too low\n")
-        pass &= check(est_var < expected_var * 1.3, "beta=$β: variance not too high\n")
+        @test est_var > expected_var * 0.7
+        @test est_var < expected_var * 1.3
     end
-
-    return pass
 end
 
 function test_mcmc_proposal_invariance()
@@ -271,36 +254,33 @@ function test_mcmc_proposal_invariance()
     kld_a = kldivergence(hist_a, theoretical_pdf)
     kld_b = kldivergence(hist_b, theoretical_pdf)
 
-    pass = true
-    pass &= check(abs(mean(samples_a) - 0.5) < 0.1, "narrow: mean correct\n")
-    pass &= check(abs(mean(samples_b) - 0.5) < 0.1, "wide: mean correct\n")
-    pass &= check(kld_a < 0.5, "narrow: KL divergence small\n")
-    pass &= check(kld_b < 0.5, "wide: KL divergence small\n")
-    pass &= check(abs(acceptance_rate(sampler_a) - acceptance_rate(sampler_b)) > 0.1, "different acceptance rates\n")
-
-    return pass
+    @test abs(mean(samples_a) - 0.5) < 0.1
+    @test abs(mean(samples_b) - 0.5) < 0.1
+    @test kld_a < 0.5
+    @test kld_b < 0.5
+    @test abs(acceptance_rate(sampler_a) - acceptance_rate(sampler_b)) > 0.1
 end
 
 @testset "Markov Chain Monte Carlo" begin
     @testset "MCMC constructors" begin
-        @test test_mcmc_constructors()
+        test_mcmc_constructors()
     end
     @testset "1D Gaussian" begin
-        @test test_mcmc_1d_gaussian()
+        test_mcmc_1d_gaussian()
     end
     @testset "2D Gaussian" begin
-        @test test_mcmc_2d_gaussian()
+        test_mcmc_2d_gaussian()
     end
     @testset "proposal invariance" begin
-        @test test_mcmc_proposal_invariance()
+        test_mcmc_proposal_invariance()
     end
 end
 
 @testset "Metropolis" begin
     @testset "Glauber acceptance" begin
-        @test test_glauber_acceptance()
+        test_glauber_acceptance()
     end
     @testset "temperature effects" begin
-        @test test_metropolis_temperature()
+        test_metropolis_temperature()
     end
 end

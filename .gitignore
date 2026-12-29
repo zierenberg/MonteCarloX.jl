@@ -3,6 +3,9 @@
 *.jl.mem
 .DS_Store
 /dev/
+/plan.md
+benchmarks/regression/*.log
+benchmarks/timings/*.tsv
 /docs/build/
 /docs/site/
 docs/src/generated/
@@ -10,6 +13,7 @@ docs/src/generated/
 /checkpoints/
 docs/src/assets/logo.png
 docs/presentations/*.png
+examples/infrastructure/*.png
 docs/presentations/*.aux
 docs/presentations/*.log
 docs/presentations/*.fls

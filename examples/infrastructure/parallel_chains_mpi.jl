@@ -99,16 +99,16 @@ end
 # ## Parallel tempering
 #
 # One replica per rank at a different beta; replicas exchange
-# configurations after local sweeps. Because the ladder permutation
-# changes over time, each rank's samples cover many ladder indices — we
-# store them in a ragged per-ladder vector and gather to root for plots.
+# configurations after local sweeps. Because the schedule permutation
+# changes over time, each rank's samples cover many schedule indices — we
+# store them in a ragged per-schedule vector and gather to root for plots.
 
 pt_algs = [MetropolisSampler(Xoshiro(2000 + i), BoltzmannEnsemble(β=betas_pt[i]))
            for i in distribute(nchains, backend)]
 pt_sys  = [System(0.0) for _ in distribute(nchains, backend)]
 pt      = Population(backend, pt_algs, pt_sys)
 
-# Each rank stores (ladder_index, x, E) tuples in a flat vector.
+# Each rank stores (schedule_index, x, E) tuples in a flat vector.
 pt_samples_local = Tuple{Int,Float64,Float64}[]
 
 
@@ -121,14 +121,14 @@ time = @elapsed for s in 1:Int(n_samples / exchange_after_sample)
         reset!(mcmc)
         for j in 1:exchange_after_sample
             for _ in 1:n_sweep; update!(sys, mcmc); end
-            # store (ladder index, x, E); grouped by index on root afterwards
+            # store (schedule index, x, E); grouped by index on root afterwards
             push!(pt_samples_local, (indices(pt)[i], sys.x, E(sys)))
         end
     end
     exchange!(pt, E)
 end
 
-# One gather for all samples, then group by ladder index on root.
+# One gather for all samples, then group by schedule index on root.
 pt_samples_all = MPI.gather(pt_samples_local, backend.comm; root=backend.root)
 pt_acc   = exchange_statistics(pt; pooled = true).acceptance
 
@@ -299,7 +299,7 @@ if is_root(backend)
         xbins       = xbins,
         Ebins       = Ebins)
 
-    savefig(p, "parallel_chains_mpi.png")
+    savefig(p, joinpath(@__DIR__, "parallel_chains_mpi.png"))
     nothing #hide
 end
 

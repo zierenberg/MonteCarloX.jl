@@ -4,7 +4,6 @@ using Test
 
 # source == target: no reweighting, uniform weights.
 function test_reweight_identity()
-    pass = true
     args = Float64[1, 2, 3, 4, 5]
     obs = Float64[10, 20, 30, 40, 50]
     src = FunctionLogWeight(x -> -0.5x)
@@ -12,16 +11,14 @@ function test_reweight_identity()
     iw = reweight(args, src => src)
     w = weights(iw)
 
-    pass &= check(all(x -> isapprox(x, 1 / length(args)), w), "identity: weights uniform\n")
-    pass &= check(isapprox(ess(iw), length(args)), "identity: ess == N\n")
-    pass &= check(isapprox(log_normalization(iw), 0.0; atol = 1e-12), "identity: log_normalization == 0\n")
-    pass &= check(isapprox(mean(obs, w), sum(obs) / length(obs)), "identity: mean == plain mean\n")
-    return pass
+    @test all(x -> isapprox(x, 1 / length(args)), w)
+    @test isapprox(ess(iw), length(args))
+    @test isapprox(log_normalization(iw), 0.0; atol = 1e-12)
+    @test isapprox(mean(obs, w), sum(obs) / length(obs))
 end
 
 # Log-space implementation must match the naive linear computation on well-scaled inputs.
 function test_reweight_matches_naive()
-    pass = true
     args = Float64[0.3, 1.1, -2.0, 5.0, 0.0]
     obs = Float64[1, 2, 3, 4, 5]
     logp_src(x) = -0.4x
@@ -35,35 +32,31 @@ function test_reweight_matches_naive()
     exp_mean = sum(obs .* wn)
 
     iw = reweight(args, logp_src => logp_tgt)   # bare callables → coerced to FunctionLogWeight
-    pass &= check(isapprox(log_normalization(iw), exp_lognorm), "naive: log_normalization\n")
-    pass &= check(isapprox(ess(iw), exp_ess), "naive: ess\n")
-    pass &= check(isapprox(collect(weights(iw)), wn), "naive: weights\n")
-    pass &= check(isapprox(mean(obs, weights(iw)), exp_mean), "naive: weighted mean\n")
-    return pass
+    @test isapprox(log_normalization(iw), exp_lognorm)
+    @test isapprox(ess(iw), exp_ess)
+    @test isapprox(collect(weights(iw)), wn)
+    @test isapprox(mean(obs, weights(iw)), exp_mean)
 end
 
 # A large additive offset in the target overflows naive exp(g), but log-space is safe and the
 # offset cancels everywhere except log_normalization (where it shifts by exactly the offset).
 function test_reweight_overflow_safe()
-    pass = true
     args = Float64[0.3, 1.1, -2.0, 5.0, 0.0]
     shift = 1000.0
 
     iw0 = reweight(args, (x -> -0.4x) => (x -> -0.7x))
     iws = reweight(args, (x -> -0.4x) => (x -> -0.7x + shift))
 
-    pass &= check(all(isfinite, weights(iws)), "overflow: weights finite\n")
-    pass &= check(isfinite(ess(iws)) && isfinite(log_normalization(iws)), "overflow: scalars finite\n")
-    pass &= check(isapprox(collect(weights(iws)), collect(weights(iw0))), "overflow: weights unchanged by offset\n")
-    pass &= check(isapprox(ess(iws), ess(iw0)), "overflow: ess unchanged by offset\n")
-    pass &= check(isapprox(log_normalization(iws), log_normalization(iw0) + shift), "overflow: log_normalization shifts by offset\n")
-    return pass
+    @test all(isfinite, weights(iws))
+    @test isfinite(ess(iws)) && isfinite(log_normalization(iws))
+    @test isapprox(collect(weights(iws)), collect(weights(iw0)))
+    @test isapprox(ess(iws), ess(iw0))
+    @test isapprox(log_normalization(iws), log_normalization(iw0) + shift)
 end
 
 # Enumerate all microstates under uniform sampling and reweight to a Boltzmann target:
 # mean(E, weights) must equal the exact canonical average Σ E e^{-βE} / Σ e^{-βE}.
 function test_reweight_boltzmann_enumeration()
-    pass = true
     # 2x2 Ising energy spectrum: degeneracies {-8:2, 0:12, 8:2} (16 microstates).
     energies = Float64[fill(-8.0, 2); fill(0.0, 12); fill(8.0, 2)]
     β = 0.3
@@ -73,41 +66,36 @@ function test_reweight_boltzmann_enumeration()
     exact_mean = exact_num / exact_den
 
     iw = reweight(energies, (x -> 0.0) => BoltzmannEnsemble(β = β))   # uniform source → canonical target
-    pass &= check(isapprox(mean(energies, weights(iw)), exact_mean), "boltzmann: canonical <E> exact\n")
+    @test isapprox(mean(energies, weights(iw)), exact_mean)
 
     # log_normalization = log(Z_target/Z_source), Z_source = N (uniform, w=1 each).
     exact_lognorm = log(exact_den) - log(length(energies))
-    pass &= check(isapprox(log_normalization(iw), exact_lognorm), "boltzmann: log_normalization exact\n")
-    return pass
+    @test isapprox(log_normalization(iw), exact_lognorm)
 end
 
 # Default (flat) target strips the source weighting: wᵢ ∝ exp(-logweight(source, argᵢ)).
 function test_reweight_flat_default()
-    pass = true
     args = Float64[0.3, 1.1, -2.0, 5.0, 0.0]
     source(x) = -0.4x
 
     iw_default  = reweight(args, source)
     iw_explicit = reweight(args, source => (x -> 0.0))
 
-    pass &= check(isapprox(collect(weights(iw_default)), collect(weights(iw_explicit))), "flat: default == explicit flat\n")
+    @test isapprox(collect(weights(iw_default)), collect(weights(iw_explicit)))
 
     g = [-source(a) for a in args]
     wn = exp.(g) ./ sum(exp.(g))
-    pass &= check(isapprox(collect(weights(iw_default)), wn), "flat: weights strip source bias\n")
+    @test isapprox(collect(weights(iw_default)), wn)
 
     # A nonzero constant leaves the (self-normalized) weights untouched and shifts
     # log_normalization by exactly the constant.
     iwc = reweight(args, source => (x -> 5.0))
-    pass &= check(isapprox(collect(weights(iwc)), collect(weights(iw_default))), "flat: constant offset leaves weights unchanged\n")
-    pass &= check(isapprox(log_normalization(iwc), log_normalization(iw_default) + 5.0), "flat: offset shifts log_normalization\n")
-    return pass
+    @test isapprox(collect(weights(iwc)), collect(weights(iw_default)))
+    @test isapprox(log_normalization(iwc), log_normalization(iw_default) + 5.0)
 end
 
 # Binned log-density (log-DOS) → per-bin weights: replaces distribution_from_logdos.
 function test_reweight_binned_logdos()
-    pass = true
-
     logdos = BinnedObject(-1:1, 0.0)
     values(logdos) .= log.([1.0, 2.0, 4.0])
     β = 0.5
@@ -116,17 +104,17 @@ function test_reweight_binned_logdos()
 
     wlin = exp.(values(logdos) .- β .* E)
     expected = wlin ./ sum(wlin)
-    pass &= check(isapprox(sum(P), 1.0; atol = 1e-12), "binned: normalized\n")
-    pass &= check(all(isapprox.(P, expected; atol = 1e-12)), "binned: values match naive\n")
-    pass &= check(isapprox(mean(E, weights(reweight(logdos, -β .* E))), sum(E .* expected); atol = 1e-12), "binned: mean(E, P)\n")
+    @test isapprox(sum(P), 1.0; atol = 1e-12)
+    @test all(isapprox.(P, expected; atol = 1e-12))
+    @test isapprox(mean(E, weights(reweight(logdos, -β .* E))), sum(E .* expected); atol = 1e-12)
 
     # NaN and -Inf mark empty/forbidden bins: zero weight, normalization over the rest.
     masked = BinnedObject(-1:2, 0.0)
     values(masked) .= [0.0, NaN, -Inf, log(3.0)]
     Pm = weights(reweight(masked, zero(centers(masked))))
-    pass &= check(Pm[2] == 0.0 && Pm[3] == 0.0, "binned: non-finite bins get zero weight\n")
-    pass &= check(isapprox(sum(Pm), 1.0; atol = 1e-12), "binned: masked normalized\n")
-    pass &= check(isapprox(Pm[1], 0.25; atol = 1e-12) && isapprox(Pm[4], 0.75; atol = 1e-12), "binned: masked values\n")
+    @test Pm[2] == 0.0 && Pm[3] == 0.0
+    @test isapprox(sum(Pm), 1.0; atol = 1e-12)
+    @test isapprox(Pm[1], 0.25; atol = 1e-12) && isapprox(Pm[4], 0.75; atol = 1e-12)
 
     threw = try
         bad = BinnedObject(0:2, NaN)
@@ -135,7 +123,7 @@ function test_reweight_binned_logdos()
     catch err
         err isa ArgumentError
     end
-    pass &= check(threw, "binned: all-masked throws ArgumentError\n")
+    @test threw
 
     threw = try
         reweight(logdos, zeros(2))
@@ -143,9 +131,7 @@ function test_reweight_binned_logdos()
     catch err
         err isa DimensionMismatch
     end
-    pass &= check(threw, "binned: length mismatch throws\n")
-
-    return pass
+    @test threw
 end
 
 function test_wham_general_sources()
@@ -165,7 +151,6 @@ function test_wham_general_sources()
     x_boltzmann, log_g_boltzmann = wham([h1, h2], [BoltzmannEnsemble(β = b) for b in (1.0, 0.5)])
     @test x_boltzmann == x
     @test all(isfinite, log_g_boltzmann)
-    return true
 end
 
 function test_wham_auto_iters()
@@ -186,35 +171,61 @@ function test_wham_auto_iters()
     @test isapprox(lg_auto, lg_ref; atol=1e-8)
     @test_throws ArgumentError wham(hists, sources; n_iters=:fast)
     @test_logs (:warn, r"hit max_iters") wham(hists, sources; tol=1e-12, max_iters=3)
-    return true
+end
+
+# Two axes, three sources differing in both parameters: the exact occupancy of cell (E, M) under
+# source i is g(E, M) exp(-βᵢE - hᵢM), so WHAM must return log g up to one additive constant.
+function test_wham_two_dimensional()
+    Es, Ms = 0:4, 0:3
+    logg = [0.3 * E^2 - 0.2 * E * M + 0.5 * M for E in Es, M in Ms]
+    params = [(0.8, 0.1), (0.4, 0.6), (0.1, 1.2)]
+    sources = [LinearLogWeight(:E, -β) + LinearLogWeight(:M, -h) for (β, h) in params]
+    hists = map(params) do (β, h)
+        lw = [logg[i, j] - β * Es[i] - h * Ms[j] for i in eachindex(Es), j in eachindex(Ms)]
+        bo = BinnedObject((Es, Ms), 0.0; boundary = ZeroBoundary())
+        values(bo) .= 1e6 .* exp.(lw .- maximum(lw))
+        bo
+    end
+
+    x, log_g = wham(hists, sources; tol = 1e-12)
+    @test length(x) == length(Es) * length(Ms)
+    @test first(x) isa NamedTuple{(:E, :M)}
+    truth = [logg[findfirst(==(c.E), Es), findfirst(==(c.M), Ms)] for c in x]
+    @test isapprox(log_g .- log_g[1], truth .- truth[1]; atol = 1e-8)
+
+    # a source whose observables do not span the axes is rejected, not silently misread
+    @test_throws ArgumentError wham(hists, [LinearLogWeight(:E, -β) for (β, _) in params])
 end
 
 @testset "Reweighting" begin
     @testset "identity (source == target)" begin
-        @test test_reweight_identity()
+        test_reweight_identity()
     end
     @testset "matches naive linear" begin
-        @test test_reweight_matches_naive()
+        test_reweight_matches_naive()
     end
     @testset "overflow safe" begin
-        @test test_reweight_overflow_safe()
+        test_reweight_overflow_safe()
     end
     @testset "boltzmann enumeration" begin
-        @test test_reweight_boltzmann_enumeration()
+        test_reweight_boltzmann_enumeration()
     end
     @testset "constant ensemble" begin
     end
     @testset "flat default target" begin
-        @test test_reweight_flat_default()
+        test_reweight_flat_default()
     end
     @testset "binned log-density" begin
-        @test test_reweight_binned_logdos()
+        test_reweight_binned_logdos()
     end
     @testset "generalized WHAM" begin
-        @test test_wham_general_sources()
+        test_wham_general_sources()
     end
     @testset "WHAM n_iters=:auto" begin
-        @test test_wham_auto_iters()
+        test_wham_auto_iters()
+    end
+    @testset "WHAM in two dimensions" begin
+        test_wham_two_dimensional()
     end
 end
 

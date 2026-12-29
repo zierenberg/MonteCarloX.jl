@@ -8,7 +8,7 @@ See [parallel tempering](https://en.wikipedia.org/wiki/Parallel_tempering) on Wi
 
 Equivalently, each member samples a different potential at the same temperature:
 lower ``r`` lowers the barrier. This is **likelihood/Hamiltonian tempering**,
-not a ladder of physical temperatures. Parallel tempering is replica exchange using
+not a schedule of physical temperatures. Parallel tempering is replica exchange using
 different temperatures; see the [shared problem](target.md).
 
 ```@example tempering
@@ -62,11 +62,11 @@ plot(p1, p2; layout = (2, 1), size = (700, 600))
 ```
 
 This shallow barrier does not require replica exchange; the example illustrates
-the machinery. Any improvement depends on the target, proposal, and ladder.
+the machinery. Any improvement depends on the target, proposal, and schedule.
 
 ## [Parallel tempering](@id catalogue-parallel-tempering)
 
-For a temperature ladder, keep the potential fixed and vary its inverse temperature.
+For a temperature schedule, keep the potential fixed and vary its inverse temperature.
 Here the last rung, ``\beta=1``, is the original target.
 See [parallel tempering](https://en.wikipedia.org/wiki/Parallel_tempering) on Wikipedia.
 

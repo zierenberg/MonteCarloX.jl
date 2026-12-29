@@ -3,8 +3,6 @@ using Random
 using Test
 
 function test_sampler_steps_interface()
-    pass = true
-
     # `steps` reads the field every driver must carry; a driver without one is a FieldError
     # naming the missing field.
     @eval begin
@@ -13,26 +11,24 @@ function test_sampler_steps_interface()
     end
 
     metro = MetropolisSampler(Xoshiro(1), BoltzmannEnsemble(β=1.0))
-    pass &= check(steps(metro) == 0, "Metropolis steps starts at 0\n")
+    @test steps(metro) == 0
     accept!(metro, 1.0 => 0.0)
-    pass &= check(steps(metro) == 1, "Metropolis steps increments\n")
+    @test steps(metro) == 1
 
     glauber = GlauberSampler(Xoshiro(2), BoltzmannEnsemble(β=1.0))
-    pass &= check(steps(glauber) == 0, "Glauber steps starts at 0\n")
+    @test steps(glauber) == 0
     accept_logratio!(glauber, 1.0)              # raw primitive takes logR directly
-    pass &= check(steps(glauber) == 1, "Glauber steps increments\n")
+    @test steps(glauber) == 1
 
     gibbs = GibbsSampler(Xoshiro(3), (state, i) -> (0.0, -1.0))
-    pass &= check(steps(gibbs) == 0, "Gibbs steps starts at 0\n")
+    @test steps(gibbs) == 0
     select!(gibbs, nothing, 1)
-    pass &= check(steps(gibbs) == 1, "Gibbs steps increments\n")
+    @test steps(gibbs) == 1
 
     kmc = KineticSampler(Xoshiro(4))
-    pass &= check(steps(kmc) == 0, "KineticSampler steps starts at 0\n")
-
-    return pass
+    @test steps(kmc) == 0
 end
 
 @testset "Sampler steps interface" begin
-    @test test_sampler_steps_interface()
+    test_sampler_steps_interface()
 end

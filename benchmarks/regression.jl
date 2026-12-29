@@ -24,12 +24,17 @@
 # An API change that preserves the random streams MUST leave all of this untouched. A stage
 # that intends to change a stream re-records in the same commit, with the diff reviewed.
 #
+# The byte-identical cache check is also the ONLY check on the seam between MonteCarloX and the
+# model packages: it caught a `CrystalField` accessor change that MCXSpins' own suite could not
+# see, because the suite tested the accessor and the example read the field.
+#
 # TIMING — reported always, fails only under --strict. NOT portable: a shell spawned from an
 # IDE/agent runs ~1.4-1.5x slow on pure compute on Apple Silicon (inherited QoS class puts
 # the work on efficiency cores), which is larger than every tolerance below. So record and
 # check from the SAME kind of shell; the recorded context is printed on a mismatch.
 #
-# Committing after --record is what makes a reference, exactly as for benchmarks/timings/.
+# Committing after --record is what makes a reference. Only benchmarks/regression/*.tsv are
+# tracked; the run logs and benchmarks/timings/<machine>.tsv are per-run output.
 
 const REPO    = normpath(joinpath(@__DIR__, ".."))
 const REFDIR  = joinpath(@__DIR__, "regression")

@@ -8,7 +8,7 @@ supply.
 All of it is optional. `Measurements` is a convenience over `push!`-ing into your own
 vectors, and every example in this manual would work with plain arrays. It earns its place
 when several observables share a schedule, when the schedule is a list of times rather than
-an interval, or when a replica has to record which ladder rung it sat on.
+an interval, or when a replica has to record which schedule rung it sat on.
 
 ## Building a set
 
@@ -40,7 +40,8 @@ A one-field set needs the usual trailing comma: `Measurements((E = energy,))`.
 The observable is called as `observable(sys)`, so anything callable works — a named function
 from a model package, or a closure over whatever `sys` happens to be:
 
-```julia
+```@example meas
+using MonteCarloX # hide
 Measurements((N = (s -> s.N) => Int[],
               x = (s -> s.position[1]),))
 ```
@@ -84,7 +85,9 @@ advance!(kmc, sys, T;
 
 ## Reading the data
 
-```julia
+```@example meas
+obs = Measurements((E = (s -> s.E),), collect(0.0:0.5:1.0)) # hide
+measure!(obs, (E = 1.0,), 0.0) # hide
 data(obs, :E)        # the container itself
 obs[:E]              # the Measurement (observable and container)
 obs[:E].data         # equivalent to data(obs, :E)
@@ -92,6 +95,7 @@ times(obs)           # the requested grid, for a TimedSchedule
 is_complete(obs)     # has the last checkpoint passed? (always false for the open-ended ones)
 reset!(obs)          # clear every container and the schedule state, keep the binning
 labels(obs)          # recorded source labels, if any
+nothing # hide
 ```
 
 The set of fields is fixed at construction — a `NamedTuple`, not a dictionary — so field
@@ -105,7 +109,7 @@ chose survives the reset.
 ## Labels: which source a sample came from
 
 In a [replica-exchange](../algorithms/catalogue/replica_exchange.md) run, a member's
-parameter changes under it as the ladder permutes, so a bare trace mixes rungs. Pass
+parameter changes under it as the schedule permutes, so a bare trace mixes rungs. Pass
 `label` and each tick records where it came from:
 
 ```julia
@@ -117,7 +121,7 @@ Afterwards [`sort_samples`](@ref) sorts the trace back into one series per rung.
 
 ```julia
 sorted = sort_samples(obs, :E, size(pop))               # one Measurements, or a vector of them
-taus   = autocorrelation_time(sorted)                                # one τ per ladder index
+taus   = autocorrelation_time(sorted)                                # one τ per schedule index
 ```
 
 `labeltype` at construction sets what a label may be — `Int` by default, which sorts into a

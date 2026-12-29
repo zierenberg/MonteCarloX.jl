@@ -19,21 +19,19 @@ end
 # Equal-length blocks: the general formula must collapse onto delete-1, for scalar and for
 # vector-valued statistics alike.
 function test_delete1_equivalence()
-    pass = true
     data = [[1.0, 2.0, 3.0], [1.0, 1.0, 1.0], [2.0, 2.0, 2.0], [1.0, 2.0, 4.0]]
 
     scalar = jackknife(x -> mean(sum.(x)), data)
     reference = jackknife_delete1(x -> mean(sum.(x)), data)
-    pass &= check(scalar.naive ≈ reference.naive, "jackknife: scalar naive matches delete-1\n")
-    pass &= check(scalar.estimate ≈ reference.estimate, "jackknife: scalar estimate matches delete-1\n")
-    pass &= check(scalar.stderror ≈ reference.stderror, "jackknife: scalar error matches delete-1\n")
+    @test scalar.naive ≈ reference.naive
+    @test scalar.estimate ≈ reference.estimate
+    @test scalar.stderror ≈ reference.stderror
 
     vectorial = jackknife(x -> mean(diff.(x)), data)
     reference = jackknife_delete1(x -> mean(diff.(x)), data)
-    pass &= check(length(vectorial.estimate) == 2, "jackknife: vector statistic keeps its shape\n")
-    pass &= check(all(vectorial.estimate .≈ reference.estimate), "jackknife: vector estimate matches delete-1\n")
-    pass &= check(all(vectorial.stderror .≈ reference.stderror), "jackknife: vector error matches delete-1\n")
-    return pass
+    @test length(vectorial.estimate) == 2
+    @test all(vectorial.estimate .≈ reference.estimate)
+    @test all(vectorial.stderror .≈ reference.stderror)
 end
 
 # Unequal blocks: the delete-mj weighting must agree with an equal-block jackknife over the
@@ -53,11 +51,9 @@ function test_unequal_blocks()
     from_ragged = jackknife(grand_mean, ragged)
     from_equal = jackknife(grand_mean, equal)
 
-    pass = true
-    pass &= check(from_ragged.naive ≈ from_equal.naive, "jackknife: ragged and equal blocks share the mean\n")
-    pass &= check(abs(from_ragged.estimate - from_equal.estimate) < 1e-3, "jackknife: delete-mj estimate agrees\n")
-    pass &= check(abs(from_ragged.stderror - from_equal.stderror) < 1e-3, "jackknife: delete-mj error agrees\n")
-    return pass
+    @test from_ragged.naive ≈ from_equal.naive
+    @test abs(from_ragged.estimate - from_equal.estimate) < 1e-3
+    @test abs(from_ragged.stderror - from_equal.stderror) < 1e-3
 end
 
 # A linear statistic is unbiased, so the jackknife must leave it alone and reproduce the
@@ -69,10 +65,8 @@ function test_mean_is_a_fixed_point()
 
     r = jackknife(blocks -> mean(mean(b) for b in blocks), bs)
 
-    pass = true
-    pass &= check(r.estimate ≈ r.naive, "jackknife: linear statistic needs no bias correction\n")
-    pass &= check(isapprox(r.stderror, sem(x); rtol = 0.05), "jackknife: error of a mean matches sem\n")
-    return pass
+    @test r.estimate ≈ r.naive
+    @test isapprox(r.stderror, sem(x); rtol = 0.05)
 end
 
 # The point of the jackknife: for a nonlinear statistic the naive value is biased, and the
@@ -91,10 +85,8 @@ function test_bias_correction()
     end
 
     expected_bias = 1 / n                      # sigma^2 / N
-    pass = true
-    pass &= check(mean(naive) > 0.5 * expected_bias, "jackknife: naive mean^2 is biased high\n")
-    pass &= check(abs(mean(corrected)) < 0.3 * expected_bias, "jackknife: correction removes the bias\n")
-    return pass
+    @test mean(naive) > 0.5 * expected_bias
+    @test abs(mean(corrected)) < 0.3 * expected_bias
 end
 
 # Pre-reduced blocks (one number each) and several observables zipped into one deletable unit.
@@ -107,16 +99,13 @@ function test_block_shapes()
     from_numbers = jackknife(mean, per_block)
     from_vectors = jackknife(blocks -> mean(mean(b) for b in blocks), block_samples(x, 100))
 
-    pass = true
-    pass &= check(from_numbers.estimate ≈ from_vectors.estimate,
-                  "jackknife: numeric blocks reproduce vector blocks\n")
+    @test from_numbers.estimate ≈ from_vectors.estimate
 
     paired = collect(zip(block_samples(x, 100), block_samples(y, 100)))
     ratio = jackknife(paired) do blocks
         mean(mean(b) for (_, b) in blocks) / mean(mean(a) for (a, _) in blocks)
     end
-    pass &= check(isfinite(ratio.stderror), "jackknife: zipped observables give a finite error\n")
-    return pass
+    @test isfinite(ratio.stderror)
 end
 
 # Blocks: contiguous views, back-aligned so the dropped remainder is the oldest samples.
@@ -124,18 +113,13 @@ function test_block_samples()
     x = collect(1.0:10.0)
     bs = block_samples(x, 3)
 
-    pass = true
-    pass &= check(length(bs) == 3, "block_samples: drops the partial block\n")
-    pass &= check(all(length.(bs) .== 3), "block_samples: blocks are equally long\n")
-    pass &= check(bs[1] == [2.0, 3.0, 4.0] && bs[3] == [8.0, 9.0, 10.0],
-                  "block_samples: blocks are contiguous and in order\n")
-    pass &= check(last(last(bs)) == last(x),
-                  "block_samples: the newest sample is always kept\n")
-    pass &= check(reduce(vcat, block_samples(x, 4)) == x[3:10],
-                  "block_samples: the remainder comes off the front\n")
-    pass &= check(all(b isa SubArray for b in bs), "block_samples: blocks are views\n")
-    pass &= check(length(block_samples(x, 1)) == 10, "block_samples: blocksize 1 is one per sample\n")
-    return pass
+    @test length(bs) == 3
+    @test all(length.(bs) .== 3)
+    @test bs[1] == [2.0, 3.0, 4.0] && bs[3] == [8.0, 9.0, 10.0]
+    @test last(last(bs)) == last(x)
+    @test reduce(vcat, block_samples(x, 4)) == x[3:10]
+    @test all(b isa SubArray for b in bs)
+    @test length(block_samples(x, 1)) == 10
 end
 
 # The error of a mean, three ways: sqrt(2 tau) * sem, blocking over blocks, and a
@@ -150,27 +134,20 @@ function test_correlated_error_of_a_mean()
 
     τ = autocorrelation_time(ar)
     correlated = sqrt(2τ) * sem(ar)
-    pass = true
-    pass &= check(correlated > 2 * sem(ar), "mean: correlation widens the naive error bar\n")
+    @test correlated > 2 * sem(ar)
 
-    pass &= check(blocking(block_samples(ar, 1)).stderror == sem(ar),
-                  "mean: one sample per block is the naive sem\n")
-    pass &= check(issorted([blocking(block_samples(ar, k)).stderror for k in (1, 2, 4, 8, 16, 32)]),
-                  "mean: blocking error grows while blocks decorrelate\n")
+    @test blocking(block_samples(ar, 1)).stderror == sem(ar)
+    @test issorted([blocking(block_samples(ar, k)).stderror for k in (1, 2, 4, 8, 16, 32)])
 
     k = 16 * ceil(Int, τ)
     bs = block_samples(ar, k)
     b = blocking(bs)
-    pass &= check(isapprox(b.stderror, correlated; rtol = 0.25),
-                  "mean: blocking matches sqrt(2 tau) * sem\n")
-    pass &= check(b.estimate ≈ mean(view(ar, (length(ar) - length(bs) * k + 1):length(ar))),
-                  "mean: estimate is the mean of the samples the blocks cover\n")
+    @test isapprox(b.stderror, correlated; rtol = 0.25)
+    @test b.estimate ≈ mean(view(ar, (length(ar) - length(bs) * k + 1):length(ar)))
 
     jk = jackknife(x -> mean(mean, x), bs)
-    pass &= check(isapprox(jk.stderror, b.stderror; rtol = 1e-6),
-                  "mean: jackknife of the mean reproduces blocking\n")
-    pass &= check(jk.estimate ≈ jk.naive, "mean: a mean needs no bias correction\n")
-    return pass
+    @test isapprox(jk.stderror, b.stderror; rtol = 1e-6)
+    @test jk.estimate ≈ jk.naive
 end
 
 # Bootstrap and jackknife must agree on a smooth statistic, and the bootstrap must stay usable
@@ -185,21 +162,18 @@ function test_bootstrap()
     jk = jackknife(variance, bs)
     bt = bootstrap(variance, Xoshiro(99), bs, 2_000)
 
-    pass = true
-    pass &= check(bt.naive == jk.naive, "bootstrap: same naive value as the jackknife\n")
-    pass &= check(isapprox(bt.stderror, jk.stderror; rtol = 0.2),
-                  "bootstrap: error agrees with the jackknife on a smooth statistic\n")
-    pass &= check(abs(bt.estimate - 1.0) < 6 * bt.stderror, "bootstrap: variance of N(0,1) is 1\n")
-    pass &= check(length(bt.resamples) == 2_000, "bootstrap: returns every resampled value\n")
+    @test bt.naive == jk.naive
+    @test isapprox(bt.stderror, jk.stderror; rtol = 0.2)
+    @test abs(bt.estimate - 1.0) < 6 * bt.stderror
+    @test length(bt.resamples) == 2_000
 
     med = bootstrap(blocks -> median(reduce(vcat, blocks)), Xoshiro(7), bs, 1_000)
     lo, hi = quantile(med.resamples, (0.025, 0.975))
-    pass &= check(lo < 0.0 < hi, "bootstrap: percentile interval brackets the true median\n")
+    @test lo < 0.0 < hi
 
     # Reproducible: the rng is explicit, so the same seed gives the same error bar.
     again = bootstrap(variance, Xoshiro(99), bs, 2_000)
-    pass &= check(again.stderror == bt.stderror, "bootstrap: same seed, same error\n")
-    return pass
+    @test again.stderror == bt.stderror
 end
 
 # All three estimators answer to the same destructuring, whatever else they carry.
@@ -213,47 +187,42 @@ function test_shared_return_contract()
                jackknife(grand_mean, bs),
                bootstrap(grand_mean, Xoshiro(22), bs, 500))
 
-    pass = true
     for r in results
-        pass &= check(haskey(r, :estimate) && haskey(r, :stderror),
-                      "contract: estimate and stderror on every estimator\n")
+        @test haskey(r, :estimate) && haskey(r, :stderror)
     end
-    pass &= check(all(isapprox(r.stderror, first(results).stderror; rtol = 0.15) for r in results),
-                  "contract: all three agree on the error of a mean\n")
-    pass &= check(!haskey(results[1], :naive), "contract: blocking carries no bias correction\n")
-    pass &= check(haskey(results[2], :naive) && haskey(results[3], :naive),
-                  "contract: the resampling pair report the uncorrected statistic\n")
-    pass &= check(haskey(results[3], :resamples), "contract: bootstrap keeps its resamples\n")
-    return pass
+    @test all(isapprox(r.stderror, first(results).stderror; rtol = 0.15) for r in results)
+    @test !haskey(results[1], :naive)
+    @test haskey(results[2], :naive) && haskey(results[3], :naive)
+    @test haskey(results[3], :resamples)
 end
 
 @testset "Error analysis" begin
     @testset "jackknife reduces to delete-1" begin
-        @test test_delete1_equivalence()
+        test_delete1_equivalence()
     end
     @testset "jackknife with unequal blocks" begin
-        @test test_unequal_blocks()
+        test_unequal_blocks()
     end
     @testset "jackknife of a mean" begin
-        @test test_mean_is_a_fixed_point()
+        test_mean_is_a_fixed_point()
     end
     @testset "jackknife bias correction" begin
-        @test test_bias_correction()
+        test_bias_correction()
     end
     @testset "jackknife block shapes" begin
-        @test test_block_shapes()
+        test_block_shapes()
     end
     @testset "shared return contract" begin
-        @test test_shared_return_contract()
+        test_shared_return_contract()
     end
     @testset "block_samples" begin
-        @test test_block_samples()
+        test_block_samples()
     end
     @testset "correlated error of a mean" begin
-        @test test_correlated_error_of_a_mean()
+        test_correlated_error_of_a_mean()
     end
     @testset "bootstrap" begin
-        @test test_bootstrap()
+        test_bootstrap()
     end
 
     @testset "argument checks" begin

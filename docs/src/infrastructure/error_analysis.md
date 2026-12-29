@@ -12,12 +12,15 @@ estimate carry?** It has exactly two answers, depending on the shape of the esti
 All three estimators take the same input — one list of blocks from [`block_samples`](@ref) —
 and return the same thing:
 
-```julia
+```@example errshape
+using Random, StatsBase, MonteCarloX # hide
+E, f, rng = randn(Xoshiro(1), 20_000), bl -> mean(mean, bl), Xoshiro(2) # hide
 bs = block_samples(E, 16 * ceil(Int, autocorrelation_time(E)))
 
 (; estimate, stderror) = blocking(bs)              # the mean
 (; estimate, stderror) = jackknife(f, bs)          # any smooth statistic
 (; estimate, stderror) = bootstrap(f, rng, bs)     # the same by resampling
+nothing # hide
 ```
 
 The resampling pair carry a `naive` field as well — the statistic before bias correction — and
@@ -95,7 +98,7 @@ Short traces give noisy estimates; a trace shorter than roughly
 ``100\,\tau_\mathrm{int}`` should be treated as an order of magnitude, not a number. Passing a
 vector of traces returns one estimate per trace, with `NaN` where a trace has fewer than
 `min_points` samples — the form [`optimize_exchange_interval!`](@ref) consumes when tuning a
-replica-exchange ladder.
+replica-exchange schedule.
 
 ## Blocking
 
@@ -187,7 +190,7 @@ Blocks of **unequal length** are what sets the jackknife apart from `blocking`, 
 them. The estimator is the delete-``m_j`` jackknife of Busing et al.: each deleted block
 is weighted by its share ``h_j = \sum_k m_k / m_j`` of the samples, and the formula reduces
 exactly to the textbook delete-1 one when all blocks are equally long. So the label-grouped
-samples from [`sort_samples`](@ref) — where a replica-exchange run visits each ladder rung a
+samples from [`sort_samples`](@ref) — where a replica-exchange run visits each schedule rung a
 different number of times — go in as they are, with no padding and no filtering. Write the
 statistic sample-weighted there (`sum(sum, blocks) / sum(length, blocks)` rather than
 `mean(mean, blocks)`) so each block counts for what it holds.
@@ -195,7 +198,8 @@ statistic sample-weighted there (`sum(sum, blocks) / sum(length, blocks)` rather
 Several observables block together by zipping their blocks, so each deletable unit is a tuple
 of aligned views:
 
-```julia
+```@example errshape
+M, k = randn(Xoshiro(3), 20_000), 320 # hide
 paired = collect(zip(block_samples(E, k), block_samples(M, k)))
 jackknife(paired) do blocks
     mean(mean(e) for (e, _) in blocks) / mean(mean(m) for (_, m) in blocks)

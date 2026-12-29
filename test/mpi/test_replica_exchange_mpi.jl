@@ -21,7 +21,7 @@ nranks >= 2 || error("this test needs at least 2 MPI ranks (got $nranks)")
 pass = true
 chk(cond, msg) = (cond || (println("rank $rank FAIL: $msg"); global pass = false); cond)
 
-# One replica per rank on a β-ladder: rank 0 is cold (β=1.0), rank 1 hot (β=0.5).
+# One replica per rank on a β-schedule: rank 0 is cold (β=1.0), rank 1 hot (β=0.5).
 betas = [1.0, 0.5]
 backend = init(:MPI)
 mine = distribute(nranks, backend)
@@ -35,7 +35,7 @@ me   = first(members(pt))
 chk(pt isa MonteCarloX.Population{<:MonteCarloX.MPIBackend}, "MPI Population type")
 chk(size(pt) == nranks, "size(pt) == nranks")
 chk(members(pt) == (rank + 1):(rank + 1), "this rank owns exactly its own member")
-chk(indices(pt)[me] == rank + 1, "the ladder starts as the identity")
+chk(indices(pt)[me] == rank + 1, "the schedule starts as the identity")
 
 # ---- forced ACCEPT: (β_i−β_j)(x_i−x_j) > 0 makes log_ratio > 0, accepted regardless of u ----
 # rank 0 (β=1.0) carries the higher energy, rank 1 (β=0.5) the lower → guaranteed swap.
@@ -48,8 +48,8 @@ if rank == 0
 else
     chk(coef(logweight(sampler)) == -1.0, "rank 1 β swapped to 1.0")
 end
-chk(sort(indices(pt)) == collect(1:nranks), "ladder indices are a permutation")
-chk(indices(pt) == [2, 1],                  "ladder permuted to [2,1] after the swap")
+chk(sort(indices(pt)) == collect(1:nranks), "schedule indices are a permutation")
+chk(indices(pt) == [2, 1],                  "schedule permuted to [2,1] after the swap")
 chk(pt.stage == 1, "stage flipped to 1")
 
 # ---- per-pair tallies are LOCAL: the pair's owning rank counted it, nobody else ----
@@ -73,14 +73,14 @@ chk(pooled.accepted[1] == 1, "pooled acceptances over all ranks")
 chk(pooled.acceptance[1] == 1.0, "acceptance formed from the pooled counts, on every rank")
 chk(exchange_statistics(pt).attempts == attempts, "pooling leaves the population counters intact")
 
-# ---- run several more sweeps; the ladder must stay a valid permutation every step ----
+# ---- run several more sweeps; the schedule must stay a valid permutation every step ----
 for s in 1:6
     first(systems(pt))[] = rank == 0 ? 0.0 : randn(sampler.rng)
     exchange!(pt, r -> r[])
     chk(sort(indices(pt)) == collect(1:nranks), "indices stay a permutation (sweep $s)")
 end
 
-# ---- a ladder-position measurement: record the index, gather, group ----
+# ---- a schedule-position measurement: record the index, gather, group ----
 traces = [Tuple{Int,Float64}[] for _ in 1:size(pt)]
 for _ in 1:4
     with_parallel(pt) do i, sys, a
@@ -91,13 +91,13 @@ end
 collected = gather_to_root(pt, traces)
 if MonteCarloX.is_root(pt)
     sorted = sort_samples([(first.(t), last.(t)) for t in collected], size(pt))
-    chk(length(sorted) == nranks, "one trace per ladder position")
+    chk(length(sorted) == nranks, "one trace per schedule position")
     chk(sum(length, sorted) == 4 * nranks, "every sample from every rank arrived")
 else
     chk(isempty(collected), "gather_to_root leaves non-root empty")
 end
 
-# ---- reset! returns to the identity ladder / zero stats ----
+# ---- reset! returns to the identity permutation / zero stats ----
 reset!(pt)
 chk(pt.stage == 0, "stage reset to 0")
 chk(indices(pt) == collect(1:nranks), "indices reset to identity")
@@ -131,7 +131,8 @@ for s in 1:8
         sys[] = -float(i) + 0.1 * randn(a.rng)
     end
     exchange!(pt2, r -> r[])
-    chk(sort(indices(pt2)) == collect(1:nmem), "multi-member ladder stays a permutation (sweep $s)")
+    chk(sort(indices(pt2)) == collect(1:nmem),
+        "multi-member schedule stays a permutation (sweep $s)")
 end
 
 # Both branches ran: the local pairs (odd k) and the cross-rank pair (even k) were all attempted.
@@ -156,7 +157,7 @@ pt3 = Population(backend, smps3, [Ref(-float(i)) for i in mine2])
 for _ in 1:4
     exchange!(pt3, r -> r[]; move=:systems)
 end
-chk(indices(pt3) == collect(1:nmem), "system moves leave the ladder permutation alone")
+chk(indices(pt3) == collect(1:nmem), "system moves leave the schedule permutation alone")
 local_coefs = [coef(logweight(a)) for a in samplers(pt3)]
 chk(all(local_coefs[k] ≈ -betas2[members(pt3)[k]] for k in eachindex(local_coefs)),
     "system moves leave log-weights with their members")

@@ -4,13 +4,11 @@ using StatsBase
 using Test
 
 function test_wang_landau_accept_and_reset()
-    pass = true
-
     bins = 0.0:1.0:4.0
 
     # default RNG constructor
     wl_default = MetropolisSampler(Random.default_rng(), WangLandauEnsemble(bins; logf=log(2.0)))
-    pass &= check(wl_default.rng === Random.GLOBAL_RNG, "default RNG is GLOBAL_RNG\n")
+    @test wl_default.rng === Random.GLOBAL_RNG
 
     # accept/reject loop with flat weights
     rng = MersenneTwister(42)
@@ -31,18 +29,14 @@ function test_wang_landau_accept_and_reset()
         x = update!(x, sampler)
     end
 
-    pass &= check(sampler.accepted >= 0 && sampler.accepted <= 10, "accepted in [0, 10]\n")
-    pass &= check(acceptance_rate(sampler) >= 0.0 && acceptance_rate(sampler) <= 1.0, "acceptance rate in [0, 1]\n")
+    @test sampler.accepted >= 0 && sampler.accepted <= 10
+    @test acceptance_rate(sampler) >= 0.0 && acceptance_rate(sampler) <= 1.0
 
     reset!(sampler)
-    pass &= check(sampler.accepted == 0, "accepted reset\n")
-
-    return pass
+    @test sampler.accepted == 0
 end
 
 function test_wang_landau_update_mechanics()
-    pass = true
-
     bins = 0.0:1.0:4.0
     wl = MetropolisSampler(MersenneTwister(780), WangLandauEnsemble(bins; logf=log(2.0)))
 
@@ -50,26 +44,24 @@ function test_wang_landau_update_mechanics()
     x = 1.2
     ens = logweight(wl)
     w0 = logweight(ens, x)
-    pass &= check(accept!(wl, x => x) == true, "self-move accepted\n")
-    pass &= check(logweight(ens, x) == w0 - gain(ens), "weight updated by logf\n")
+    @test accept!(wl, x => x) == true
+    @test logweight(ens, x) == w0 - gain(ens)
 
     # update! halves logf
     logf0 = gain(logweight(wl))
-    pass &= check(adapt!(logweight(wl)) === nothing, "adapt! returns nothing\n")
-    pass &= check(gain(logweight(wl)) == 0.5 * logf0, "gain is halved\n")
-    pass &= check(gain(logweight(wl)) == 0.5 * logf0, "logf halved\n")
-    pass &= check(minimum(values(logweight(wl))) == 0.0, "logweight normalized\n")
-    pass &= check(values(logweight(wl))[1] == 0.0, "unvisited logweight unchanged\n")
-
-    return pass
+    @test adapt!(logweight(wl)) === nothing
+    @test gain(logweight(wl)) == 0.5 * logf0
+    @test gain(logweight(wl)) == 0.5 * logf0
+    @test minimum(values(logweight(wl))) == 0.0
+    @test values(logweight(wl))[1] == 0.0
 end
 
 @testset "Wang-Landau" begin
     @testset "accept and reset" begin
-        @test test_wang_landau_accept_and_reset()
+        test_wang_landau_accept_and_reset()
     end
     @testset "update mechanics" begin
-        @test test_wang_landau_update_mechanics()
+        test_wang_landau_update_mechanics()
     end
     @testset "gain API" begin
         wl = WangLandauEnsemble(:x, 0.0:1.0:4.0; logf=2.0, power=0.25)

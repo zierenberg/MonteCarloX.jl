@@ -19,7 +19,9 @@ nothing inspects a trace, and nothing declares a run converged — the verdict s
 
 Every sampler counts its attempts; the accept family also counts its successes.
 
-```julia
+```@example diagshape
+using Random, MonteCarloX # hide
+mcmc = MetropolisSampler(Xoshiro(42), BoltzmannEnsemble(β = 0.44)) # hide
 steps(mcmc)             # attempted updates (events, for a kinetic sampler)
 accepted(mcmc)          # accepted moves
 acceptance_rate(mcmc)   # accepted / steps, 0.0 before the first step
@@ -122,7 +124,7 @@ walker must traverse the whole sampled range, repeatedly.
 
 [`Roundtrips`](@ref) counts completed traversals between two boundaries — a multicanonical
 or Wang–Landau walker crossing from the low-energy to the high-energy end and back, or a
-replica climbing the temperature ladder and returning. Round trips are the honest currency
+replica climbing the temperature schedule and returning. Round trips are the honest currency
 of a flat-histogram run: a flat histogram built from a walker that reached each end once is
 not converged.
 
@@ -143,9 +145,9 @@ Use the two together: flatness says the histogram is even, round trips say it wa
 actually crossing the range.
 
 For a [population](../algorithms/populations.md), [`exchange_statistics`](@ref) reports swap
-acceptance **per adjacent ladder pair** rather than pooled over the ladder, because one stuck
+acceptance **per adjacent schedule pair** rather than pooled over the schedule, because one stuck
 pair is exactly the diagnostic that matters and pooling hides it. Under MPI each pair is counted
-by the worker that owns it, so `pooled = true` is what gives the whole ladder — collective, and
+by the worker that owns it, so `pooled = true` is what gives the whole schedule — collective, and
 it adds the counts before forming the rate, which is the only correct order.
 
 ## Tuning from a diagnostic
@@ -171,7 +173,7 @@ detailed balance for the sampling phase. The adaptor also assumes the target rat
 kernel in ABC-MCMC, say), the step drifts towards zero and `AdaptiveStep` warns rather than
 silently freezing the chain.
 
-[`optimize_exchange_interval!`](@ref) is the ladder analogue, setting each member's
+[`optimize_exchange_interval!`](@ref) is the schedule analogue, setting each member's
 post-exchange sweep count from the per-index autocorrelation times.
 
 ## What is not provided

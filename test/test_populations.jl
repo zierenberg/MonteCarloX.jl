@@ -2,7 +2,7 @@ using MonteCarloX
 using Random
 using Test
 using MPI
-using StatsBase: coef
+using StatsBase: coef, mean, var
 using LinearAlgebra: LinearAlgebra
 
 function _ensure_mpi_init()
@@ -22,15 +22,12 @@ end
 # other. The block partition is pure arithmetic, so it is checked for shapes no single-process
 # test could otherwise reach.
 function test_distribute()
-    pass = true
-    pass &= check(distribute(7, ThreadsBackend()) == 1:7, "Threads owns every member\n")
+    @test distribute(7, ThreadsBackend()) == 1:7
 
     for n in 1:13, p in 1:min(n, 6)
         blocks = [MonteCarloX._members_of(n, p, r) for r in 0:(p - 1)]
-        pass &= check(vcat(collect.(blocks)...) == collect(1:n),
-                      "blocks tile 1:$n over $p workers without gap or overlap\n")
-        pass &= check(maximum(length.(blocks)) - minimum(length.(blocks)) <= 1,
-                      "blocks of $n over $p are balanced\n")
+        @test vcat(collect.(blocks)...) == collect(1:n)
+        @test maximum(length.(blocks)) - minimum(length.(blocks)) <= 1
     end
 
     # Ownership comes from the gathered per-rank counts, so it holds for any split, balanced or
@@ -38,40 +35,37 @@ function test_distribute()
     for counts in ([3], [2, 2], [3, 2, 2], [1, 0, 2], [4, 1])
         bounds = pushfirst!(cumsum(counts), 0)
         blocks = [(bounds[r + 1] + 1):bounds[r + 2] for r in 0:(length(counts) - 1)]
-        pass &= check(all(i -> i in blocks[MonteCarloX._rank_at(bounds, i) + 1], 1:last(bounds)),
-                      "_rank_at finds the holder of every member for counts $counts\n")
+        @test all(i -> i in blocks[MonteCarloX._rank_at(bounds, i) + 1], 1:last(bounds))
     end
 
     _ensure_mpi_init()
     mb = MPIBackend(MPI.COMM_WORLD)
-    pass &= check(distribute(4, mb) == 1:4, "one rank owns all four members\n")
+    @test distribute(4, mb) == 1:4
     threw = try; distribute(0, mb); false; catch e; e isa ArgumentError; end
-    pass &= check(threw, "fewer members than ranks is rejected\n")
-    return pass
+    @test threw
 end
 
 function test_population_construction()
-    pass = true
     tb = ThreadsBackend()
     smps = [_mh(1, 1.0), _mh(2, 0.5)]
     syss = [Coord(0.0), Coord(1.0)]
 
     pop = Population(tb, smps, syss)
-    pass &= check(size(pop) == 2, "size(pop) is the member count\n")
-    pass &= check(members(pop) == 1:2, "Threads owns every member\n")
-    pass &= check(samplers(pop)[1] === smps[1], "samplers are the ones given\n")
-    pass &= check(systems(pop)[2] === syss[2], "systems are the ones given\n")
+    @test size(pop) == 2
+    @test members(pop) == 1:2
+    @test samplers(pop)[1] === smps[1]
+    @test systems(pop)[2] === syss[2]
 
     threw = try; Population(tb, smps, [Coord(0.0)]); false; catch e; e isa ArgumentError; end
-    pass &= check(threw, "mismatched smps/systems lengths are rejected\n")
+    @test threw
 
     # a population can carry no systems at all
     bare = Population(tb, smps)
-    pass &= check(systems(bare) === nothing, "systems may be absent\n")
+    @test systems(bare) === nothing
 
     # more members than threads is ordinary, not an error
     many = Population(tb, [_mh(i, 1.0) for i in 1:(2 * Threads.nthreads() + 3)])
-    pass &= check(size(many) == 2 * Threads.nthreads() + 3, "members may outnumber threads\n")
+    @test size(many) == 2 * Threads.nthreads() + 3
 
     # the factory builds from the GLOBAL index, in order
     seen = Int[]
@@ -79,13 +73,11 @@ function test_population_construction()
         push!(seen, i)
         (_mh(10 + i, 1.0), Coord(float(i)))
     end
-    pass &= check(seen == [1, 2], "factory is called in order with global indices\n")
-    pass &= check(systems(fac)[2].x == 2.0, "factory systems stored\n")
-    return pass
+    @test seen == [1, 2]
+    @test systems(fac)[2].x == 2.0
 end
 
 function test_with_parallel_and_on_root()
-    pass = true
     tb = ThreadsBackend()
     smps = [_mh(i, 1.0) for i in 1:3]
     syss = [Coord(float(i)) for i in 1:3]
@@ -95,28 +87,26 @@ function test_with_parallel_and_on_root()
     with_parallel(pop) do i, sys, sampler
         got[i] = Int(sys.x)
     end
-    pass &= check(got == [1, 2, 3], "with_parallel passes (i, system, sampler)\n")
+    @test got == [1, 2, 3]
 
     bare = Population(tb, smps)
     seen = zeros(Int, 3)
     with_parallel(bare) do i, sampler
         seen[i] = i
     end
-    pass &= check(seen == [1, 2, 3], "with_parallel passes (i, sampler) without systems\n")
+    @test seen == [1, 2, 3]
 
     root = Ref(0)
     on_root(pop) do i, sys, sampler
         root[] = i
     end
-    pass &= check(root[] == 1, "on_root runs on the first owned member\n")
-    return pass
+    @test root[] == 1
 end
 
 # The collectives have ONE contract on every backend: mutate the destination, return it. The
 # old `merge!(values, op, pc)` returned a reduction under Threads and mutated under MPI, so no
 # call site was portable — this asserts the single contract instead.
 function test_collectives_contract()
-    pass = true
     bins = 0.0:1.0:4.0
     smps = [_muca(1, bins), _muca(2, bins)]
     pop = Population(ThreadsBackend(), smps)
@@ -126,16 +116,14 @@ function test_collectives_contract()
 
     returned = reduce_to_root!(pop, MonteCarloX.histogram)
     root = values(MonteCarloX.histogram(logweight(smps[1])))
-    pass &= check(root == [5.0, 5.0, 5.0, 5.0], "reduce_to_root! mutates the root\n")
-    pass &= check(returned === root, "reduce_to_root! returns the destination it mutated\n")
-    pass &= check(values(MonteCarloX.histogram(logweight(smps[2]))) == [4.0, 3.0, 2.0, 1.0],
-                  "reduce_to_root! leaves non-root members alone\n")
+    @test root == [5.0, 5.0, 5.0, 5.0]
+    @test returned === root
+    @test values(MonteCarloX.histogram(logweight(smps[2]))) == [4.0, 3.0, 2.0, 1.0]
 
     values(logweight(smps[1]))[:] = [9.0, 9.0, 9.0, 9.0]
     returned = broadcast_from_root!(pop, logweight)
-    pass &= check(values(logweight(smps[2])) == [9.0, 9.0, 9.0, 9.0],
-                  "broadcast_from_root! copies to every member\n")
-    pass &= check(returned === values(logweight(smps[1])), "broadcast_from_root! returns the source\n")
+    @test values(logweight(smps[2])) == [9.0, 9.0, 9.0, 9.0]
+    @test returned === values(logweight(smps[1]))
 
     lw1, lw2 = logweight(smps[1]), logweight(smps[2])
     empty!(MonteCarloX.histogram(lw1))
@@ -144,59 +132,51 @@ function test_collectives_contract()
     reset!(lw2)
     record!(lw1, 0.5)
     merge_statistics!(pop)
-    pass &= check(sampled(lw1) == Bool[1, 0, 1, 0],
-                  "merge_statistics! unions coverage over members\n")
-    pass &= check(sampled(lw2) == Bool[0, 0, 1, 0], "non-root coverage is left alone\n")
-    return pass
+    @test sampled(lw1) == Bool[1, 0, 1, 0]
+    @test sampled(lw2) == Bool[0, 0, 1, 0]
 end
 
 function test_exchange()
-    pass = true
     n = 4
     betas = collect(range(0.8, 0.2; length=n))
     smps = [_mh(100 + i, betas[i]) for i in 1:n]
     syss = [Coord(-float(i)) for i in 1:n]
     pop = Population(ThreadsBackend(), smps, syss)
 
-    pass &= check(indices(pop) == collect(1:n), "the permutation starts as the identity\n")
-    pass &= check(all(iszero, exchange_statistics(pop).acceptance), "no exchange attempted yet\n")
+    @test indices(pop) == collect(1:n)
+    @test all(iszero, exchange_statistics(pop).acceptance)
     for _ in 1:50
         exchange!(pop, s -> s.x)
     end
-    pass &= check(sort(indices(pop)) == collect(1:n), "the permutation stays a permutation\n")
+    @test sort(indices(pop)) == collect(1:n)
     stats = exchange_statistics(pop)
-    pass &= check(length(stats.acceptance) == n - 1, "one acceptance rate per adjacent pair\n")
-    pass &= check(sum(stats.attempts) > 0, "exchanges were attempted\n")
-    pass &= check(all(stats.accepted .<= stats.attempts), "acceptances never exceed attempts\n")
+    @test length(stats.acceptance) == n - 1
+    @test sum(stats.attempts) > 0
+    @test all(stats.accepted .<= stats.attempts)
 
     stats.attempts[1] = -999
-    pass &= check(exchange_statistics(pop).attempts[1] != -999, "statistics are copies\n")
+    @test exchange_statistics(pop).attempts[1] != -999
 
     pooled = exchange_statistics(pop; pooled = true)
     stats = exchange_statistics(pop)
-    pass &= check(pooled.attempts == stats.attempts && pooled.accepted == stats.accepted,
-                  "pooled counts match the local ones on one worker\n")
-    pass &= check(pooled.acceptance ==
-                  [s > 0 ? a / s : 0.0 for (s, a) in zip(pooled.attempts, pooled.accepted)],
-                  "pooled acceptance comes from the pooled counts\n")
+    @test pooled.attempts == stats.attempts && pooled.accepted == stats.accepted
+    @test pooled.acceptance ==
+          [s > 0 ? a / s : 0.0 for (s, a) in zip(pooled.attempts, pooled.accepted)]
 
     # every member still holds one of the original log-weights, just possibly another rung
     held = sort([coef(logweight(a)) for a in samplers(pop)])
-    pass &= check(held == sort([-b for b in betas]), "the log-weights are permuted, not altered\n")
+    @test held == sort([-b for b in betas])
 
     reset!(pop)
-    pass &= check(indices(pop) == collect(1:n) && all(iszero, exchange_statistics(pop).attempts),
-                  "reset! restores the identity\n")
+    @test indices(pop) == collect(1:n) && all(iszero, exchange_statistics(pop).attempts)
 
     threw = try; exchange!(pop, s -> s.x; move=:nonsense); false; catch e; e isa ArgumentError; end
-    pass &= check(threw, "an unknown move is rejected\n")
-    return pass
+    @test threw
 end
 
 # move = :systems is the other convention: systems travel, each member keeps its weight,
-# so the ladder permutation must stay the identity.
+# so the schedule permutation must stay the identity.
 function test_exchange_systems()
-    pass = true
     n = 4
     betas = collect(range(0.8, 0.2; length=n))
     smps = [_mh(200 + i, betas[i]) for i in 1:n]
@@ -206,13 +186,10 @@ function test_exchange_systems()
     for _ in 1:20
         exchange!(pop, s -> s.x; move=:systems)
     end
-    pass &= check(indices(pop) == collect(1:n), ":systems leaves the permutation alone\n")
-    pass &= check(sort([coef(logweight(a)) for a in samplers(pop)]) == sort([-b for b in betas]),
-                  ":systems leaves each member on its own weight\n")
-    pass &= check(sort([s.x for s in systems(pop)]) == sort([-float(i) for i in 1:n]),
-                  ":systems permutes the systems\n")
-    pass &= check(sum(exchange_statistics(pop).attempts) > 0, ":systems still tallies attempts\n")
-    return pass
+    @test indices(pop) == collect(1:n)
+    @test sort([coef(logweight(a)) for a in samplers(pop)]) == sort([-b for b in betas])
+    @test sort([s.x for s in systems(pop)]) == sort([-float(i) for i in 1:n])
+    @test sum(exchange_statistics(pop).attempts) > 0
 end
 
 function test_exchange_systems_with_composite_logweights()
@@ -237,14 +214,12 @@ function test_exchange_systems_with_composite_logweights()
     @test logweight(smps[2]) === lw2
     @test systems(pop)[1].x == 1.0
     @test systems(pop)[2].x == 2.0
-    return true
 end
 
-# A measurement that belongs to a ladder position rather than to a member: record the index
+# A measurement that belongs to a schedule position rather than to a member: record the index
 # alongside the value, gather, then group. Forgetting the gather leaves empty traces rather than
 # a plausible wrong average.
 function test_trace_grouping()
-    pass = true
     n = 4
     smps = [_mh(300 + i, 0.1 * i) for i in 1:n]
     syss = [Coord(float(i)) for i in 1:n]
@@ -260,48 +235,39 @@ function test_trace_grouping()
 
     sorted = sort_samples(gather_to_root(pop, [(labels(o), data(o, :x)) for o in obs]),
                           size(pop))
-    pass &= check(length(sorted) == n, "one trace per ladder position\n")
-    pass &= check(sum(length, sorted) == 10 * n, "every sample lands in exactly one trace\n")
+    @test length(sorted) == n
+    @test sum(length, sorted) == 10 * n
 
     # grouped traces compose with fit to give the histograms wham consumes
     hists = [fit(BinnedObject, g, 0.0:1.0:3.0)
              for g in sort_samples([([1, 2, 1, 3, 1], [0.5, 1.5, 0.5, 2.5, 9.9])], 3)]
-    pass &= check(values(hists[1]) == [2, 0, 0], "labelled samples land in their own bins\n")
-    pass &= check(values(hists[2]) == [0, 1, 0] && values(hists[3]) == [0, 0, 1],
-                  "every label gets its own histogram\n")
-    pass &= check(sum(sum(values(h)) for h in hists) == 4, "out-of-range samples are dropped\n")
-    return pass
+    @test values(hists[1]) == [2, 0, 0]
+    @test values(hists[2]) == [0, 1, 0] && values(hists[3]) == [0, 0, 1]
+    @test sum(sum(values(h)) for h in hists) == 4
 end
 
 # `combine` folds the per-member results and reduces across workers: a convergence loop that
 # broke on one worker's members alone would stop early under MPI.
 function test_with_parallel_combine()
-    pass = true
     smps = [_mh(i, 0.1 * i) for i in 1:4]
     syss = [Coord(float(i)) for i in 1:4]
     pop = Population(ThreadsBackend(), smps, syss)
 
-    pass &= check(with_parallel((m, sys, sampler) -> sys.x > 0, pop; combine = &),
-                  "every member satisfies it\n")
-    pass &= check(!with_parallel((m, sys, sampler) -> sys.x > 2, pop; combine = &),
-                  "one member fails it\n")
-    pass &= check(with_parallel((m, sys, sampler) -> sys.x, pop; combine = +) == 10.0,
-                  "combine folds with any operator\n")
-    pass &= check(with_parallel((m, sys, sampler) -> sys.x, pop) === nothing,
-                  "without combine nothing is collected\n")
+    @test with_parallel((m, sys, sampler) -> sys.x > 0, pop; combine = &)
+    @test !with_parallel((m, sys, sampler) -> sys.x > 2, pop; combine = &)
+    @test with_parallel((m, sys, sampler) -> sys.x, pop; combine = +) == 10.0
+    @test with_parallel((m, sys, sampler) -> sys.x, pop) === nothing
 
     seen = Int[]
     with_parallel(pop; combine = &) do m, sys, sampler
         push!(seen, m); true
     end
-    pass &= check(sort(seen) == collect(1:4), "every member is visited\n")
-    return pass
+    @test sort(seen) == collect(1:4)
 end
 
 # One log-density out of members that each learned a slice of the spectrum. The members here are
 # handed an exact answer, so the solve must reproduce it to numerical precision.
 function test_wham_population()
-    pass = true
     spectrum = -20:2:20
     lng(e) = -0.004 * e^2
     wins = split_domain(spectrum, 3, 0.5)
@@ -319,25 +285,21 @@ function test_wham_population()
     hs = gather_to_root(pop, [MonteCarloX.histogram(s) for s in samplers(pop)])
     ws = gather_to_root(pop, [logweight(s) for s in samplers(pop)])
     x, log_g = wham(hs, ws)
-    pass &= check(length(x) == length(spectrum), "the solve spans every window\n")
+    @test length(x) == length(spectrum)
     truth = lng.(x) .- minimum(lng.(x))
-    pass &= check(maximum(abs.(log_g .- truth)) < 1e-8, "gathered windows reproduce the truth\n")
-    return pass
+    @test maximum(abs.(log_g .- truth)) < 1e-8
 end
 
 # `rank` is a method of LinearAlgebra's generic, not a MonteCarloX-owned one, so a worker
 # index and a matrix rank coexist under one name and `using MonteCarloX, LinearAlgebra`
 # leaves it bound. Dispatch separates them; the types are disjoint.
 function test_rank_extends_linearalgebra()
-    pass = true
-    pass &= check(MonteCarloX.rank === LinearAlgebra.rank, "rank is LinearAlgebra's generic\n")
-    pass &= check(rank(ThreadsBackend()) == 0, "a Threads backend is rank 0\n")
-    pass &= check(rank([1.0 2.0; 2.0 4.0]) == 1, "matrix rank still dispatches\n")
-    return pass
+    @test MonteCarloX.rank === LinearAlgebra.rank
+    @test rank(ThreadsBackend()) == 0
+    @test rank([1.0 2.0; 2.0 4.0]) == 1
 end
 
 function test_collectives_composite()
-    pass = true
     bins = 0.0:1.0:3.0
     smps = [MetropolisSampler(MersenneTwister(100 + i),
                               BoltzmannEnsemble(:E; β = 1.0) + MulticanonicalEnsemble(:M2, bins))
@@ -347,30 +309,123 @@ function test_collectives_composite()
     values(MonteCarloX.histogram(smps[1]))[:] = [1.0, 2.0, 3.0]
     values(MonteCarloX.histogram(smps[2]))[:] = [3.0, 2.0, 1.0]
     merge_statistics!(pop)
-    pass &= check(values(MonteCarloX.histogram(smps[1])) == [4.0, 4.0, 4.0],
-                  "a composite target pools onto the root\n")
-    pass &= check(values(MonteCarloX.histogram(smps[2])) == [3.0, 2.0, 1.0],
-                  "a composite target leaves the other member alone\n")
+    @test values(MonteCarloX.histogram(smps[1])) == [4.0, 4.0, 4.0]
+    @test values(MonteCarloX.histogram(smps[2])) == [3.0, 2.0, 1.0]
 
     adaptive = MonteCarloX._adaptive_logweight.(smps)
     values(adaptive[1])[:] = [7.0, 8.0, 9.0]
     distribute_logweight!(pop)
-    pass &= check(values(adaptive[2]) == [7.0, 8.0, 9.0],
-                  "a composite target gets the refined weights back\n")
-    return pass
+    @test values(adaptive[2]) == [7.0, 8.0, 9.0]
+end
+
+# Systematic resampling places R equally spaced positions on the cumulative distribution, so the
+# offspring counts are fixed by the weights up to one uniform draw.
+function test_resample_plan()
+    # equal weights: every member survives exactly once, whatever the draw, and Z is unchanged
+    for u in (0.0, 0.3, 0.999)
+        delta, src = MonteCarloX._resample_plan(zeros(8), u)
+        @test src == collect(1:8)
+        @test delta == 0.0
+    end
+
+    # one member carries everything: it takes the whole population
+    delta, src = MonteCarloX._resample_plan([0.0, -Inf, -Inf, -Inf], 0.5)
+    @test src == fill(1, 4)
+    @test delta ≈ log(1 / 4)
+
+    # the increment is logsumexp - log(R), independent of the draw
+    w = [0.5, -1.0, 2.0, 0.25]
+    expected = log(sum(exp, w)) - log(4)
+    for u in (0.0, 0.5, 0.9)
+        @test MonteCarloX._resample_plan(w, u)[1] ≈ expected
+    end
+
+    # offspring always number R and only name real members
+    for _ in 1:50
+        logw = randn(MersenneTwister(rand(UInt32)), 16)
+        _, s = MonteCarloX._resample_plan(logw, rand())
+        @test length(s) == 16
+        @test all(i -> 1 <= i <= 16, s)
+    end
+
+    @test_throws ArgumentError MonteCarloX._resample_plan(fill(-Inf, 4), 0.5)
+end
+
+function test_resample()
+    pop = Population(ThreadsBackend(), [_mh(10 + i, 1.0) for i in 1:6],
+                     [Coord(float(i)) for i in 1:6])
+
+    # equal weights leave the coordinates alone, and report no free-energy change
+    @test resample!(pop, zeros(6)) == 0.0
+    @test [s.x for s in systems(pop)] == collect(1.0:6.0)
+
+    # all weight on member 3: every member ends up holding a copy of its coordinate
+    delta = resample!(pop, [-Inf, -Inf, 0.0, -Inf, -Inf, -Inf])
+    @test delta ≈ log(1 / 6)
+    @test [s.x for s in systems(pop)] == fill(3.0, 6)
+    @test size(pop) == 6
+
+    # the copies are independent objects, not six aliases of one system
+    systems(pop)[1].x = 99.0
+    @test [s.x for s in systems(pop)][2:end] == fill(3.0, 5)
+
+    # samplers stay put, so duplicated members keep distinct streams
+    @test length(unique(rand(a.rng) for a in samplers(pop))) == 6
+
+    @test_throws ArgumentError resample!(pop, zeros(5))
+    @test_throws ArgumentError resample!(Population(ThreadsBackend(), [_mh(1, 1.0)]), [0.0])
+end
+
+# Population annealing on E(x) = x^2/2 over [-L, L], where Z(beta) is known in closed form, so the
+# accumulated increments can be checked against the exact free energy rather than against itself.
+function test_population_annealing()
+    L = 5.0
+    energy(c) = c.x^2 / 2
+    betas = range(0.0, 1.0; length = 60)
+
+    pop = Population(ThreadsBackend(), 400) do i
+        rng = MersenneTwister(4000 + i)
+        (MetropolisSampler(rng, BoltzmannEnsemble(β = 0.0)), Coord(L * (2rand(rng) - 1)))
+    end
+
+    logZ = log(2L)                                   # Z(0) is the box itself
+    for k in 1:(length(betas) - 1)
+        dbeta = betas[k + 1] - betas[k]
+        logZ += resample!(pop, [-dbeta * energy(s) for s in systems(pop)])
+        with_parallel(pop) do _, sys, sampler
+            sampler.logweight = BoltzmannEnsemble(β = betas[k + 1])
+            for _ in 1:30
+                xp = sys.x + 0.5 * randn(sampler.rng)
+                abs(xp) <= L || continue
+                accept!(sampler, energy(sys) => xp^2 / 2) && (sys.x = xp)
+            end
+        end
+    end
+
+    # Z(1) = sqrt(2pi) * erf(L/sqrt(2)), and erf(5/sqrt(2)) = 1 to seven digits
+    exact = log(sqrt(2π))
+    @test isapprox(logZ, exact; atol = 0.10)
+
+    # and the final population is the beta = 1 Gaussian, truncated far out: var(x) = 1
+    xs = [s.x for s in systems(pop)]
+    @test isapprox(var(xs), 1.0; atol = 0.25)
+    @test isapprox(mean(xs), 0.0; atol = 0.25)
 end
 
 @testset "Populations" begin
-    @test test_distribute()
-    @test test_population_construction()
-    @test test_with_parallel_and_on_root()
-    @test test_collectives_contract()
-    @test test_collectives_composite()
-    @test test_exchange()
-    @test test_exchange_systems()
-    @test test_exchange_systems_with_composite_logweights()
-    @test test_trace_grouping()
-    @test test_with_parallel_combine()
-    @test test_wham_population()
-    @test test_rank_extends_linearalgebra()
+    test_distribute()
+    test_population_construction()
+    test_with_parallel_and_on_root()
+    test_collectives_contract()
+    test_collectives_composite()
+    test_exchange()
+    test_exchange_systems()
+    test_exchange_systems_with_composite_logweights()
+    test_trace_grouping()
+    test_with_parallel_combine()
+    test_wham_population()
+    test_rank_extends_linearalgebra()
+    test_resample_plan()
+    test_resample()
+    test_population_annealing()
 end

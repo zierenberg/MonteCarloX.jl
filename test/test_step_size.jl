@@ -6,7 +6,6 @@ using Test
 # Adapting the step size during warm-up should drive the acceptance rate to `target`,
 # starting from a deliberately far-off step, and still sample the target correctly.
 function test_step_size_targets_acceptance()
-    pass = true
     rng  = Xoshiro(1)
     sampler  = MetropolisSampler(rng, x -> -x^2 / 2)     # standard normal, up to a constant
 
@@ -28,23 +27,20 @@ function test_step_size_targets_acceptance()
         push!(samples, θ)
     end
 
-    pass &= check(0.32 < acceptance_rate(sampler) < 0.48, "step size: acceptance near target\n")
-    pass &= check(isapprox(mean(samples), 0.0; atol = 0.05), "step size: sample mean ≈ 0\n")
-    pass &= check(isapprox(std(samples), 1.0; atol = 0.1), "step size: sample std ≈ 1\n")
-    return pass
+    @test 0.32 < acceptance_rate(sampler) < 0.48
+    @test isapprox(mean(samples), 0.0; atol = 0.05)
+    @test isapprox(std(samples), 1.0; atol = 0.1)
 end
 
 # A vector base keeps its ratios fixed while only the overall magnitude adapts.
 function test_step_size_vector_keeps_ratios()
-    pass = true
     step = AdaptiveStep([2.0, 0.5]; target = 0.234)
     for _ in 1:100
         adapt!(step, true)                               # drive the magnitude up
     end
     s = step_size(step)
-    pass &= check(s[1] > 2.0 && s[2] > 0.5, "vector step: magnitude grew on acceptance\n")
-    pass &= check(isapprox(s[1] / s[2], 4.0), "vector step: ratio preserved\n")
-    return pass
+    @test s[1] > 2.0 && s[2] > 0.5
+    @test isapprox(s[1] / s[2], 4.0)
 end
 
 # reset! restores the initial step and clears the counter.
@@ -52,13 +48,12 @@ function test_step_size_reset()
     step = AdaptiveStep(1.0)
     adapt!(step, true); adapt!(step, false)
     reset!(step)
-    return check(step_size(step) == 1.0, "step size: reset restores base\n")
+    @test step_size(step) == 1.0
 end
 
 # A two-phase (warm-up then sample) random-walk loop with adaptation recovers a 2-D
 # standard normal — and drives the acceptance to the target.
 function test_two_phase_adaptation()
-    pass = true
     rng  = Xoshiro(1)
     sampler  = MetropolisSampler(rng, θ -> -0.5 * sum(abs2, θ))
     step = AdaptiveStep(3.0; target = 0.234)
@@ -79,10 +74,9 @@ function test_two_phase_adaptation()
         S[:, i] = θ
     end
 
-    pass &= check(0.15 < acceptance_rate(sampler) < 0.35, "two-phase: acceptance near target\n")
-    pass &= check(isapprox(vec(mean(S, dims = 2)), [0.0, 0.0]; atol = 0.05), "two-phase: means ≈ 0\n")
-    pass &= check(all(isapprox.(vec(std(S, dims = 2)), 1.0; atol = 0.1)), "two-phase: stds ≈ 1\n")
-    return pass
+    @test 0.15 < acceptance_rate(sampler) < 0.35
+    @test isapprox(vec(mean(S, dims = 2)), [0.0, 0.0]; atol = 0.05)
+    @test all(isapprox.(vec(std(S, dims = 2)), 1.0; atol = 0.1))
 end
 
 # A warning is triggered when the step collapses due to unreachable acceptance rate.
@@ -93,23 +87,23 @@ function test_step_size_collapse_warning()
             adapt!(step, false)
         end
     end
-    return check(step.warned && step.logscale < -10.0, "step size: warning emitted on collapse\n")
+    @test step.warned && step.logscale < -10.0
 end
 
 @testset "AdaptiveStep" begin
     @testset "targets acceptance rate" begin
-        @test test_step_size_targets_acceptance()
+        test_step_size_targets_acceptance()
     end
     @testset "vector keeps ratios" begin
-        @test test_step_size_vector_keeps_ratios()
+        test_step_size_vector_keeps_ratios()
     end
     @testset "reset" begin
-        @test test_step_size_reset()
+        test_step_size_reset()
     end
     @testset "two-phase adaptation" begin
-        @test test_two_phase_adaptation()
+        test_two_phase_adaptation()
     end
     @testset "collapse warning" begin
-        @test test_step_size_collapse_warning()
+        test_step_size_collapse_warning()
     end
 end

@@ -9,8 +9,6 @@ function _tmp_checkpoint_file(prefix="mcx_")
 end
 
 function test_checkpoint_restore_importance_sampling()
-    pass = true
-
     heat_bath_two_state(state, i) = heat_bath_logweights(BoltzmannEnsemble(β = 0.5), (0.0, -1.0))
     for (name, sampler) in [
         ("MarkovChainMonteCarlo", MetropolisSampler(MersenneTwister(1), x -> -0.5x^2)),
@@ -23,22 +21,18 @@ function test_checkpoint_restore_importance_sampling()
 
         file = _tmp_checkpoint_file(name)
         ckpt = init_checkpoint(file, (sampler=sampler, sweep=100))
-        pass &= check(isfile(file), "$name: checkpoint file created\n")
+        @test isfile(file)
 
         ckpt2 = restore_checkpoint(file)
-        pass &= check(ckpt2.sweep == 100, "$name: sweep restored\n")
-        pass &= check(rand(ckpt2.sampler.rng) == next_rand, "$name: rng restored\n")
+        @test ckpt2.sweep == 100
+        @test rand(ckpt2.sampler.rng) == next_rand
 
         finalize!(ckpt)
-        pass &= check(!isfile(file), "$name: finalize! cleans up\n")
+        @test !isfile(file)
     end
-
-    return pass
 end
 
 function test_checkpoint_restore_ensembles()
-    pass = true
-
     # Multicanonical ensemble: logweight + histogram
     muca_sampler = MetropolisSampler(MersenneTwister(2), MulticanonicalEnsemble(0:10))
     ens_muca = logweight(muca_sampler)
@@ -48,7 +42,7 @@ function test_checkpoint_restore_ensembles()
     file = _tmp_checkpoint_file("ens")
     ckpt = init_checkpoint(file, (sampler=muca_sampler, sweep=0))
     ckpt2 = restore_checkpoint(file)
-    pass &= check(logweight(ckpt2.sampler) == ens_muca, "muca ensemble restored\n")
+    @test logweight(ckpt2.sampler) == ens_muca
     finalize!(ckpt)
 
     # WangLandau ensemble: logweight + logf
@@ -60,10 +54,8 @@ function test_checkpoint_restore_ensembles()
     file = _tmp_checkpoint_file("ens")
     ckpt = init_checkpoint(file, (sampler=wl_sampler, sweep=0))
     ckpt2 = restore_checkpoint(file)
-    pass &= check(logweight(ckpt2.sampler) == ens_wl, "wl ensemble restored\n")
+    @test logweight(ckpt2.sampler) == ens_wl
     finalize!(ckpt)
-
-    return pass
 end
 
 function test_checkpoint_restore_kmc()
@@ -75,10 +67,9 @@ function test_checkpoint_restore_kmc()
     ckpt = init_checkpoint(file, (sampler=sampler, step=42))
     ckpt2 = restore_checkpoint(file)
 
-    pass = check(ckpt2.sampler == sampler, "KMC sampler restored\n")
+    @test ckpt2.sampler == sampler
 
     finalize!(ckpt)
-    return pass
 end
 
 function test_checkpoint_override()
@@ -92,10 +83,9 @@ function test_checkpoint_override()
     checkpoint!(ckpt; sweep=1)
 
     ckpt2 = restore_checkpoint(file)
-    pass = check(ckpt2.sweep == 1, "checkpoint override wrote updated sweep\n")
+    @test ckpt2.sweep == 1
 
     finalize!(ckpt)
-    return pass
 end
 
 function test_deterministic_restart()
@@ -140,17 +130,15 @@ function test_deterministic_restart()
         push!(samples_chk, x_chk)
     end
 
-    pass = samples_ref == samples_chk
-    check(pass, "deterministic restart produces identical trajectory\n")
+    @test samples_ref == samples_chk
 
     finalize!(ckpt)
-    return pass
 end
 
 @testset "Checkpointing: checkpoint / restore" begin
-    @test test_checkpoint_restore_importance_sampling()
-    @test test_checkpoint_restore_ensembles()
-    @test test_checkpoint_restore_kmc()
-    @test test_checkpoint_override()
-    @test test_deterministic_restart()
+    test_checkpoint_restore_importance_sampling()
+    test_checkpoint_restore_ensembles()
+    test_checkpoint_restore_kmc()
+    test_checkpoint_override()
+    test_deterministic_restart()
 end

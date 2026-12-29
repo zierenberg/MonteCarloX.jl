@@ -25,7 +25,8 @@ Every sampler takes an explicit `AbstractRNG` as its first argument. There is no
 stream and nothing reaches for `Random.default_rng()` behind your back, which has three
 consequences worth stating:
 
-```julia
+```@example infra
+using Random, MonteCarloX # hide
 mcmc = MetropolisSampler(Xoshiro(42), BoltzmannEnsemble(β = 0.44))
 ```
 
@@ -43,7 +44,7 @@ mcmc = MetropolisSampler(Xoshiro(42), BoltzmannEnsemble(β = 0.44))
 draws rather than a generating state. The numbers can be read and overwritten like an array,
 and [`reset!`](@ref) rewinds the stream so a perturbed sequence can be replayed:
 
-```julia
+```@example infra
 rng = MutableRandomNumbers(Xoshiro(1234), 100)   # :static — 100 draws, then it errors
 rand(rng, 2)
 rng[3] = 0.2                                     # overwrite one draw
