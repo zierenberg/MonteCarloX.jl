@@ -88,6 +88,7 @@ export  Population,
         systems,
         indices,
         on_root,
+        resample!,
         with_parallel
 
 include("infrastructure/checkpointing.jl")
@@ -178,6 +179,7 @@ export  reduce_to_root!,
         distribute_logweight!
 
 include("populations/exchange.jl")
+include("populations/resample.jl")
 export  exchange!,
         exchange_statistics,
         optimize_exchange_interval!
