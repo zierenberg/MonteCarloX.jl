@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 500"
+     role="img" aria-labelledby="title desc">
+  <title id="title">MonteCarloX sampler workflows</title>
+  <desc id="desc">Three workflows for independent, accept, and select samplers. Each workflow shows the model-owned steps and the MonteCarloX decision, with a loop back to the next iteration.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5"
+            markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#52606d"/>
+    </marker>
+    <style>
+      .lane { fill: #f8fafc; stroke: #cbd5e1; }
+      .model { fill: #f1f5f9; stroke: #64748b; }
+      .sampler { fill: #e8f1fb; stroke: #2563a6; }
+      .box { stroke-width: 1.5; rx: 8; }
+      .label { font: 14px sans-serif; fill: #17212b; text-anchor: middle; }
+      .small { font: 12px sans-serif; fill: #52606d; text-anchor: middle; }
+      .heading { font: 600 17px sans-serif; fill: #17212b; }
+      .flow { fill: none; stroke: #52606d; stroke-width: 1.8; marker-end: url(#arrow); }
+      .loop { fill: none; stroke: #718096; stroke-width: 1.5; marker-end: url(#arrow); stroke-dasharray: 5 4; }
+    </style>
+  </defs>
+
+  <rect class="lane box" x="20" y="25" width="920" height="125"/>
+  <text class="heading" x="42" y="52">Independent</text>
+  <rect class="model box" x="160" y="67" width="145" height="48"/>
+  <text class="label" x="232.5" y="96">draw proposal</text>
+  <rect class="sampler box" x="365" y="67" width="170" height="48"/>
+  <text class="label" x="450" y="96">sample! target</text>
+  <rect class="model box" x="595" y="67" width="150" height="48"/>
+  <text class="label" x="670" y="96">retain or weight</text>
+  <rect class="model box" x="805" y="67" width="95" height="48"/>
+  <text class="label" x="852.5" y="96">measure</text>
+  <path class="flow" d="M305 91 H365"/>
+  <path class="flow" d="M535 91 H595"/>
+  <path class="flow" d="M745 91 H805"/>
+  <path class="loop" d="M852 115 V135 H160 V115"/>
+  <text class="small" x="505" y="132">repeat proposal attempts</text>
+
+  <rect class="lane box" x="20" y="175" width="920" height="135"/>
+  <text class="heading" x="42" y="202">Accept</text>
+  <rect class="model box" x="150" y="225" width="150" height="48"/>
+  <text class="label" x="225" y="254">propose change</text>
+  <rect class="sampler box" x="365" y="225" width="140" height="48"/>
+  <text class="label" x="435" y="254">accept! target</text>
+  <rect class="model box" x="570" y="225" width="160" height="48"/>
+  <text class="label" x="650" y="254">apply / retain state</text>
+  <rect class="model box" x="795" y="225" width="105" height="48"/>
+  <text class="label" x="847.5" y="254">measure</text>
+  <path class="flow" d="M300 249 H365"/>
+  <path class="flow" d="M505 249 H570"/>
+  <path class="flow" d="M730 249 H795"/>
+  <path class="loop" d="M847 273 V293 H150 V273"/>
+  <text class="small" x="500" y="291">repeat chain updates</text>
+
+  <rect class="lane box" x="20" y="335" width="920" height="135"/>
+  <text class="heading" x="42" y="362">Select</text>
+  <rect class="model box" x="145" y="385" width="190" height="48"/>
+  <text class="label" x="240" y="414">conditionals / candidates</text>
+  <rect class="sampler box" x="405" y="385" width="145" height="48"/>
+  <text class="label" x="477.5" y="414">select! target</text>
+  <rect class="model box" x="620" y="385" width="110" height="48"/>
+  <text class="label" x="675" y="414">apply</text>
+  <rect class="model box" x="800" y="385" width="100" height="48"/>
+  <text class="label" x="850" y="414">measure</text>
+  <path class="flow" d="M335 409 H405"/>
+  <path class="flow" d="M550 409 H620"/>
+  <path class="flow" d="M730 409 H800"/>
+  <path class="loop" d="M850 433 V453 H145 V433"/>
+  <text class="small" x="500" y="451">repeat selections; kinetic select also returns waiting time</text>
+</svg>
