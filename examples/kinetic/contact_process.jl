@@ -35,7 +35,7 @@ function ContactProcess(N, p, mu, lambda, h; initial="empty", seed=42)
     return ContactProcess(network, neurons, active_incoming_neighbors, rates, mu, lambda, h)
 end
 
-function MonteCarloX.modify!(sys::ContactProcess, event::Int, t)
+function flip_site!(sys::ContactProcess, event::Int, t)
     dstate = sys.neurons[event] == 0 ? 1 : -1
     sys.neurons[event] = 1 - sys.neurons[event]
     sys.rates[event]   = dstate == 1 ? sys.mu : sys.h + sys.lambda * sys.active_incoming_neighbors[event] / length(inneighbors(sys.network, event))
@@ -71,20 +71,19 @@ measure_times = collect(0.0:dt_step:T);
 # ## Run simulation
 
 sys = ContactProcess(N, p, mu, lambda, h; initial="empty", seed=42)
-alg = Gillespie(Xoshiro(42))
+kmc = KineticSampler(Xoshiro(42))
 
-measurements = Measurements(
-    [:activity => (s -> sum(s.neurons)) => Float64[]],
+measurements = Measurements((activity = (s -> sum(s.neurons)),),
     measure_times,
 )
-measure!(measurements, sys, alg.time)
+measure!(measurements, sys, time(kmc))
 
 # Simulate and measure at discrete time points
 elapsed_time = @elapsed begin
-    while alg.time <= T
-        t_new, event = step!(alg, sys.rates)
+    while time(kmc) <= T
+        t_new, event = step!(kmc, sys.rates)
         measure!(measurements, sys, t_new)
-        modify!(sys, event, t_new)
+        flip_site!(sys, event, t_new)
     end
 end
 

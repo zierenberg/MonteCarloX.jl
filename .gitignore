@@ -3,12 +3,27 @@
 *.jl.mem
 .DS_Store
 /dev/
+/plan.md
+/benchmarks/regression/
+benchmarks/timings/*.tsv
 /docs/build/
 /docs/site/
 docs/src/generated/
 /sandbox/
 /checkpoints/
 docs/src/assets/logo.png
+docs/presentations/*.png
+examples/infrastructure/*.png
+examples/external/sunny/*.png
+docs/presentations/*.aux
+docs/presentations/*.log
+docs/presentations/*.fls
+docs/presentations/*.fdb_latexmk
+docs/presentations/*.nav
+docs/presentations/*.out
+docs/presentations/*.snm
+docs/presentations/*.toc
+docs/presentations/*.vrb
 
 settings.json
 .vscode/

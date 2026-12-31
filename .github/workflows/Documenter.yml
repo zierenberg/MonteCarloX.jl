@@ -29,10 +29,13 @@
               ])
               Pkg.instantiate()
             '
+        # Runs on pull requests too, so a broken `@example` block shows up in the PR log rather
+        # than after merge. `deploydocs` decides for itself whether to publish: it deploys from
+        # main and tags, a preview from a same-repo PR, and nothing when no key is available.
         - name: Build and deploy
-          if: github.event_name == 'push' && github.ref == 'refs/heads/main'
           run: julia --project=docs/ docs/make.jl
           env:
             GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
             DOCUMENTER_KEY: ${{ secrets.DOCUMENTER_KEY }}
             GKS_WSTYPE: "100"
+            DOCS_STRICT: "true"      # explicit: it is also the default in docs/make.jl

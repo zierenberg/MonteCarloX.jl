@@ -12,8 +12,16 @@
 # (append `--rerun` to overwrite the cached results instead of reloading them)
 
 using Random, Statistics, Plots, Printf, DelimitedFiles, Markdown
-using Sunny, MonteCarloX, MCXSpins
+using MonteCarloX, MCXSpins
 import MCXSpins: HeisenbergSystem, energy, magnetization, spin_flip!
+
+## Sunny is needed to SIMULATE, never to plot. Gating the import on the same flag as the cache
+## lets the docs build render this page from the cached TSV with no Sunny in its environment --
+## the same arrangement every other heavy example uses.
+rerun = "--rerun" in ARGS || "--reset" in ARGS   #hide
+if rerun                                         #hide
+    using Sunny                                  #hide
+end                                              #hide
 
 SEED = 42
 L, therm, prod = 20, 5000, 20_000
@@ -67,17 +75,17 @@ function SunnyHeisenberg(L::Int)
 end
 MCXSpins.energy(s::SunnyHeisenberg) = s.energy
 
-function MCXSpins.spin_flip!(s::SunnyHeisenberg, alg)
-    site = rand(alg.rng, Sunny.eachsite(s.sys))
+function MCXSpins.spin_flip!(s::SunnyHeisenberg, mcmc)
+    site = rand(mcmc.rng, Sunny.eachsite(s.sys))
     prop = Sunny.propose_uniform(s.sys, site)
     ΔE = Sunny.local_energy_change(s.sys, site, prop)
-    if accept!(alg, ΔE)
+    if accept!(mcmc, ΔE)
         Sunny.setspin!(s.sys, prop, site)
         s.energy += ΔE
     end
 end
 
-sweep!(sys, alg, n) = (for _ in 1:n; spin_flip!(sys, alg); end)
+sweep!(sys, mcmc, n) = (for _ in 1:n; spin_flip!(sys, mcmc); end)
 
 function run_heisenberg_bridge(Ts, therm, prod)
     N = L^3
@@ -87,13 +95,13 @@ function run_heisenberg_bridge(Ts, therm, prod)
         Sunny.randomize_spins!(s.sys)
         s.energy = Sunny.energy_per_site(s.sys) * N
         copy!(s.sys.rng, Xoshiro(SEED + 100 + i))
-        alg = MetropolisAlgorithm(Xoshiro(SEED + 200 + i); β=1/T)
-        for _ in 1:therm; sweep!(s, alg, N); end
-        reset!(alg)
+        mcmc = MetropolisSampler(Xoshiro(SEED + 200 + i), BoltzmannEnsemble(β=1/T))
+        for _ in 1:therm; sweep!(s, mcmc, N); end
+        reset!(mcmc)
         t = @elapsed begin
             e = m = 0.0
             for _ in 1:prod
-                sweep!(s, alg, N)
+                sweep!(s, mcmc, N)
                 e += energy(s) / N
                 mv = sum(s.sys.dipoles)
                 m += sqrt(sum(abs2, mv)) / N
@@ -116,13 +124,13 @@ function run_heisenberg_mcx(Ts, therm, prod)
     for (i, T) in enumerate(Ts)
         sys = HeisenbergSystem([L, L, L])
         init!(sys, :random, rng=MersenneTwister(SEED + i))
-        alg = MetropolisAlgorithm(Xoshiro(SEED + 100 + i); β=1/T)
-        for _ in 1:therm; sweep!(sys, alg, N); end
-        reset!(alg)
+        mcmc = MetropolisSampler(Xoshiro(SEED + 100 + i), BoltzmannEnsemble(β=1/T))
+        for _ in 1:therm; sweep!(sys, mcmc, N); end
+        reset!(mcmc)
         t = @elapsed begin
             e = m = 0.0
             for _ in 1:prod
-                sweep!(sys, alg, N)
+                sweep!(sys, mcmc, N)
                 e += energy(sys) / N
                 m += sqrt(sum(abs2, magnetization(sys))) / N
             end
@@ -141,7 +149,6 @@ end
 datadir     = get(ENV, "MCX_EXAMPLE_DATA", normpath(joinpath(@__DIR__, "..", "..", "..", "docs", "src", "data")))  #hide
 obs_file    = joinpath(datadir, "sunny_heisenberg_L$(L)_observables.tsv")  #hide
 timing_file = joinpath(datadir, "sunny_heisenberg_L$(L)_timing.tsv")      #hide
-rerun       = "--rerun" in ARGS || "--reset" in ARGS  # pass --rerun to overwrite the cached results  #hide
 
 runstage(label, f) = (print(stderr, label, " ... "); flush(stderr); r = f(); println(stderr, "done"); r)  #hide
 if rerun || !isfile(obs_file)                                                    #hide
@@ -197,5 +204,4 @@ plot!(p2, obsdata[:, 1], obsdata[:, 6]; marker=:d, label="MCX bridge")   #hide
 plot!(p2, obsdata[:, 1], obsdata[:, 7]; marker=:s, label="MCX native")  #hide
 
 plt = plot(p1, p2; layout=(1, 2), size=(900, 380))               #hide
-savefig(plt, joinpath(@__DIR__, "sunny_heisenberg_observables.png"))  #hide
 plt                                                               #hide

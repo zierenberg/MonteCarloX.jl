@@ -65,18 +65,18 @@ nothing #hide
 # the Gaussian prior (Metropolis-within-Gibbs) and then accepted by the sampling
 # algorithm based on the sum.
 
-function update!(sys::SumGaussianRVs, alg::AbstractMarkovChainMonteCarlo; δ = 0.5)
-    idx    = rand(alg.rng, 1:length(sys.rvs))
+function update!(sys::SumGaussianRVs, mcmc::AbstractMarkovChainSampler; δ = 0.5)
+    idx    = rand(mcmc.rng, 1:length(sys.rvs))
     rv_old = sys.rvs[idx]
-    rv_new = rv_old + δ * (2 * rand(alg.rng) - 1)
-    if rand(alg.rng) < exp(sys.logpdf_rv(rv_new) - sys.logpdf_rv(rv_old))
+    rv_new = rv_old + δ * (2 * rand(mcmc.rng) - 1)
+    if rand(mcmc.rng) < exp(sys.logpdf_rv(rv_new) - sys.logpdf_rv(rv_old))
         sum_new = sys.sum_rvs + (rv_new - rv_old)
-        if accept!(alg, sum_new, sys.sum_rvs)
+        if accept!(mcmc, sys.sum_rvs => sum_new)
             sys.sum_rvs  = sum_new
             sys.rvs[idx] = rv_new
         end
     else
-        alg.steps += 1
+        mcmc.steps += 1
     end
 end
 nothing #hide
@@ -88,7 +88,7 @@ nothing #hide
 # **Direct sampling** draws independent sums as a reference. **Importance sampling**
 # tilts the target by ``e^{\beta S_N}`` to reach the tails. **Multicanonical**
 # sampling learns flat weights so the whole support — including rare tails — is
-# visited uniformly, either from scratch or from known/iterated weights.
+# sampled uniformly, either from scratch or from known/iterated weights.
 
 if rerun || !isfile(dist_file)                                 # hide
 ## direct sampling
@@ -98,61 +98,61 @@ dist_direct    = normalize(fit(Histogram, direct_samples, bins_sum); mode = :pdf
 ## importance sampling at several β
 function run_metropolis(β)
     sys  = SumGaussianRVs(Xoshiro(23), N; μ = μ, σ = σ)
-    alg  = MetropolisAlgorithm(Xoshiro(42); β = β)
-    meas = Measurements([:sum => sum_rvs => fit(Histogram, [], bins_sum)], interval = 1)
-    for _ in 1:n_therm; update!(sys, alg); end
-    for i in 1:n_metro; update!(sys, alg); measure!(meas, sys, i); end
+    mcmc  = MetropolisSampler(Xoshiro(42), BoltzmannEnsemble(β = β))
+    meas = Measurements((sum = sum_rvs => fit(Histogram, [], bins_sum),))
+    for _ in 1:n_therm; update!(sys, mcmc); end
+    for _ in 1:n_metro; update!(sys, mcmc); measure!(meas, sys); end
     return density(meas[:sum].data.weights)
 end
 is_dists = [run_metropolis(β) for β in βs]
 
 ## function barrier for the hot loops: one "sweep" = one configuration update
-sweep!(sys, alg, n; kwargs...) = (for _ in 1:n; update!(sys, alg; kwargs...); end)
+sweep!(sys, mcmc, n; kwargs...) = (for _ in 1:n; update!(sys, mcmc; kwargs...); end)
 
 ## multicanonical with flat weights
 sys_muca0 = SumGaussianRVs(Xoshiro(23), N; μ = μ, σ = σ)
-alg_muca0 = MulticanonicalAlgorithm(Xoshiro(100), bins_sum; init = 0.0)
-sweep!(sys_muca0, alg_muca0, n_therm)
-reset!(alg_muca0)
-sweep!(sys_muca0, alg_muca0, n_muca)
-dist_flat = density(alg_muca0.ensemble.histogram.values)
+mcmc_muca0 = MetropolisSampler(Xoshiro(100), MulticanonicalEnsemble(bins_sum; init = 0.0))
+sweep!(sys_muca0, mcmc_muca0, n_therm)
+reset!(mcmc_muca0)
+sweep!(sys_muca0, mcmc_muca0, n_muca)
+dist_flat = density(Histogram(mcmc_muca0).weights)
 
 ## multicanonical initialised with the known log-PDF plus linear boundary tails
 sys_known = SumGaussianRVs(Xoshiro(42), N; μ = μ, σ = σ)
-alg_known = MulticanonicalAlgorithm(Xoshiro(42), bins_sum)
-lw        = logweight(alg_known)
-cs        = get_centers(lw)
-set!(lw, (first(cs), last(cs)), x -> -logpdf(pdf_sum, x))
+mcmc_known = MetropolisSampler(Xoshiro(42), MulticanonicalEnsemble(bins_sum))
+lw        = logweight(mcmc_known)
+cs        = centers(lw)
+set_values!(lw, (first(cs), last(cs)), x -> -logpdf(pdf_sum, x))
 x_left, x_right = -3 * std_sum, +3 * std_sum
-set!(lw, (first(cs), x_left),  x -> lw(x_left)  + (x - x_left)  * 2.0)
-set!(lw, (x_right,  last(cs)), x -> lw(x_right) - (x - x_right) * 2.0)
-lw_init = copy(get_values(lw))
-sweep!(sys_known, alg_known, n_therm; δ = 0.1)
-reset!(alg_known)
-sweep!(sys_known, alg_known, n_muca_known; δ = 0.1)
-dist_known = density(alg_known.ensemble.histogram.values)
+set_values!(lw, (first(cs), x_left),  x -> lw(x_left)  + (x - x_left)  * 2.0)
+set_values!(lw, (x_right,  last(cs)), x -> lw(x_right) - (x - x_right) * 2.0)
+lw_init = copy(values(lw))
+sweep!(sys_known, mcmc_known, n_therm; δ = 0.1)
+reset!(mcmc_known)
+sweep!(sys_known, mcmc_known, n_muca_known; δ = 0.1)
+dist_known = density(Histogram(mcmc_known).weights)
 
 ## multicanonical iteration from flat weights
 sys_iter = SumGaussianRVs(Xoshiro(42), N; μ = μ, σ = σ)
-alg_iter = MulticanonicalAlgorithm(Xoshiro(42), bins_sum)
-lw_iter  = logweight(alg_iter)
-cs_iter  = get_centers(lw_iter)
+mcmc_iter = MetropolisSampler(Xoshiro(42), MulticanonicalEnsemble(bins_sum))
+lw_iter  = logweight(mcmc_iter)
+cs_iter  = centers(lw_iter)
 i_left   = searchsortedfirst(cs_iter, first(bins_sum) + std_sum)
 i_right  = searchsortedlast(cs_iter,  last(bins_sum)  - std_sum)
 iter_hist   = zeros(length(centers_sum), n_iter)
 iter_lw     = zeros(length(centers_sum), n_iter)
 iter_accept = zeros(n_iter)
 for it in 1:n_iter
-    sweep!(sys_iter, alg_iter, n_therm)
-    reset!(alg_iter)
-    sweep!(sys_iter, alg_iter, n_iter_steps)
-    update_logweight!(ensemble(alg_iter); mode = :simple)
-    wl = get_values(lw_iter)[i_left]; wr = get_values(lw_iter)[i_right]
-    set!(lw_iter, (first(cs_iter), cs_iter[i_left]), x -> wl + (x - cs_iter[i_left]) * 2.0)
-    set!(lw_iter, (cs_iter[i_right], last(cs_iter)), x -> wr - (x - cs_iter[i_right]) * 2.0)
-    iter_hist[:, it]  = ensemble(alg_iter).histogram.values
-    iter_lw[:, it]    = ensemble(alg_iter).logweight.values
-    iter_accept[it]   = acceptance_rate(alg_iter)
+    sweep!(sys_iter, mcmc_iter, n_therm)
+    reset!(mcmc_iter)
+    sweep!(sys_iter, mcmc_iter, n_iter_steps)
+    adapt!(logweight(mcmc_iter); mode = :simple)
+    wl = values(lw_iter)[i_left]; wr = values(lw_iter)[i_right]
+    set_values!(lw_iter, (first(cs_iter), cs_iter[i_left]), x -> wl + (x - cs_iter[i_left]) * 2.0)
+    set_values!(lw_iter, (cs_iter[i_right], last(cs_iter)), x -> wr - (x - cs_iter[i_right]) * 2.0)
+    iter_hist[:, it]  = Histogram(mcmc_iter).weights
+    iter_lw[:, it]    = values(logweight(mcmc_iter))
+    iter_accept[it]   = acceptance_rate(mcmc_iter)
 end
 
 dheader = permutedims(["S_N", "direct", "is_m0.5", "is_0.0", "is_0.5",   # hide

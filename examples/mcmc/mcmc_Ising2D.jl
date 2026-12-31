@@ -14,16 +14,6 @@ using Random, StatsBase, Plots, BenchmarkTools
 using MonteCarloX, MCXSpins
 using Graphs, SparseArrays
 
-therm_sweeps     = 1_000;
-prod_sweeps      = 10_000;
-measure_interval = 10;
-
-# ## Parameters
-
-L    = 8;
-β    = 0.44;
-seed = 42;
-
 # ## System implementations
 #
 # **MonteCarloX.jl** provides several ways to represent the 2D Ising model,
@@ -33,26 +23,32 @@ seed = 42;
 # - `IsingSystem(graph)`: arbitrary graph, Vector neighbors
 # - `IsingSystem(J)`: sparse coupling matrix, arbitrary topology
 #
-# We benchmark a single `spin_flip!` step for each.
+# The problem: an ``L \times L`` lattice at inverse temperature ``\beta`` just below the
+# critical ``\beta_c = \ln(1+\sqrt2)/2 \approx 0.4407``. One seed feeds every run below, so
+# all algorithms start from the same configuration and the same random stream.
 
-alg_bench = MetropolisAlgorithm(Xoshiro(seed); β=β)
+L    = 8;
+β    = 0.44;
+seed = 42;
 
 sys_lattice = IsingSystem([L, L])
 init!(sys_lattice, :random, rng=Xoshiro(seed))
 
-sys_graph  = IsingSystem(Graphs.SimpleGraphs.grid([L, L]; periodic=true))
+grid_graph = Graphs.SimpleGraphs.grid([L, L]; periodic=true)
+sys_graph  = IsingSystem(grid_graph)
 init!(sys_graph,  :random, rng=Xoshiro(seed))
 
-grid_graph = Graphs.SimpleGraphs.grid([L, L]; periodic=true)
 sys_matrix = IsingSystem(SparseMatrixCSC{Float64,Int}(adjacency_matrix(grid_graph)))
 init!(sys_matrix, :random, rng=Xoshiro(seed))
 
+metro = MetropolisSampler(Xoshiro(seed), BoltzmannEnsemble(β=β))
+
 println("Lattice Ising (NTuple neighbors):")
-@btime spin_flip!($sys_lattice, $alg_bench)
+@btime spin_flip!($sys_lattice, $metro)
 println("Graph-based Ising:")
-@btime spin_flip!($sys_graph,  $alg_bench)
+@btime spin_flip!($sys_graph,  $metro)
 println("Matrix-coupling Ising:")
-@btime spin_flip!($sys_matrix, $alg_bench)
+@btime spin_flip!($sys_matrix, $metro)
 
 # The lattice implementation is fastest because it uses compile-time known
 # NTuple neighbors for the periodic hypercubic lattice. The graph-based version
@@ -60,64 +56,60 @@ println("Matrix-coupling Ising:")
 
 # ## Custom acceptance rule
 #
-# For the 2D Ising model ``\Delta E \in \{-8,-4,0,4,8\}``, so we can precompute
-# the two non-trivial acceptance probabilities and avoid calling `exp` at every
-# step. This shows how to extend **MonteCarloX.jl** with a custom algorithm:
-# implement `accept!` (here the scalar it receives is the integer ``\Delta E``
-# itself, not a log-ratio — a specialized fast path with no ensemble object)
-# and the corresponding `spin_flip!` method driving the standard hook chain.
+# For the 2D Ising model ``\Delta E \in \{-8,-4,0,4,8\}``, so the two non-trivial
+# acceptance probabilities can be precomputed and `exp` never called in the loop. Such a
+# driver joins **MonteCarloX.jl** as an `AbstractAcceptSampler` that replaces only the
+# accept decision: it carries the usual counters and the target log-weight, and inherits the
+# rest of the hook chain (`propose_state` → `delta_interactions` → `accept!` → `modify!`).
 
-mutable struct TableMetropolis{R<:AbstractRNG} <: AbstractMarkovChainMonteCarlo
-    rng      :: R
-    p4       :: Float64
-    p8       :: Float64
-    steps    :: Int
-    accepted :: Int
+mutable struct IsingTableMetropolis{E,R<:AbstractRNG} <: AbstractAcceptSampler
+    rng       :: R
+    logweight :: E
+    p4        :: Float64
+    p8        :: Float64
+    steps     :: Int
+    accepted  :: Int
 end
 
-TableMetropolis(rng::AbstractRNG; β::Real) =
-    TableMetropolis(rng, exp(-4β), exp(-8β), 0, 0)
+IsingTableMetropolis(rng::AbstractRNG; β::Real) =
+    IsingTableMetropolis(rng, BoltzmannEnsemble(β=β), exp(-4β), exp(-8β), 0, 0)
 
-@inline function MonteCarloX.accept!(alg::TableMetropolis, dE::Int)
-    alg.steps += 1
-    dE <= 0 && (alg.accepted += 1; return true)
-    p        = dE == 4 ? alg.p4 : alg.p8
-    accepted = rand(alg.rng) < p
-    alg.accepted += accepted
-    return accepted
-end
+# The target declares which observables it is built on, and `accept!` is handed one named
+# field per declared observable. A Boltzmann weight on the energy declares only `:E`, so the
+# single field is the local `ΔE` — integer here, which is what the table needs.
 
-@inline function MCXSpins.spin_flip!(sys::MCXSpins.AbstractSpinSystem, alg::TableMetropolis)
-    i = pick_site(alg.rng, length(sys.spins))
-    s_new = propose_state(alg.rng, sys, i)
-    δs = MCXSpins.delta_sys(sys, i, s_new)
-    ΔE = delta_energy(sys, i, s_new, δs)
-    MonteCarloX.accept!(alg, ΔE) && modify!(sys, i, s_new, δs)
-    return nothing
+@inline function MonteCarloX.accept!(mcmc::IsingTableMetropolis, Δ::NamedTuple)
+    ΔE = Δ.E
+    mcmc.steps += 1
+    ΔE <= 0 && (mcmc.accepted += 1; return true)
+    p   = ΔE == 4 ? mcmc.p4 : mcmc.p8
+    acc = rand(mcmc.rng) < p
+    mcmc.accepted += acc
+    return acc
 end
 
 sys_table = IsingSystem([L, L])
 init!(sys_table, :random, rng=Xoshiro(seed))
-alg_table = TableMetropolis(Xoshiro(seed); β=β)
+table_metro = IsingTableMetropolis(Xoshiro(seed); β=β)
 
 println("Standard Metropolis + Xoshiro:")
-@btime spin_flip!($sys_lattice, $alg_bench)
-println("TableMetropolis + Xoshiro:")
-@btime spin_flip!($sys_table, $alg_table)
+@btime spin_flip!($sys_lattice, $metro)
+println("IsingTableMetropolis + Xoshiro:")
+@btime spin_flip!($sys_table, $table_metro)
 
-# ## Simulation helper
+# ## Simulation template
+#
+# With the hooks in place the simulation is a template in which the algorithm is the only
+# thing that changes. The run lengths are arguments, so the hot loops see locals.
 
-function run_chain!(sys, alg)
+function run_mcmc!(sys, mcmc; therm_sweeps = 1_000, prod_sweeps = 10_000, measure_interval = 10)
     N = length(sys.spins)
-    measurements = Measurements([
-        :energy        => energy        => Float64[],
-        :magnetization => magnetization => Float64[],
-    ], interval=measure_interval)
-    for _ in 1:(N * therm_sweeps); spin_flip!(sys, alg); end
-    hasmethod(reset!, Tuple{typeof(alg)}) && reset!(alg)
-    for i in 1:(N * prod_sweeps)
-        spin_flip!(sys, alg)
-        measure!(measurements, sys, i)
+    measurements = Measurements((energy = energy, magnetization = magnetization); interval = measure_interval)
+    for _ in 1:(N * therm_sweeps); spin_flip!(sys, mcmc); end
+    reset!(mcmc)
+    for step in 1:(N * prod_sweeps)
+        spin_flip!(sys, mcmc)
+        measure!(measurements, sys, step)                # the interval counts these
     end
     energies = measurements[:energy].data
     mags     = measurements[:magnetization].data
@@ -134,13 +126,14 @@ nothing #hide
 # the sampled histograms of all algorithms against this reference.
 
 exact_logdos          = logdos_exact_ising2D(L)
-exact_logdos.values .-= exact_logdos[0]
-log_dos  = exact_logdos.values
-log_w    = log_dos .- β .* get_centers(exact_logdos)
+values(exact_logdos) .-= exact_logdos[0]
+log_dos  = values(exact_logdos)
+log_w    = log_dos .- β .* centers(exact_logdos)
 log_Z    = reduce((a,b) -> a > b ? a + log1p(exp(b-a)) : b + log1p(exp(a-b)),
                   filter(isfinite, log_w))
 mask     = isfinite.(log_dos)
-E_exact  = get_centers(exact_logdos)
+E_exact  = centers(exact_logdos)
+E_edges  = bin_edges(exact_logdos)
 P_exact  = zeros(length(log_w))
 P_exact[mask] = exp.(log_w[mask] .- log_Z)
 
@@ -152,8 +145,7 @@ function plot_algorithms(results, labels)
     cols = palette(:tab10)
     for (i, (res, label)) in enumerate(zip(results, labels))
         plot!(p_ts, res.energies; lw=1, color=cols[i])
-        edges = get_edges(exact_logdos.bins[1])
-        hist  = fit(Histogram, res.energies, edges, closed=:left)
+        hist  = fit(Histogram, res.energies, E_edges, closed=:left)
         dist  = StatsBase.normalize(hist; mode=:probability)
         plot!(p_dist, dist; label=label, lw=2, color=cols[i])
     end
@@ -172,7 +164,7 @@ nothing #hide
 
 sys_meta = IsingSystem([L, L])
 init!(sys_meta, :random, rng=Xoshiro(seed))
-res_meta = run_chain!(sys_meta, MetropolisAlgorithm(Xoshiro(seed); β=β))
+res_meta = run_mcmc!(sys_meta, MetropolisSampler(Xoshiro(seed), BoltzmannEnsemble(β=β)))
 
 plot_algorithms([res_meta], ["Metropolis"])
 
@@ -185,9 +177,30 @@ plot_algorithms([res_meta], ["Metropolis"])
 
 sys_hb = IsingSystem([L, L])
 init!(sys_hb, :random, rng=Xoshiro(seed))
-res_hb = run_chain!(sys_hb, HeatBathAlgorithm(Xoshiro(seed); β=β))
+res_hb = run_mcmc!(sys_hb, HeatBathSampler(Xoshiro(seed), BoltzmannEnsemble(β=β)))
 
 plot_algorithms([res_hb], ["HeatBath"])
+
+# ## Gibbs with weighted local states
+#
+# The same heat-bath update can be expressed as a Gibbs conditional. The existing system
+# interface supplies the current spin and its alternative, with log-weights ``-\beta\Delta E``.
+# `spin_flip!` applies the
+# selected state through the system's normal update hooks, including its observable caches.
+# Unchanged selections leave the system and its caches untouched.
+
+sys_gibbs = IsingSystem([L, L])
+init!(sys_gibbs, :random, rng=Xoshiro(seed))
+conditional = HeatBathConditional(BoltzmannEnsemble(β=β))
+gibbs = GibbsSampler(Xoshiro(seed), conditional)
+
+println("2D Ising heat bath, full spin update:")
+@btime spin_flip!($sys_hb, $(HeatBathSampler(Xoshiro(seed), BoltzmannEnsemble(β=β))))
+println("2D Ising Gibbs, full spin update:")
+@btime spin_flip!($sys_gibbs, $gibbs)
+
+res_gibbs = run_mcmc!(sys_gibbs, gibbs)
+plot_algorithms([res_gibbs], ["Gibbs"])
 
 # ## Glauber
 #
@@ -198,25 +211,26 @@ plot_algorithms([res_hb], ["HeatBath"])
 
 sys_gla = IsingSystem([L, L])
 init!(sys_gla, :random, rng=Xoshiro(seed))
-res_gla = run_chain!(sys_gla, GlauberAlgorithm(Xoshiro(seed); β=β))
+res_gla = run_mcmc!(sys_gla, GlauberSampler(Xoshiro(seed), BoltzmannEnsemble(β=β)))
 
 plot_algorithms([res_gla], ["Glauber"])
 
 # ## Comparison
 #
-# All three algorithms sample the same Boltzmann distribution. Overlaying
+# All four algorithms sample the same Boltzmann distribution. Overlaying
 # them confirms that the choice of algorithm does not affect the physics,
 # only the efficiency.
 
 plot_algorithms(
-    [res_meta, res_hb, res_gla],
-    ["Metropolis", "HeatBath", "Glauber"]
+    [res_meta, res_hb, res_gibbs, res_gla],
+    ["Metropolis", "HeatBath", "Gibbs", "Glauber"]
 )
 
 println("Average energy per spin:")
-println("  Exact      : ", round(mean(get_centers(exact_logdos) .* P_exact); digits=3))
+println("  Exact      : ", round(sum(E_exact .* P_exact) / L^2; digits=3))
 println("  Metropolis : ", round(res_meta.avg_E; digits=3))
 println("  HeatBath   : ", round(res_hb.avg_E;   digits=3))
+println("  Gibbs      : ", round(res_gibbs.avg_E; digits=3))
 println("  Glauber    : ", round(res_gla.avg_E;   digits=3))
 
 # ## References

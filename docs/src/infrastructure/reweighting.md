@@ -3,9 +3,11 @@
 Reweighting reuses **one** set of samples to estimate observables in **many** ensembles.
 If we drew ``x_i`` from a source distribution ``q`` but want expectations under a target
 ``p``, we do not resample — we attach a weight ``w_i = p(x_i)/q(x_i)`` to each draw. This
-is the same importance-sampling identity behind [Basic Sampling](../algorithms/basic_sampling.md), used
+is the same importance-sampling identity behind
+[independent samplers](../algorithms/samplers.md#Independent-Monte-Carlo), used
 here deliberately to move *between* ensembles: canonical simulations reweighted to nearby
-temperatures (Ferrenberg–Swendsen), or a flat [multicanonical](../algorithms/multicanonical.md) run
+temperatures (Ferrenberg–Swendsen), or a flat
+[multicanonical](../algorithms/targets.md#multicanonical-ensemble) run
 reweighted to any ``\beta``.
 
 MonteCarloX forms the weights in log space and returns an [`ImportanceWeights`](@ref)
@@ -30,7 +32,7 @@ xs  = rand(rng, q, 200_000)
 tilt(a) = x -> logpdf(q, x) + a * x        # target ∝ q(x)·e^{ax}  =  Normal(a, 1)
 
 map([0.0, 1.0, 2.0, 3.0]) do a
-    iw = reweight(xs, q, tilt(a))          # source = q, target = tilted density
+    iw = reweight(xs, q => tilt(a))        # source = q, target = tilted density
     (; a,
        mean_x = round(mean(xs, weights(iw)); digits = 3),   # exact: a
        logZ   = round(log_normalization(iw); digits = 3),   # exact: a²/2
@@ -41,60 +43,163 @@ end
 The estimates track the exact values, but the effective sample size collapses as ``a``
 grows: the tilted target lives in the tail of ``q``, where few draws land. That collapse
 is the signal to *generate* samples where the target has weight instead of reweighting
-from afar — the job of importance-sampled [Metropolis](../algorithms/metropolis.md) or a flat
-[multicanonical](../algorithms/multicanonical.md) run, which a single pass can then reweight to the
-whole family at once.
+from afar — the job of importance-sampled
+[Metropolis](../algorithms/samplers.md#Acceptance-based-MCMC)
+or a flat [multicanonical](../algorithms/targets.md#multicanonical-ensemble) run, which a
+single pass can then reweight to the whole family at once.
+
+Note that `ess` here means **weight concentration**, not autocorrelation — the two senses of
+the name are set out under [Diagnostics](diagnostics.md#Effective-sample-size). Reweighting a
+*chain's* samples inherits that chain's autocorrelation on top of the weight collapse.
+
+## Source and target
+
+`source` and `target` may be `Distributions`, [`AbstractLogWeight`](@ref)s, or bare callables
+— callables must return log-weights, not densities. Ensemble pairs read in flow order,
+source → target:
+
+```@example rw
+using Random, StatsBase, MonteCarloX # hide
+energies = randn(Xoshiro(1), 1_000) .* 10 .- 100 # hide
+reweight(energies, BoltzmannEnsemble(β = 0.40) => BoltzmannEnsemble(β = 0.44))
+```
+
+With no target the source bias is simply **stripped**, `wᵢ ∝ exp(-logweight(source, argᵢ))`,
+which recovers the unbiased density — the density of states from a multicanonical run:
+
+```@setup rwmuca
+using Random, StatsBase, MonteCarloX
+muca_weight = MulticanonicalEnsemble(-3.0:0.5:3.0)
+coordinates = randn(Xoshiro(1), 500)
+```
+
+```@example rwmuca
+iw = reweight(coordinates, muca_weight)
+nothing # hide
+```
+
+The `args` are whatever coordinate the ensembles' `logweight` consumes: energies for a
+[`BoltzmannEnsemble`](@ref), the reaction coordinate for a multicanonical weight. A binned
+log-density reweights per bin instead of per sample, which is how an exact or estimated
+log-DOS turns into a canonical distribution at any ``\beta``:
+
+```@setup rwdos
+using Random, StatsBase, MonteCarloX
+β = 1.0
+U(x) = x^4 / 4 - x^2 / 2                        # two wells at ±1
+grid  = range(-2.0, 2.0; length = 400_001)      # g(E) is the x-measure per energy bin
+Es    = U.(grid)
+edges = range(minimum(Es), maximum(Es); length = 41)
+counts = fit(BinnedObject, Es, edges)
+logdos = BinnedObject(edges, 0.0)
+values(logdos) .= log.(max.(values(counts), 1))
+```
+
+```@example rwdos
+E      = centers(logdos)                      # `logdos` is a binned log-DOS, however obtained
+P      = weights(reweight(logdos, -β .* E))   # P(E), sums to 1
+mean_E = mean(E, P)
+```
 
 ## Multiple histograms and WHAM
 
-`wham(histograms, sources)` is the multiple-histogram extension of reweighting. WHAM
-means **weighted histogram analysis method**: each histogram ``H_i(x)`` contains counts
-from a source distribution with unnormalized log-weight ``b_i(x)``. The shared density
-of states ``g(x)`` and the source normalizations ``Z_i`` are obtained from
+[`wham`](@ref) is the multiple-histogram extension of reweighting. WHAM means **weighted
+histogram analysis method**: each histogram ``H_i(x)`` holds counts from a source with
+unnormalized log-weight ``b_i(x) = \mathrm{logweight}(\mathrm{sources}[i], x)``. The shared
+density ``g(x)`` and the source normalizations ``Z_i`` solve
 
-``g(x) = \frac{\sum_i H_i(x)}{\sum_i N_i\exp(b_i(x)-\log Z_i)}``,
-``Z_i = \sum_x g(x)\exp(b_i(x))``.
-
-MonteCarloX solves these equations self-consistently in log space. The ``Z_i`` values
-are not manually matched between histograms; they are nuisance normalizations fitted
-by the iteration. The current implementation performs exactly `n_iters` iterations:
-there is no automatic convergence test or early stopping. `n_iters=1000` is a default
-iteration count, not a sample count; it can be changed by the caller after checking
-convergence for the problem at hand. Poor overlap, rather than the iteration count,
-is the main reason WHAM estimates become unreliable.
-
-The source need not be Boltzmann. Any ensemble or callable log-weight can define a
-biased source, provided all histograms use the same coordinate and bins:
-
-```julia
-E, log_g = wham(histograms, [source_1, source_2, source_3])
+```math
+g(x) = \frac{\sum_i H_i(x)}{\sum_i N_i\exp[b_i(x)-\log Z_i]},
+\qquad
+Z_i = \sum_x g(x)\exp[b_i(x)],
 ```
 
-Standard WHAM is a **nonparametric** estimate: it assigns one density value to each
-observed bin. It could be extended without imposing a physical parametric form by
-regularizing the discrete log-density, for example with penalties on its first or
-second differences. Such a model would still learn one value per bin, but would use
-smoothness to stabilize sparsely sampled regions.
+which MonteCarloX iterates to self-consistency in log space. The ``\log Z_i`` are **fitted**
+nuisance normalizations — nothing has to be supplied or manually matched between histograms.
 
-Another option is a flexible function approximator such as a neural network,
-``log g(x; θ)``. This is not automatically a physical parametric model: the network
-can act as a high-capacity nonparametric approximation. The same biased likelihood
-would fit it to multiple histograms, or eventually to raw observations together with
-their source log-weights. That route requires careful choices for positivity,
-normalization, regularization, optimization, and uncertainty estimates, and can
-extrapolate badly outside the observed overlap.
+```@setup wham3
+using Random, StatsBase, MonteCarloX
+mutable struct Position
+    x :: Float64
+end
+U(x) = x^4 / 4 - x^2 / 2
+energy(p::Position) = U(p.x)
+bins  = range(-0.3, 1.2; length = 31)
+betas = [0.5, 1.0, 2.0]
+n     = length(betas)
 
-Both directions belong at the boundary between reweighting and inference. They are
-promising extensions, but the current histogram WHAM remains the assumption-light
-baseline and should be the reference against which regularized or neural estimates
-are checked.
+function trace_at(b, seed)
+    sys = Position(1.0)
+    mcmc = MetropolisSampler(Xoshiro(seed), BoltzmannEnsemble(β = b))
+    h = fit(BinnedObject, Float64[], bins)
+    for _ in 1:20_000
+        x′ = sys.x + 0.4 * randn(mcmc.rng)
+        accept!(mcmc, energy(sys) => U(x′)) && (sys.x = x′)
+        push!(h, energy(sys))
+    end
+    return h
+end
+
+histograms = [trace_at(b, 10i) for (i, b) in enumerate(betas)]
+sources    = [BoltzmannEnsemble(β = b) for b in betas]
+source_1, source_2, source_3 = sources
+
+obs = [Measurements((E = energy,); labeltype = Int) for _ in 1:n]
+for (k, b) in enumerate(betas)
+    sys = Position(1.0)
+    mcmc = MetropolisSampler(Xoshiro(100k), BoltzmannEnsemble(β = b))
+    for s in 1:5_000
+        x′ = sys.x + 0.4 * randn(mcmc.rng)
+        accept!(mcmc, energy(sys) => U(x′)) && (sys.x = x′)
+        measure!(obs[k], sys; label = k)
+    end
+end
+```
+
+```@example wham3
+x, log_g = wham(histograms, [source_1, source_2, source_3])
+x, log_g = wham(histograms, [BoltzmannEnsemble(β = β) for β in betas])     # a β schedule
+x, log_g = wham([fit(BinnedObject, g, bins) for g in sort_samples(obs, :E, n)], sources)
+```
+
+By default (`n_iters = :auto`) the iteration stops once no ``\log Z_i`` moves by more than
+`tol = 1e-8` in one pass, capped at `max_iters`; hitting the cap first warns rather than
+returning a silently under-converged answer. A fixed integer `n_iters` runs exactly that many
+iterations instead — convenient for a reproducible benchmark, but it can under-converge
+without saying so when the fitted ``\log Z_i`` spread is large (a deep low-temperature tail,
+say). `return_logz = true` returns the fitted constants alongside the density.
+
+The sources need not be Boltzmann: any [`AbstractLogWeight`](@ref) or callable that
+[`reweight`](@ref) accepts defines a biased source. The histograms must be one-dimensional
+and non-empty, and must sit on **one shared grid** — but they may cover different *slices*
+of it, which is what lets windowed [Wang–Landau](../algorithms/catalogue/wang_landau.md) runs
+be combined with no padding: outside its own slice a source has no counts and ``-\infty``
+bias, so it drops out of both sums by itself. Bins no histogram ever visited are omitted from
+the result, and the returned `log_g` is normalized only up to the unavoidable additive
+constant.
+
+Poor overlap between neighbouring histograms, rather than the iteration count, is the usual
+reason a WHAM estimate goes wrong. Overlap is a property of the *schedule* that produced the
+histograms, so it is fixed upstream — by a denser schedule or wider windows — not by iterating
+longer.
+
+## Extensions
+
+Standard WHAM is a **nonparametric** estimate: one density value per observed bin, with no
+imposed functional form. It could be regularized — penalizing the first or second differences
+of the discrete log-density to stabilize sparsely sampled bins — or replaced by a flexible
+approximator ``\log g(x;\theta)`` fitted to the same biased likelihood. Both belong at the
+boundary between reweighting and inference, and both need care with positivity,
+normalization, and extrapolation beyond the observed overlap. Histogram WHAM stays the
+assumption-light baseline any such estimate should be checked against.
 
 ## API reference
 
 ```@docs
 reweight
 ImportanceWeights
-ess
+StatsBase.weights(iw::ImportanceWeights)
+ess(iw::ImportanceWeights)
 log_normalization
-wham
+wham(histograms::AbstractVector{<:BinnedObject}, sources::AbstractVector)
 ```

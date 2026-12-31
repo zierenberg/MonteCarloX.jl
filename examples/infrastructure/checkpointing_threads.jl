@@ -24,9 +24,9 @@ end
 
 E(sys::System) = 1/4*(sys.x^2 - 2)^2
 
-function update!(sys::System, alg::AbstractMarkovChainMonteCarlo; δ=0.1)
-    x_new = sys.x + δ * randn(alg.rng)
-    accept!(alg, E(System(x_new)), E(sys)) && (sys.x = x_new)
+function update!(sys::System, mcmc::AbstractMarkovChainSampler; δ=0.1)
+    x_new = sys.x + δ * randn(mcmc.rng)
+    accept!(mcmc, E(sys) => E(System(x_new))) && (sys.x = x_new)
 end
 
 # ## Parameters
@@ -52,39 +52,40 @@ ckpt_file = joinpath(run_dir, "ckpt.mcx")
 print("Checkpoint file: $(ckpt_file)\n")
 
 # ## Reference run (uninterrupted)
-ref_algs = [MetropolisAlgorithm(Xoshiro(seed + i); β=β) for i in 1:size(backend)]
-ref_pc   = ParallelChains(backend, ref_algs)
-ref_sys  = [System(0.0) for _ in 1:size(backend)]
-ref_xs   = zeros(Float64, size(backend), n_total)
+nchains  = 4
+ref_algs = [MetropolisSampler(Xoshiro(seed + i), BoltzmannEnsemble(β=β))
+            for i in distribute(nchains, backend)]
+ref_sys  = [System(0.0) for _ in distribute(nchains, backend)]
+ref_pop  = Population(backend, ref_algs, ref_sys)
+ref_xs   = zeros(Float64, nchains, n_total)
 
-with_parallel(ref_pc) do i, alg
-    sys = ref_sys[i]
+with_parallel(ref_pop) do i, sys, mcmc
     for j in 1:n_total
-        for _ in 1:n_sweep; update!(sys, alg); end
+        for _ in 1:n_sweep; update!(sys, mcmc); end
         ref_xs[i, j] = sys.x
     end
 end
 
-println("Reference run: $(size(backend)) chains × $(n_total) samples")
+println("Reference run: $(nchains) chains × $(n_total) samples")
 
 # ## Checkpointed run
 #
 # With threads, all chains live in shared memory.  We checkpoint the
-# full `ParallelChains` object and the vector of systems in one call.
+# full `Population` and the vector of systems in one call.
 
 # ### First half
-algs = [MetropolisAlgorithm(Xoshiro(seed + i); β=β) for i in 1:size(backend)]
-pc   = ParallelChains(backend, algs)
-sys  = [System(0.0) for _ in 1:size(backend)]
+chains = [MetropolisSampler(Xoshiro(seed + i), BoltzmannEnsemble(β=β))
+            for i in distribute(nchains, backend)]
+sys_list = [System(0.0) for _ in distribute(nchains, backend)]
+pop      = Population(backend, chains, sys_list)
 
-ckpt    = init_checkpoint(ckpt_file, (sys=sys, pc=pc, sample=0))
-ckpt_xs = zeros(Float64, size(backend), n_total)
+ckpt    = init_checkpoint(ckpt_file, (sys=sys_list, pop=pop, sample=0))
+ckpt_xs = zeros(Float64, nchains, n_total)
 
-with_parallel(pc) do i, alg
-    s = sys[i]
+with_parallel(pop) do i, sys, mcmc
     for j in 1:n_half
-        for _ in 1:n_sweep; update!(s, alg); end
-        ckpt_xs[i, j] = s.x
+        for _ in 1:n_sweep; update!(sys, mcmc); end
+        ckpt_xs[i, j] = sys.x
     end
 end
 
@@ -96,24 +97,22 @@ println("Checkpoint written at sample $(n_half)")
 # ### Destroy and restore
 
 ckpt  = restore_checkpoint(ckpt_file)
-pc    = ckpt.pc
-sys   = ckpt.sys
+pop   = ckpt.pop
 start = ckpt.sample + 1
 
 println("Restored from checkpoint: sample=$(ckpt.sample)")
 
 # ### Second half
 
-with_parallel(pc) do i, alg
-    s = sys[i]
+with_parallel(pop) do i, sys, mcmc
     for j in start:n_total
-        for _ in 1:n_sweep; update!(s, alg); end
-        ckpt_xs[i, j] = s.x
+        for _ in 1:n_sweep; update!(sys, mcmc); end
+        ckpt_xs[i, j] = sys.x
     end
 end
 
 finalize!(ckpt)
-println("Resumed run complete: $(size(backend)) chains × $(n_total) samples")
+println("Resumed run complete: $(nchains) chains × $(n_total) samples")
 
 # ## Verify identical trajectories
 

@@ -8,9 +8,9 @@
 #   C         — the identical physics as a standalone compiled C program
 #               (references/ising_cpu_modes.c): typewriter sweep, tabulated or continuous
 #               acceptance, mt/xoshiro RNG. The true ceiling; skipped if no `cc` is found.
-#   MCX table — composed SpinSystem + TableMetropolis (tabulated acceptance, random site,
+#   MCX table — composed SpinSystem + IsingTableMetropolis (tabulated acceptance, random site,
 #               full delta/cache bookkeeping)
-#   MCX cont  — composed SpinSystem + MetropolisAlgorithm (continuous exp() acceptance)
+#   MCX cont  — composed SpinSystem + MetropolisSampler (continuous exp() acceptance)
 #
 # Run from the repo root:
 #     julia --project=MCXSpins MCXSpins/benchmarks/benchmark_mcxspins.jl [sweeps] [equi] [--record[=path]]
@@ -42,19 +42,19 @@ const SWEEPS_EQUI = length(ARGS_POS) >= 2 ? parse(Int, ARGS_POS[2]) : 1_000
 const BETA_ISING = 0.44
 const BETA_BC = 0.40
 
-@inline function benchmark_steps(alg)
-    hasproperty(alg, :steps) || throw(ArgumentError("Benchmark algorithm $(typeof(alg)) does not expose a steps counter"))
-    return getproperty(alg, :steps)
+@inline function benchmark_steps(sampler)
+    hasproperty(sampler, :steps) || throw(ArgumentError("Benchmark algorithm $(typeof(sampler)) does not expose a steps counter"))
+    return getproperty(sampler, :steps)
 end
 
-function benchmark_case(case::AbstractString, mode::AbstractString, rng::AbstractString, seed::Integer, β::Real, sys, alg)
-    run_updates!(sys, alg, SWEEPS_EQUI)
+function benchmark_case(case::AbstractString, mode::AbstractString, rng::AbstractString, seed::Integer, β::Real, sys, sampler)
+    run_updates!(sys, sampler, SWEEPS_EQUI)
 
-    steps_before = benchmark_steps(alg)
+    steps_before = benchmark_steps(sampler)
     t0 = time_ns()
-    run_updates!(sys, alg, SWEEPS_GLOBAL)
+    run_updates!(sys, sampler, SWEEPS_GLOBAL)
     t1 = time_ns()
-    steps_after = benchmark_steps(alg)
+    steps_after = benchmark_steps(sampler)
 
     elapsed_ns = t1 - t0
     nsteps_measured = steps_after - steps_before
@@ -94,10 +94,10 @@ function record_results(path, results)
     return nothing
 end
 
-@inline function run_updates!(sys, alg, sweeps::Int)
+@inline function run_updates!(sys, sampler, sweeps::Int)
     nsteps = sweeps * length(sys.spins)
     for _ in 1:nsteps
-        spin_flip!(sys, alg)
+        spin_flip!(sys, sampler)
     end
     return nothing
 end
@@ -109,33 +109,30 @@ end
 # NOT part of MCXSpins: the acceptance table silently assumes the Ising ΔE spectrum, which is
 # too easy to misuse outside a benchmark.
 
-mutable struct TableMetropolis{R<:AbstractRNG} <: MonteCarloX.AbstractMarkovChainMonteCarlo
-    rng::R
-    p4::Float64
-    p8::Float64
-    steps::Int
-    accepted::Int
-end
-TableMetropolis(rng::AbstractRNG; β::Real) = TableMetropolis(rng, exp(-4β), exp(-8β), 0, 0)
-
-# The scalar passed to accept! IS the integer ΔE (not a logR) — a specialized fast path.
-@inline function MonteCarloX.accept!(alg::TableMetropolis, dE::Int)
-    alg.steps += 1
-    dE <= 0 && (alg.accepted += 1; return true)
-    p = dE == 4 ? alg.p4 : alg.p8
-    accepted = rand(alg.rng) < p
-    alg.accepted += accepted
-    return accepted
+mutable struct IsingTableMetropolis{E,R<:AbstractRNG} <: AbstractAcceptSampler
+    rng       :: R
+    logweight :: E     # the target, which is what makes spin_flip! deliver the local ΔE
+    p4        :: Float64
+    p8        :: Float64
+    steps     :: Int
+    accepted  :: Int
 end
 
-@inline function MCXSpins.spin_flip!(sys::MCXSpins.AbstractSpinSystem, alg::TableMetropolis)
-    i = pick_site(alg.rng, length(sys.spins))
-    s_new = propose_state(alg.rng, sys, i)
-    δs = MCXSpins.delta_sys(sys, i, s_new)
-    ΔE = delta_energy(sys, i, s_new, δs)
-    MonteCarloX.accept!(alg, ΔE) && modify!(sys, i, s_new, δs)
-    return nothing
+IsingTableMetropolis(rng::AbstractRNG; β::Real) =
+    IsingTableMetropolis(rng, BoltzmannEnsemble(β=β), exp(-4β), exp(-8β), 0, 0)
+
+# One field per observable the target declares — a Boltzmann weight on the energy declares
+# only `:E`, so the table reads the integer ΔE off that field and never calls exp().
+@inline function MonteCarloX.accept!(sampler::IsingTableMetropolis, Δ::NamedTuple)
+    dE = Δ.E
+    sampler.steps += 1
+    dE <= 0 && (sampler.accepted += 1; return true)
+    p   = dE == 4 ? sampler.p4 : sampler.p8
+    acc = rand(sampler.rng) < p
+    sampler.accepted += acc
+    return acc
 end
+
 
 # ── Hand-rolled speed ceiling: inlined typewriter sweep, tabulated acceptance ──
 
@@ -187,7 +184,7 @@ function MCXSpins.energy(sys::LocalTightIsing)
     return -(e ÷ 2)
 end
 
-@inline function run_updates!(sys::LocalTightIsing, alg::LocalTightMetropolis, sweeps::Int)
+@inline function run_updates!(sys::LocalTightIsing, sampler::LocalTightMetropolis, sweeps::Int)
     L = sys.L
     spins = sys.spins
     for _ in 1:sweeps
@@ -205,11 +202,11 @@ end
                 lsum = Int(spins[row + xm]) + Int(spins[row + xp]) +
                        Int(spins[rowm + x]) + Int(spins[rowp + x])
                 ide = s * lsum
-                alg.steps += 1
-                accepted = ide <= 0 || rand(alg.rng) < (ide == 2 ? alg.p4 : alg.p8)
+                sampler.steps += 1
+                accepted = ide <= 0 || rand(sampler.rng) < (ide == 2 ? sampler.p4 : sampler.p8)
                 if accepted
                     spins[i] = Int8(-s)
-                    alg.accepted += 1
+                    sampler.accepted += 1
                 end
             end
         end
@@ -263,8 +260,8 @@ function main()
 
     # Hand-rolled speed ceiling — FIRST: it is the normalization reference
     sys_local = LocalTightIsing(64, Xoshiro(seed))
-    alg_local = LocalTightMetropolis(Xoshiro(seed); β=BETA_ISING)
-    push!(results, benchmark_case("local Ising 64x64", "table", "xoshiro", seed, BETA_ISING, sys_local, alg_local))
+    sampler_local = LocalTightMetropolis(Xoshiro(seed); β=BETA_ISING)
+    push!(results, benchmark_case("local Ising 64x64", "table", "xoshiro", seed, BETA_ISING, sys_local, sampler_local))
 
     # Real compiled-C ceiling, one row per (acceptance, rng) MCX also runs; skipped without `cc`
     cbin = compile_c_kernel()
@@ -281,28 +278,28 @@ function main()
     sys_tbl_x = IsingSystem([64, 64])
     init!(sys_tbl_x, :random; rng=Xoshiro(seed))
     push!(results, benchmark_case("MCX ising 64x64", "table", "xoshiro", seed, BETA_ISING, sys_tbl_x,
-                                  TableMetropolis(Xoshiro(seed); β=BETA_ISING)))
+                                  IsingTableMetropolis(Xoshiro(seed); β=BETA_ISING)))
 
     sys_tbl_m = IsingSystem([64, 64])
     init!(sys_tbl_m, :random; rng=MersenneTwister(seed))
     push!(results, benchmark_case("MCX ising 64x64", "table", "mt", seed, BETA_ISING, sys_tbl_m,
-                                  TableMetropolis(MersenneTwister(seed); β=BETA_ISING)))
+                                  IsingTableMetropolis(MersenneTwister(seed); β=BETA_ISING)))
 
     sys_cont_x = IsingSystem([64, 64])
     init!(sys_cont_x, :random; rng=Xoshiro(seed))
     push!(results, benchmark_case("MCX ising 64x64", "cont", "xoshiro", seed, BETA_ISING, sys_cont_x,
-                                  MetropolisAlgorithm(Xoshiro(seed); β=BETA_ISING)))
+                                  MetropolisSampler(Xoshiro(seed), BoltzmannEnsemble(β=BETA_ISING))))
 
     sys_cont_m = IsingSystem([64, 64])
     init!(sys_cont_m, :random; rng=MersenneTwister(seed))
     push!(results, benchmark_case("MCX ising 64x64", "cont", "mt", seed, BETA_ISING, sys_cont_m,
-                                  MetropolisAlgorithm(MersenneTwister(seed); β=BETA_ISING)))
+                                  MetropolisSampler(MersenneTwister(seed), BoltzmannEnsemble(β=BETA_ISING))))
 
     # Blume-Capel (3-state, crystal field + field term)
     sys_bc = BlumeCapelSystem([48, 48]; J=1.0, D=0.5, h=0.1)
     init!(sys_bc, :random; rng=Xoshiro(2028))
     push!(results, benchmark_case("MCX blume_capel 48x48", "cont", "xoshiro", seed, BETA_BC, sys_bc,
-                                  MetropolisAlgorithm(Xoshiro(seed); β=BETA_BC)))
+                                  MetropolisSampler(Xoshiro(seed), BoltzmannEnsemble(β=BETA_BC))))
 
     report_factors(results)
     RECORD_PATH === nothing || record_results(RECORD_PATH, results)

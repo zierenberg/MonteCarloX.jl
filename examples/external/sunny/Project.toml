@@ -1,3 +1,6 @@
+# Sunny is pinned to a commit on `main`, not a release: the examples use the 0.10 API
+# (`System(crystal, moments, mode; dims=...)`), while the newest registered release, 0.9.2, takes
+# `dims` positionally. Repin to a version bound once 0.10 is registered.
 [deps]
 DelimitedFiles = "8bb1440f-4735-579b-a4ab-409b98df4dab"
 LinearAlgebra = "37e2e46d-f89d-539d-b4ee-838fcccc9c8e"
@@ -13,4 +16,4 @@ Sunny = "2b4a2ac8-8f8b-43e8-abf4-3cb0c45e8736"
 [sources]
 MCXSpins = {path = "../../../MCXSpins"}
 MonteCarloX = {path = "../../.."}
-Sunny = {url = "https://github.com/SunnySuite/Sunny.jl"}
+Sunny = {url = "https://github.com/SunnySuite/Sunny.jl", rev = "cb2e8ce1ce7f3b976c1254d6bc95a29699b0ced7"}

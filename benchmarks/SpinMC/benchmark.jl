@@ -21,7 +21,7 @@ end
 
 quiet(f) = redirect_stdout(() -> redirect_stderr(f, devnull), devnull)
 ns_per_flip(run, nflips; reps=3) = 1e9 * minimum(@elapsed(run()) for _ in 1:reps) / nflips
-mcx_sweep!(sys, alg, n) = (for _ in 1:n; spin_flip!(sys, alg); end)
+mcx_sweep!(sys, sampler, n) = (for _ in 1:n; spin_flip!(sys, sampler); end)
 
 function spinmc_lattice(L)
     uc = UnitCell((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))
@@ -39,13 +39,19 @@ function spinmc_m(T; L=8, therm=2_000, sweeps=5_000)
     return mean(mc.observables.magnetization), SpinMC.std_error(mc.observables.magnetization)
 end
 
-function mcx_heisenberg_m(T; L=8, therm=2_000, sweeps=5_000)
+# The error bar is autocorrelation-corrected, not guessed. `tau_int` here spans two orders of
+# magnitude over the temperature range -- 0.8 at T = 10, ~150 at T = 0.1 -- so the previous
+# `std(ms) / sqrt(length(ms) / 100)`, which assumed tau = 100 everywhere, was ~8x too large at high
+# T and ~2x too small at the lowest, where it also produced a 4.9-sigma disagreement with SpinMC.
+# 20_000 sweeps keeps the effective sample size above ~70 even at T = 0.1 (it was 16 at 5_000).
+function mcx_heisenberg_m(T; L=8, therm=2_000, sweeps=20_000)
     sys = HeisenbergSystem([L, L, L]); N = L^3
     init!(sys, :random, rng=MersenneTwister(3))
-    alg = MetropolisAlgorithm(Xoshiro(4); β=1 / T)
-    mcx_sweep!(sys, alg, therm * N)
-    ms = [(mcx_sweep!(sys, alg, N); sqrt(sum(abs2, magnetization(sys))) / N) for _ in 1:sweeps]
-    return mean(ms), std(ms) / sqrt(length(ms) / 100)
+    sampler = MetropolisSampler(Xoshiro(4), BoltzmannEnsemble(β=1 / T))
+    mcx_sweep!(sys, sampler, therm * N)
+    ms = [(mcx_sweep!(sys, sampler, N); sqrt(sum(abs2, magnetization(sys))) / N) for _ in 1:sweeps]
+    # qualified: SpinMC.jl exports `autocorrelation_time` too, so the bare name is ambiguous
+    return mean(ms), sqrt(2 * MonteCarloX.autocorrelation_time(ms)) * std(ms) / sqrt(length(ms))
 end
 
 function main()
@@ -65,9 +71,9 @@ function main()
         end
         sys = HeisenbergSystem([8, 8, 8])
         init!(sys, :random, rng=MersenneTwister(2))
-        alg = MetropolisAlgorithm(Xoshiro(1); β=1 / T)
-        mcx_sweep!(sys, alg, 200 * N)
-        t_mcx = ns_per_flip(() -> mcx_sweep!(sys, alg, sweeps * N), sweeps * N)
+        sampler = MetropolisSampler(Xoshiro(1), BoltzmannEnsemble(β=1 / T))
+        mcx_sweep!(sys, sampler, 200 * N)
+        t_mcx = ns_per_flip(() -> mcx_sweep!(sys, sampler, sweeps * N), sweeps * N)
         recfactor("SpinMC.jl (Heisenberg 8×8×8)", "T=$T", t_ref, t_mcx)
     end
 end

@@ -6,7 +6,7 @@ include(joinpath(@__DIR__, "..", "defaults.jl"))    #src
 
 # # SIR with Heterogeneous Infectiousness (Lloyd-Smith et al., Nature 2005)
 #
-# Reproduction of Fig. 2a–b via a **contact process** (continuous-time Gillespie
+# Reproduction of Fig. 2a–b via a **contact process** (continuous-time KineticSampler
 # SIR) in the branching-process limit ``S \approx N \gg 1``.
 #
 # Each infector ``i`` draws an individual transmission rate
@@ -28,9 +28,9 @@ using MonteCarloX
 # ## System definition
 #
 # The RNG is stored in the system so that `modify!` draws (random infector
-# removal, new λ) use the same controlled stream as the Gillespie clock.
+# removal, new λ) use the same controlled stream as the KineticSampler clock.
 
-mutable struct SIRHetero <: AbstractSystem
+mutable struct SIRHetero
     rng        :: Xoshiro
     lambdas    :: Vector{Float64}
     sum_lambda :: Float64
@@ -47,9 +47,7 @@ function SIRHetero(rng, R0, k, mu; I0=1)
     return SIRHetero(rng, lambdas, sum(lambdas), mu, P_lambda, rates, I0)
 end
 
-MonteCarloX.event_source(sys::SIRHetero) = sys.rates
-
-function MonteCarloX.modify!(sys::SIRHetero, event::Int, t)
+function apply_sir!(sys::SIRHetero, event::Int, t)
     if event == 1   # recovery: remove a random infector
         idx = rand(sys.rng, 1:sys.I)
         sys.sum_lambda -= sys.lambdas[idx]
@@ -78,12 +76,12 @@ end
 
 function run_trajectory(rng, R0, k, mu, threshold; T_max=100_000.0)
     sys = SIRHetero(rng, R0, k, mu)
-    alg = Gillespie(rng)
+    mcmc = KineticSampler(rng, sys -> sys.rates)
     total = 1
     while true
-        t, event = step!(alg, sys.rates)
-        alg.time > T_max && return sys.I == 0
-        modify!(sys, event, t)
+        t, event = step!(mcmc, sys.rates)
+        time(mcmc) > T_max && return sys.I == 0
+        apply_sir!(sys, event, t)
         event == 2 && (total += 1)
         total >= threshold && return false
     end

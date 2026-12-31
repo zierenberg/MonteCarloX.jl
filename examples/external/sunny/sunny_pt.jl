@@ -14,8 +14,16 @@
 # (append `--rerun` to overwrite the cached results instead of reloading them)
 
 using Random, Statistics, Plots, Printf, DelimitedFiles, Markdown
-using Sunny, MonteCarloX, MCXSpins
+using MonteCarloX, MCXSpins
 import MCXSpins: energy, logdos_exact_ising2D
+
+## Sunny is needed to SIMULATE, never to plot. Gating the import on the same flag as the cache
+## lets the docs build render this page from the cached TSV with no Sunny in its environment --
+## the same arrangement every other heavy example uses.
+rerun = "--rerun" in ARGS || "--reset" in ARGS   #hide
+if rerun                                         #hide
+    using Sunny                                  #hide
+end                                              #hide
 
 SEED = 42
 L = 20
@@ -76,48 +84,51 @@ MCXSpins.energy(s::SunnyIsing) = s.energy
 
 # To match the interface of a native MonteCarloX system, we overload the `spin_flip!` function. The local `sweep!` then mirrors Sunny's built-in; the only difference is the wrapped single-site step (`accept!` + `setspin!` instead of Sunny's inlined Metropolis test).
 
-function MCXSpins.spin_flip!(s::SunnyIsing, alg)
-    site = rand(alg.rng, Sunny.eachsite(s.sys))
+function MCXSpins.spin_flip!(s::SunnyIsing, mcmc)
+    site = rand(mcmc.rng, Sunny.eachsite(s.sys))
     prop = Sunny.propose_flip(s.sys, site)
     ΔE = Sunny.local_energy_change(s.sys, site, prop)
-    if accept!(alg, ΔE)
+    if accept!(mcmc, ΔE)
         Sunny.setspin!(s.sys, prop, site)
         s.energy += ΔE
     end
 end
 
-sweep!(sys, alg, n) = (for _ in 1:n, _ in 1:L^2; spin_flip!(sys, alg); end)
+sweep!(sys, mcmc, n) = (for _ in 1:n, _ in 1:L^2; spin_flip!(sys, mcmc); end)
 
 # Now we can run the same parallel tempering loop as in the Sunny-native example, but with a MonteCarloX algorithm. The `with_parallel` block handles the parallelization and the replica-exchange logic. Here, we explicitly control the loops which gives us access into the systems internal state at each point in time.
 
 function run_pt_bridge(; n_therm=n_therm, n_measure=n_measure)
     t_create = @elapsed begin
         kT_sched = collect(range(kT_min, kT_max, length=n_replicas))
-        systems = [SunnyIsing(L) for _ in 1:n_replicas]
-        pt = ParallelTempering(1 ./ kT_sched; seed=SEED, rng=Xoshiro)
+        backend = init(:threads)
+        chains = [MetropolisSampler(Xoshiro(SEED + r), BoltzmannEnsemble(β = 1 / kT_sched[r]))
+                    for r in distribute(n_replicas, backend)]
+        systems  = [SunnyIsing(L) for _ in distribute(n_replicas, backend)]
+        pt = Population(backend, chains, systems)
         E_hists = [BinnedObject(-2L^2:4:2L^2, 0.0; boundary=ZeroBoundary()) for _ in 1:n_replicas]
     end
     t_run = @elapsed begin
         for _ in 1:(n_therm ÷ exch_interval)
-            with_parallel(pt) do r, alg
-                sweep!(systems[r], alg, exch_interval)
+            with_parallel(pt) do r, sys, mcmc
+                sweep!(sys, mcmc, exch_interval)
             end
-            MonteCarloX.update!(pt, energy.(systems))
+            exchange!(pt, energy)
         end
         for _ in 1:n_measure
             for _ in 1:(measure_interval ÷ exch_interval)
-                with_parallel(pt) do r, alg
-                    sweep!(systems[r], alg, exch_interval)
+                with_parallel(pt) do r, sys, mcmc
+                    sweep!(sys, mcmc, exch_interval)
                 end
-                MonteCarloX.update!(pt, energy.(systems))
+                exchange!(pt, energy)
             end
-            for (r, s) in enumerate(systems)
-                E_hists[index(pt, r)][energy(s)] += 1
+            with_parallel(pt) do r, sys, mcmc
+                E_hists[indices(pt)[r]][energy(sys)] += 1
             end
         end
     end
-    t_wham = @elapsed dos = wham(E_hists, kT_sched, n_iters=10_000)
-    dos, acceptance_rates(pt), (t_create, t_run, t_wham)
+    t_wham = @elapsed dos = wham(E_hists, [BoltzmannEnsemble(β = inv(t)) for t in kT_sched], n_iters=10_000)
+    dos, exchange_statistics(pt).acceptance, (t_create, t_run, t_wham)
 end
 
 # ## 3. Full MCX
@@ -129,32 +140,35 @@ end
 function run_pt_mcx(; n_therm=n_therm, n_measure=n_measure)
     t_create = @elapsed begin
         kT_sched = collect(range(kT_min, kT_max, length=n_replicas))
-        systems = [IsingSystem([L, L]) for _ in 1:n_replicas]
-        pt = ParallelTempering(1 ./ kT_sched; seed=SEED, rng=Xoshiro)
+        backend = init(:threads)
+        chains = [MetropolisSampler(Xoshiro(SEED + r), BoltzmannEnsemble(β = 1 / kT_sched[r]))
+                    for r in distribute(n_replicas, backend)]
+        systems  = [IsingSystem([L, L]) for _ in distribute(n_replicas, backend)]
+        pt = Population(backend, chains, systems)
         E_hists = [BinnedObject(-2L^2:4:2L^2, 0.0; boundary=ZeroBoundary()) for _ in 1:n_replicas]
         for s in systems; init!(s, :up) end
     end
     t_run = @elapsed begin
         for _ in 1:(n_therm ÷ exch_interval)
-            with_parallel(pt) do r, alg
-                sweep!(systems[r], alg, exch_interval)
+            with_parallel(pt) do r, sys, mcmc
+                sweep!(sys, mcmc, exch_interval)
             end
-            MonteCarloX.update!(pt, energy.(systems))
+            exchange!(pt, energy)
         end
         for _ in 1:n_measure
             for _ in 1:(measure_interval ÷ exch_interval)
-                with_parallel(pt) do r, alg
-                    sweep!(systems[r], alg, exch_interval)
+                with_parallel(pt) do r, sys, mcmc
+                    sweep!(sys, mcmc, exch_interval)
                 end
-                MonteCarloX.update!(pt, energy.(systems))
+                exchange!(pt, energy)
             end
-            for (r, s) in enumerate(systems)
-                E_hists[index(pt, r)][energy(s)] += 1
+            with_parallel(pt) do r, sys, mcmc
+                E_hists[indices(pt)[r]][energy(sys)] += 1
             end
         end
     end
-    t_wham = @elapsed dos = wham(E_hists, kT_sched, n_iters=10_000)
-    dos, acceptance_rates(pt), (t_create, t_run, t_wham)
+    t_wham = @elapsed dos = wham(E_hists, [BoltzmannEnsemble(β = inv(t)) for t in kT_sched], n_iters=10_000)
+    dos, exchange_statistics(pt).acceptance, (t_create, t_run, t_wham)
 end
 
 # ## 4. Comparison
@@ -167,7 +181,6 @@ end
 datadir     = get(ENV, "MCX_EXAMPLE_DATA", normpath(joinpath(@__DIR__, "..", "..", "..", "docs", "src", "data")))  #hide
 dos_file    = joinpath(datadir, "sunny_pt_L$(L)_dos.tsv")     #hide
 timing_file = joinpath(datadir, "sunny_pt_L$(L)_timing.tsv")  #hide
-rerun       = "--rerun" in ARGS || "--reset" in ARGS  # pass --rerun to overwrite the cached results  #hide
 
 ## Restrict each ln-DoS to the common energy window and anchor it to zero at the lowest      #hide
 ## sampled energy (the Beale convention); `Emax` optionally caps the upper energy.            #hide
@@ -254,5 +267,4 @@ for j in 2:size(dosdata, 2)                                                     
     plot!(plt, E, dosdata[:, j]; label=doshdr[j], lw=2,                                         #hide
           ls=(doshdr[j] == "exact" ? :dash : :solid), lc=(doshdr[j] == "exact" ? :black : :auto))  #hide
 end                                                                                             #hide
-savefig(plt, joinpath(@__DIR__, "sunny_pt_dos.png"))                                            #hide
 plt                                                                                             #hide

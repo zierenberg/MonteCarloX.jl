@@ -17,7 +17,7 @@ using MonteCarloX
 
 # ## System definition
 
-mutable struct BirthDeathProcess <: AbstractSystem
+mutable struct BirthDeathProcess
     N  :: Int
     λ  :: Float64
     μ  :: Float64
@@ -27,9 +27,7 @@ mutable struct BirthDeathProcess <: AbstractSystem
     end
 end
 
-MonteCarloX.event_source(sys::BirthDeathProcess) = sys.rates
-
-function MonteCarloX.modify!(sys::BirthDeathProcess, event::Int, t)
+function birth_death!(sys::BirthDeathProcess, event::Int, t)
     event == 1 ? (sys.N += 1) : (sys.N -= 1)
     sys.rates[1] = sys.λ * sys.N   ## update in place — src reference stays valid
     sys.rates[2] = sys.μ * sys.N
@@ -46,22 +44,22 @@ nothing #hide
 # all rates vanish (extinction: ``N = 0``).
 
 sys = BirthDeathProcess(10, 0.42, 0.40)
-alg = Gillespie(Xoshiro(42))
+kmc = KineticSampler(Xoshiro(42), sys -> sys.rates)
 T   = 100.0
 
-measurements = Measurements(
-    [:population => (s -> s.N) => Float64[]],
+measurements = Measurements((population = (s -> s.N),),
     collect(0.0:0.5:T),
 )
-measure!(measurements, sys, alg.time)
+measure!(measurements, sys, time(kmc))
 
-advance!(alg, sys, T;
+advance!(kmc, sys, T;
+    modify! = birth_death!,
     observe! = (sys, event, t) -> measure!(measurements, sys, t),
 )
 
 pop = measurements[:population].data
 println("Final population : $(sys.N)")
-println("Total events     : $(alg.steps)")
+println("Total events     : $(kmc.steps)")
 println("Mean population  : $(round(mean(pop); digits=2))")
 
 plot(collect(0.0:0.5:T)[1:length(pop)], pop; lw=2, label="λ=0.42, μ=0.40",
@@ -76,13 +74,13 @@ plot(collect(0.0:0.5:T)[1:length(pop)], pop; lw=2, label="λ=0.42, μ=0.40",
 
 function run_birth_death(N0, λ, μ, T; seed=1)
     sys  = BirthDeathProcess(N0, λ, μ)
-    alg  = Gillespie(Xoshiro(seed))
-    meas = Measurements(
-        [:N => (s -> s.N) => Float64[]],
+    kmc  = KineticSampler(Xoshiro(seed), sys -> sys.rates)
+    meas = Measurements((N = (s -> s.N),),
         collect(0.0:0.5:T),
     )
-    measure!(meas, sys, alg.time)
-    advance!(alg, sys, T;
+    measure!(meas, sys, time(kmc))
+    advance!(kmc, sys, T;
+        modify! = birth_death!,
         observe! = (sys, event, t) -> measure!(meas, sys, t),
     )
     measure!(meas, sys, T)

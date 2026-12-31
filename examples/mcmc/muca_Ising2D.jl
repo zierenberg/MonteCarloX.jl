@@ -20,29 +20,29 @@ L      = 8
 n_iter = 10
 nothing # hide
 
-# Each iteration thermalizes, records a histogram over the visited energies, and
+# Each iteration thermalizes, records a histogram over the sampled energies, and
 # refines the log-weights toward a flat histogram — keeping every iteration's
 # histogram and weights so we can watch the convergence.
 # One sweep is one attempted flip per site; the function barrier keeps the hot loop
 # specialized (14× faster than looping in global scope).
-sweep!(sys, alg, n_sweeps) =
-    (for _ in 1:n_sweeps, _ in 1:length(sys.spins); spin_flip!(sys, alg); end)
+sweep!(sys, mcmc, n_sweeps) =
+    (for _ in 1:n_sweeps, _ in 1:length(sys.spins); spin_flip!(sys, mcmc); end)
 
 if rerun || !isfile(lw_file)                                    # hide
-E   = get_centers(logdos_exact_ising2D(L))
+E   = centers(logdos_exact_ising2D(L))
 sys = IsingSystem([L, L])
 init!(sys, :random, rng = Xoshiro(1000))
-alg = MulticanonicalAlgorithm(Xoshiro(1000), E)
+mcmc = MetropolisSampler(Xoshiro(1000), MulticanonicalEnsemble(E))
 
 W = zeros(length(E), n_iter)     # log-weights after each iteration
 H = zeros(length(E), n_iter)     # recorded histogram of each iteration
 for it in 1:n_iter
-    sweep!(sys, alg, 1_000)
-    reset!(alg)
-    sweep!(sys, alg, 100_000)
-    update_logweight!(ensemble(alg); mode = :simple)
-    W[:, it] = ensemble(alg).logweight.values
-    H[:, it] = ensemble(alg).histogram.values
+    sweep!(sys, mcmc, 1_000)
+    reset!(mcmc)
+    sweep!(sys, mcmc, 100_000)
+    adapt!(logweight(mcmc); mode = :simple)
+    W[:, it] = values(logweight(mcmc))
+    H[:, it] = Histogram(mcmc).weights
 end
 
 header = permutedims(["E"; ["iter$(it)" for it in 1:n_iter]])   # hide
@@ -60,11 +60,11 @@ nothing # hide
 # The estimated log density of states is ``-\log W(E)`` (anchored at ``E=0``),
 # compared against the exact result; the error per iteration measures convergence.
 exact  = logdos_exact_ising2D(L)
-exact.values .-= exact[0]
-finite = isfinite.(exact.values)
+values(exact) .-= exact[0]
+finite = isfinite.(values(exact))
 i0     = findfirst(==(0.0), E)
 logg(w) = (g = -w; g .-= g[i0]; g[.!finite] .= NaN; g)
-rmse(w) = sqrt(mean((logg(w)[finite] .- exact.values[finite]) .^ 2))
+rmse(w) = sqrt(mean((logg(w)[finite] .- values(exact)[finite]) .^ 2))
 nothing # hide
 
 # Over the iterations the histograms flatten (left), the estimated log-DOS
@@ -80,7 +80,7 @@ p2 = plot(xlabel = "E", ylabel = "log g(E)", title = "estimated DOS", legend = f
 for it in 1:n_iter
     plot!(p2, E, logg(W[:, it]); lw = 2, color = cols[it])
 end
-plot!(p2, E, exact.values; lw = 2, color = :black, ls = :dash)
+plot!(p2, E, values(exact); lw = 2, color = :black, ls = :dash)
 
 p3 = scatter(1:n_iter, [rmse(W[:, it]) for it in 1:n_iter];
              xlabel = "iteration", ylabel = "RMSE", title = "convergence",
@@ -95,7 +95,7 @@ plot(p1, p2, p3; layout = (1, 3), size = (1100, 300), margin = 4Plots.mm)
 # each iteration, refine the shared weights on the root, and broadcast them back. With `n`
 # replicas each doing `1/n` of
 # the sweeps, an iteration finishes in a fraction of the wall time — and converges to the
-# *same* density of states. `ParallelMulticanonical` wraps this over a backend; only the
+# *same* density of states. A `Population` wraps this over a backend; only the
 # backend (and, on a cluster, the communication) changes. Both variants below reuse the same
 # `L`, `n_iter`, `E`, and `sweep!` as the serial run, and cache their per-iteration weights so
 # the single-process docs build can reload and compare them.
@@ -107,27 +107,27 @@ plot(p1, p2, p3; layout = (1, 3), size = (1100, 300), margin = 4Plots.mm)
 
 threads_file = joinpath(datadir, "muca_Ising2D_threads.tsv")       # hide
 tsv_header   = permutedims(["E"; ["iter$(it)" for it in 1:n_iter]]) # hide
-E_bins       = get_centers(logdos_exact_ising2D(L))                 # hide
+E_bins       = centers(logdos_exact_ising2D(L))                 # hide
 if Threads.nthreads() > 1 && (rerun || !isfile(threads_file))      # hide
-backend = init(:threads)                                # one replica per thread
-algs    = [MulticanonicalAlgorithm(Xoshiro(1000 + i), E_bins) for i in 1:size(backend)]
-pmuca   = ParallelMulticanonical(backend, algs)
-systems = [IsingSystem([L, L]) for _ in 1:size(backend)]
-for i in 1:size(backend); init!(systems[i], :random; rng = algs[i].rng); end
+backend  = init(:threads)
+nreplicas = size(backend)                              # one replica per worker, our choice
+chains = [MetropolisSampler(Xoshiro(1000 + i), MulticanonicalEnsemble(E_bins))
+            for i in distribute(nreplicas, backend)]
+sys_list = [init!(IsingSystem([L, L]), :random; rng = mcmc.rng) for mcmc in chains]
+pop      = Population(backend, chains, sys_list)
 
 W_par = zeros(length(E_bins), n_iter)
 for it in 1:n_iter
-    Threads.@threads for i in 1:size(pmuca)               # replicas run concurrently
-        alg, sys = algorithm(pmuca, i), systems[i]
-        sweep!(sys, alg, 1_000); reset!(alg)
-        sweep!(sys, alg, 100_000 ÷ size(pmuca))           # each thread: 1/n of the sweeps
+    with_parallel(pop) do i, sys, mcmc                     # replicas run concurrently
+        sweep!(sys, mcmc, 1_000); reset!(mcmc)
+        sweep!(sys, mcmc, 100_000 ÷ size(pop))             # each member: 1/n of the sweeps
     end
-    merge_histograms!(pmuca)                              # collect histograms on the root
-    on_root(pmuca) do
-        update_logweight!(ensemble(algorithm(pmuca, 1)); mode = :simple)
-        W_par[:, it] = ensemble(algorithm(pmuca, 1)).logweight.values
+    merge_statistics!(pop)                                # collect histograms on the root
+    on_root(pop) do i, sys, mcmc
+        adapt!(logweight(mcmc); mode = :simple)
+        W_par[:, it] = values(logweight(mcmc))
     end
-    distribute_logweight!(pmuca)                          # broadcast refined weights back
+    distribute_logweight!(pop)                            # broadcast refined weights back
 end
 writedlm(threads_file, [tsv_header; hcat(E_bins, W_par)], '\t')    # hide
 end                                                                # hide
@@ -142,23 +142,27 @@ nothing # hide
 
 mpi_file = joinpath(datadir, "muca_Ising2D_mpi.tsv")               # hide
 if get(ENV, "MCX_MPI", "0") == "1" && (rerun || !isfile(mpi_file)) # hide
-backend = init(:MPI)                                      # one rank per replica
-alg     = MulticanonicalAlgorithm(Xoshiro(1000 + rank(backend)), E_bins)
-pmuca   = ParallelMulticanonical(backend, alg)
-sys     = IsingSystem([L, L]); init!(sys, :random; rng = alg.rng)
+backend  = init(:MPI)
+nreplicas = size(backend) # here we choose nreplicas=size(backend) so each rank has one replica
+chains = [MetropolisSampler(Xoshiro(1000 + i - 1), MulticanonicalEnsemble(E_bins))
+            for i in distribute(nreplicas, backend)]
+sys_list = [init!(IsingSystem([L, L]), :random; rng = mcmc.rng) for mcmc in chains]
+pop      = Population(backend, chains, sys_list)
 
 W_par = zeros(length(E_bins), n_iter)
 for it in 1:n_iter
-    sweep!(sys, alg, 1_000); reset!(alg)
-    sweep!(sys, alg, 100_000 ÷ size(pmuca))               # each rank: 1/n of the sweeps
-    merge_histograms!(pmuca)                              # MPI reduction to the root
-    on_root(pmuca) do
-        update_logweight!(ensemble(alg); mode = :simple)
-        W_par[:, it] = ensemble(alg).logweight.values
+    with_parallel(pop) do i, sys, mcmc                     # one member on this rank
+        sweep!(sys, mcmc, 1_000); reset!(mcmc)
+        sweep!(sys, mcmc, 100_000 ÷ size(pop))             # each member: 1/n of the sweeps
     end
-    distribute_logweight!(pmuca)                          # MPI broadcast
+    merge_statistics!(pop)                                # MPI reduction to the root
+    on_root(pop) do i, sys, mcmc
+        adapt!(logweight(mcmc); mode = :simple)
+        W_par[:, it] = values(logweight(mcmc))
+    end
+    distribute_logweight!(pop)                            # MPI broadcast
 end
-on_root(pmuca) do; writedlm(mpi_file, [tsv_header; hcat(E_bins, W_par)], '\t'); end   # hide
+on_root(pop) do i, sys, mcmc; writedlm(mpi_file, [tsv_header; hcat(E_bins, W_par)], '\t'); end   # hide
 finalize!(backend)
 end                                                                # hide
 nothing # hide

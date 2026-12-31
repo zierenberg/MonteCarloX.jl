@@ -6,9 +6,9 @@
 [![codecov](https://codecov.io/gh/zierenberg/MonteCarloX.jl/branch/main/graph/badge.svg?token=FUn6qFnsSN)](https://codecov.io/gh/zierenberg/MonteCarloX.jl)
 
 MonteCarloX.jl is a modular Monte Carlo framework in Julia.
-It separates the sampling algorithm from the system under study:
-the user defines the system state and proposes changes; MonteCarloX provides the acceptance criterion.
-Because the algorithm is independent of the model, every simulation becomes a template — replacing the system yields a new application without modifying the algorithmic loop.
+Its three core concepts are **targets**, **samplers**, and **populations**. Together they specify
+model-agnostic algorithms. A simulation arises by binding such an algorithm to a concrete system
+and executing the corresponding flow.
 
 Companion packages can encapsulate entire model families (e.g., `MCXSpins` for Ising and Blume-Capel models), providing system definitions, update rules, and observables out of the box.
 
@@ -20,35 +20,47 @@ The user defines the state, the proposal, and the log-weight; MonteCarloX decide
 ```julia
 using Random, MonteCarloX
 
-rng = Xoshiro(42)
+# Problem-specific: proposal and target distribution
+propose(rng, x) = x + 0.5 * randn(rng)
+logtarget(x) = -0.5 * x^2
 
-# Problem-specific: state, proposal, and target distribution
-x = 0.0
-propose(x) = x + 0.5 * randn(rng)
-logweight(x) = -0.5 * x^2
-
-# Algorithm (reusable across any system with a log-weight)
-alg = Metropolis(rng, logweight)
-
-# Simulation loop
-for step in 1:100_000
-    x_new = propose(x)
-    if accept!(alg, x_new, x)    # MonteCarloX decides
-        x = x_new
+function run(n = 100_000)
+    rng = Xoshiro(42)
+    mcmc = MetropolisSampler(rng, logtarget)   # configured Metropolis algorithm
+    x, chain = 0.0, Float64[]
+    for _ in 1:n
+        x_new = propose(rng, x)
+        if accept!(mcmc, x => x_new)           # algorithm decides
+            x = x_new
+        end
+        push!(chain, x)                        # record, accepted or not
     end
+    return chain, acceptance_rate(mcmc)
 end
 ```
 
-Replace `x` with a spin configuration, a parameter vector, or any other state —
-the algorithm and the loop remain the same.
-Swap `Metropolis` for `Multicanonical` or `WangLandau` and only the acceptance criterion changes.
+Replace `x` with a spin configuration, a parameter vector, or any other state. The algorithm
+stays model-agnostic; the system-specific proposal and state-change operations change. The simulation
+flow also follows the algorithm family: accept algorithms propose and decide, select algorithms
+choose candidates, kinetic algorithms select events and waiting times, and population
+algorithms coordinate member simulations.
 
 ## Algorithms
 
-- **Importance sampling**: `Metropolis`, `Glauber`, `HeatBath` — accept/reject based on a log-weight ratio.
-- **Flat-histogram methods**: `Multicanonical`, `WangLandau` — iteratively adapt weights for uniform sampling over an order parameter.
-- **Extended-ensemble methods**: `ParallelTempering`, `ReplicaExchange` — exchange configurations across parameters to overcome free-energy barriers.
-- **Continuous-time sampling**: `Gillespie` — exact stochastic simulation via event rates.
+A target specifies what is sampled, a sampler makes a draw or decision, and a population
+optionally coordinates several targets and samplers. These concepts specify algorithms without
+encoding the user's system.
+
+- **Targets**: fixed log-weights (`BoltzmannEnsemble`, any callable) or adaptive ones
+  (`MulticanonicalEnsemble`, `WangLandauEnsemble`, `SAMCEnsemble`) that learn a flat histogram
+  over an order parameter.
+- **Samplers**: `MetropolisSampler`, `GlauberSampler` (accept/reject on a log-weight ratio),
+  `GibbsSampler`, `HeatBathSampler` (draw from a conditional), `Gillespie` (continuous time
+  from event rates), `ImportanceSampling` / `RejectionSampling` (independent draws).
+- **Population coordination**: `Population` plus `exchange!` for parallel tempering and related
+  coordinated algorithms — no separate type is required for every named method.
+- The named methods these compose into are listed in the
+  [algorithm catalogue](https://zierenberg.github.io/MonteCarloX.jl/dev/algorithms/catalogue/).
 
 ## Application domains
 

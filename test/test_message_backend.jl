@@ -3,41 +3,35 @@ using Test
 using MPI
 
 function test_parallel_backends()
-    pass = true
-
-    # ThreadsBackend
-    tb = ThreadsBackend(4)
-    pass &= check(rank(tb) == 0, "ThreadsBackend rank == 0\n")
-    pass &= check(size(tb) == 4, "ThreadsBackend size == 4\n")
-    pass &= check(is_root(tb), "ThreadsBackend is_root\n")
-
-    tb_default = ThreadsBackend()
-    pass &= check(size(tb_default) == Threads.nthreads(), "ThreadsBackend default size\n")
+    # ThreadsBackend: a worker count, never a member count
+    tb = ThreadsBackend()
+    @test rank(tb) == 0
+    @test size(tb) == Threads.nthreads()
+    @test is_root(tb)
 
     # MPIBackend
     MPI.Initialized() || MPI.Init()
     mb = MPIBackend(MPI.COMM_WORLD)
-    pass &= check(rank(mb) == MPI.Comm_rank(MPI.COMM_WORLD), "MPIBackend rank\n")
-    pass &= check(size(mb) == MPI.Comm_size(MPI.COMM_WORLD), "MPIBackend size\n")
-    pass &= check(mb.root == 0, "MPIBackend default root == 0\n")
-    pass &= check(is_root(mb), "MPIBackend is_root (single process)\n")
+    @test rank(mb) == MPI.Comm_rank(MPI.COMM_WORLD)
+    @test size(mb) == MPI.Comm_size(MPI.COMM_WORLD)
+    @test mb.root == 0
+    @test is_root(mb)
 
     mb_root = MPIBackend(MPI.COMM_WORLD; root=0)
-    pass &= check(mb_root.root == 0, "MPIBackend explicit root\n")
+    @test mb_root.root == 0
 
     # init convenience
-    pass &= check(init(:MPI) isa MPIBackend, "init(:MPI)\n")
-    pass &= check(init(:threads) isa ThreadsBackend, "init(:threads)\n")
-    pass &= check(init(:threads; nthreads=2) isa ThreadsBackend, "init(:threads; nthreads=2)\n")
-    pass &= check(size(init(:threads; nthreads=2)) == 2, "init(:threads) size\n")
+    @test init(:MPI) isa MPIBackend
+    @test init(:threads) isa ThreadsBackend
     @test_throws ArgumentError init(:unknown_backend)
+    # The member count belongs to the Population now, so a thread/member keyword is an error
+    # rather than something silently ignored.
+    @test_throws ArgumentError init(:threads; nthreads=2)
 
     # finalize! is safe to call on ThreadsBackend
-    pass &= check(finalize!(tb) === nothing, "finalize! ThreadsBackend\n")
-
-    return pass
+    @test finalize!(tb) === nothing
 end
 
 @testset "Parallel backends" begin
-    @test test_parallel_backends()
+    test_parallel_backends()
 end

@@ -18,7 +18,7 @@ MonteCarloX = {path = ".."}
 [compat]
 DelimitedFiles = "1.9.1"
 Graphs = "1"
-MonteCarloX = "≥ 0.2"
+MonteCarloX = "≥ 0.4"
 Random = "1.11.0"
 StaticArrays = "1"
 julia = "1"

@@ -98,7 +98,7 @@ Could add guard clauses or restrict dispatch:
 
 ```julia
 # Option: guard clause (simplest)
-function slither!(sys::LatticePolymer, alg)
+function slither!(sys::LatticePolymer, sampler)
     polymer_length(sys, 1) == 1 && return nothing  # no-op for lattice gas
     ...
 end

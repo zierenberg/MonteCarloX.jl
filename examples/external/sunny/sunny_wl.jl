@@ -13,8 +13,16 @@
 # (append `--rerun` to overwrite the cached results instead of reloading them)
 
 using Random, Statistics, Plots, Printf, DelimitedFiles, Markdown
-using Sunny, MonteCarloX, MCXSpins
+using MonteCarloX, MCXSpins
 import MCXSpins: logdos_exact_ising2D
+
+## Sunny is needed to SIMULATE, never to plot. Gating the import on the same flag as the cache
+## lets the docs build render this page from the cached TSV with no Sunny in its environment --
+## the same arrangement every other heavy example uses.
+rerun = "--rerun" in ARGS || "--reset" in ARGS   #hide
+if rerun                                         #hide
+    using Sunny                                  #hide
+end                                              #hide
 
 SEED = 42
 L = 20
@@ -51,7 +59,7 @@ end
 #
 # We wrap a Sunny system so it satisfies the MCX system interface (`energy` + `spin_flip!`), then
 # drive it with MCX's Wang-Landau. Because Wang-Landau bins on energy, the single-site step passes
-# the absolute pair `accept!(alg, E_new, E_old)` rather than just `ΔE`.
+# the absolute pair `accept!(mcmc, E_old => E_new)` rather than just `ΔE`.
 # Notice this is identical to the parallel-tempering example so only has to be implemented once to give access to all algorithms in MCX.
 
 mutable struct SunnyIsing{S}
@@ -68,11 +76,11 @@ function SunnyIsing(L::Int)
 end
 MCXSpins.energy(s::SunnyIsing) = s.energy
 
-function MCXSpins.spin_flip!(s::SunnyIsing, alg)
-    site = rand(alg.rng, Sunny.eachsite(s.sys))
+function MCXSpins.spin_flip!(s::SunnyIsing, mcmc)
+    site = rand(mcmc.rng, Sunny.eachsite(s.sys))
     prop = Sunny.propose_flip(s.sys, site)
     ΔE = Sunny.local_energy_change(s.sys, site, prop)
-    if accept!(alg, s.energy + ΔE, s.energy)
+    if accept!(mcmc, s.energy => s.energy + ΔE)
         Sunny.setspin!(s.sys, prop, site)
         s.energy += ΔE
     end
@@ -80,23 +88,26 @@ end
 
 # Shared MCX pieces: a local sweep, the flatness test, and the ln-g readout. Notice here the energy is not normalized per site, so the histogram is binned on the integer spectrum of the 2D Ising model.
 
-sweep!(sys, alg, n) = (for _ in 1:n, _ in 1:L^2; spin_flip!(sys, alg); end)
-isflat(alg) = flatness(ensemble(alg).histogram, -2L^2, 2L^2; criterion=:mean_over_min) <= 1/flatness_threshold
+sweep!(sys, mcmc, n) = (for _ in 1:n, _ in 1:L^2; spin_flip!(sys, mcmc); end)
+# Measured over the bins reached so far, which is what `Sunny.check_flat` does — parity matters
+# here, the point of the example being a like-for-like comparison. `flatness(mcmc)` on its own
+# would count the unreachable energies of the integer Ising spectrum and never pass.
+isflat(mcmc) = flatness(Histogram(mcmc).weights[sampled(logweight(mcmc))]; criterion=:mean_over_min) <=
+               1/flatness_threshold
 
 function run_wl_bridge()
     sys = SunnyIsing(L)
-    alg = WangLandauAlgorithm(Xoshiro(SEED), -2L^2:4:2L^2)
+    mcmc = MetropolisSampler(Xoshiro(SEED), WangLandauEnsemble(-2L^2:4:2L^2))
     for it in 1:n_iters
         for _ in 1:max_hchecks_per_iter
-            sweep!(sys, alg, nsweeps_per_check)
-            isflat(alg) && break
+            sweep!(sys, mcmc, nsweeps_per_check)
+            isflat(mcmc) && break
         end
-        update_logweight!(ensemble(alg))
-        it < n_iters && reset!(alg)
+        adapt!(logweight(mcmc))
+        it < n_iters && reset!(mcmc)
     end
-    ens = ensemble(alg)
-    sampled = ens.histogram.values .> 0
-    get_centers(ens.logweight)[sampled], -ens.logweight.values[sampled]
+    seen = sampled(logweight(mcmc))
+    return centers(logweight(mcmc))[seen], -values(logweight(mcmc))[seen]
 end
 
 # ## 3. Full MCX
@@ -107,18 +118,17 @@ end
 function run_wl_mcx()
     sys = IsingSystem([L, L])
     init!(sys, :up)
-    alg = WangLandauAlgorithm(Xoshiro(SEED), -2L^2:4:2L^2)
+    mcmc = MetropolisSampler(Xoshiro(SEED), WangLandauEnsemble(-2L^2:4:2L^2))
     for it in 1:n_iters
         for _ in 1:max_hchecks_per_iter
-            sweep!(sys, alg, nsweeps_per_check)
-            isflat(alg) && break
+            sweep!(sys, mcmc, nsweeps_per_check)
+            isflat(mcmc) && break
         end
-        update_logweight!(ensemble(alg))
-        it < n_iters && reset!(alg)
+        adapt!(logweight(mcmc))
+        it < n_iters && reset!(mcmc)
     end
-    ens = ensemble(alg)
-    sampled = ens.histogram.values .> 0
-    get_centers(ens.logweight)[sampled], -ens.logweight.values[sampled]
+    seen = sampled(logweight(mcmc))
+    return centers(logweight(mcmc))[seen], -values(logweight(mcmc))[seen]
 end
 
 # ## 4. Comparison
@@ -130,7 +140,6 @@ end
 datadir     = get(ENV, "MCX_EXAMPLE_DATA", normpath(joinpath(@__DIR__, "..", "..", "..", "docs", "src", "data")))  #hide
 dos_file    = joinpath(datadir, "sunny_wl_L$(L)_dos.tsv")     #hide
 timing_file = joinpath(datadir, "sunny_wl_L$(L)_timing.tsv")  #hide
-rerun       = "--rerun" in ARGS || "--reset" in ARGS  # pass --rerun to overwrite the cached results  #hide
 
 ## Restrict each ln-DoS to the common energy window and anchor it to zero at the E=0 bin (the   #hide
 ## peak of the density), so every curve runs negative; `Emax` optionally caps the upper energy. #hide
@@ -205,5 +214,4 @@ for j in 2:size(dosdata, 2)                                                     
     plot!(plt, E, dosdata[:, j]; label=doshdr[j], lw=2,                                         #hide
           ls=(doshdr[j] == "exact" ? :dash : :solid), lc=(doshdr[j] == "exact" ? :black : :auto))  #hide
 end                                                                                             #hide
-savefig(plt, joinpath(@__DIR__, "sunny_wl_dos.png"))                                            #hide
 plt                                                                                             #hide

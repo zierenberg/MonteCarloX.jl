@@ -14,7 +14,7 @@ using MonteCarloX
 
 # ## System definition
 
-mutable struct SIR{D<:AbstractFloat} <: AbstractSystem
+mutable struct SIR{D<:AbstractFloat}
     lambda::D
     mu::D
     epsilon::D
@@ -29,9 +29,9 @@ function SIR(lambda, mu, epsilon, S0::Int, I0::Int, R0::Int)
     return SIR(lambda, mu, epsilon, N, S0, I0, R0)
 end
 
-MonteCarloX.event_source(sys::SIR) = [sys.mu * sys.I, sys.lambda * sys.I * sys.S/sys.N + sys.epsilon]
+sir_rates(sys::SIR) = [sys.mu * sys.I, sys.lambda * sys.I * sys.S/sys.N + sys.epsilon]
 
-function MonteCarloX.modify!(sys::SIR, event::Int, t)
+function apply_sir!(sys::SIR, event::Int, t)
     if event == 1
         sys.I -= 1
         sys.R += 1
@@ -66,8 +66,8 @@ function muca_iteration!(hist, logW, sys, t, num_updates; updates_therm=1000, se
         sys.I = sys.I
         sys.R = 0
         
-        alg = Gillespie(MersenneTwister(seed_dynamics + i))
-        advance!(alg, sys, t)
+        mcmc = KineticSampler(MersenneTwister(seed_dynamics + i), sir_rates)
+        advance!(mcmc, sys, t; modify! = apply_sir!)
         
         new_I = sys.I
         

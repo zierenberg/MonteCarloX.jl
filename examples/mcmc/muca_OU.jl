@@ -88,21 +88,21 @@ end
 
 x_T(sys::OUTrajectory) = sys.xs[end]
 
-function update!(sys::OUTrajectory, alg::AbstractMarkovChainMonteCarlo; δ = 0.5)
-    idx    = rand(alg.rng, 1:length(sys.dWs))
+function update!(sys::OUTrajectory, mcmc::AbstractMarkovChainSampler; δ = 0.5)
+    idx    = rand(mcmc.rng, 1:length(sys.dWs))
     dW_old = sys.dWs[idx]
-    dW_new = dW_old + δ * (2 * rand(alg.rng) - 1)
-    if rand(alg.rng) < exp(sys.logpdf_dW(dW_new) - sys.logpdf_dW(dW_old))   # accept under prior first
+    dW_new = dW_old + δ * (2 * rand(mcmc.rng) - 1)
+    if rand(mcmc.rng) < exp(sys.logpdf_dW(dW_new) - sys.logpdf_dW(dW_old))   # accept under prior first
         sys.tmp_xs[idx:end]  .= sys.xs[idx:end]
         sys.tmp_dWs[idx:end] .= sys.dWs[idx:end]
         sys.dWs[idx] = dW_new
         integrate!(sys, idx:length(sys.xs))
-        if !accept!(alg, sys.xs[end], sys.tmp_xs[end])
+        if !accept!(mcmc, sys.tmp_xs[end] => sys.xs[end])
             sys.xs[idx:end]  .= sys.tmp_xs[idx:end]
             sys.dWs[idx:end] .= sys.tmp_dWs[idx:end]
         end
     else
-        alg.steps += 1
+        mcmc.steps += 1
     end
 end
 nothing #hide
@@ -113,7 +113,7 @@ nothing #hide
 # once and cache the trajectories, time series and distributions; a docs build only
 # reloads. **Direct sampling** draws independent terminal values. **Biased Metropolis**
 # tilts by ``e^{\beta x(T)}`` to reach the tails. **Multicanonical** sampling learns
-# flat weights so the whole support is visited uniformly.
+# flat weights so the whole support is sampled uniformly.
 
 if rerun || !isfile(dist_file)                                 # hide
 ## single reference trajectory
@@ -127,14 +127,14 @@ dist_direct = normalize(fit(Histogram, direct_samples, bins_T); mode = :pdf).wei
 ## biased Metropolis at several β — keep the x(T) time series, histogram, final trajectory
 function run_metropolis(β)
     sys  = OUTrajectory(Xoshiro(123); x0 = x0, μ = μ, D = D, θ = θ, dt = dt, T = T)
-    alg  = MetropolisAlgorithm(Xoshiro(42); β = β)
-    meas_ts   = Measurements([:x_T => x_T => Float64[]], interval = 100)
-    meas_hist = Measurements([:x_T => x_T => fit(Histogram, [], bins_T)], interval = 1)
-    for _ in 1:n_therm; update!(sys, alg); end
-    for i in 1:n_metro
-        update!(sys, alg)
-        measure!(meas_hist, sys, i)
-        measure!(meas_ts, sys, i)
+    mcmc  = MetropolisSampler(Xoshiro(42), BoltzmannEnsemble(β = β))
+    meas_ts   = Measurements((x_T = x_T,); interval = 100)
+    meas_hist = Measurements((x_T = x_T => fit(Histogram, [], bins_T),))
+    for _ in 1:n_therm; update!(sys, mcmc); end
+    for i in 1:n_metro                               # `step` is Base.step here (bin width)
+        update!(sys, mcmc)
+        measure!(meas_hist, sys)                         # every step
+        measure!(meas_ts, sys, i)                    # every 100th: the interval needs a clock
     end
     return meas_ts[:x_T].data, density(meas_hist[:x_T].data.weights), sys
 end
@@ -143,41 +143,42 @@ ts_series = hcat((m[1] for m in metro)...)          # x(T) time series per β
 is_dists  = [m[2] for m in metro]                    # biased terminal densities
 
 ## function barriers for the hot loops: one "sweep" = one trajectory update
-sweep!(sys, alg, n; kwargs...) = (for _ in 1:n; update!(sys, alg; kwargs...); end)
-function measured_sweeps!(sys, alg, meas, n)
-    for i in 1:n
-        update!(sys, alg)
-        measure!(meas, sys, i)
+sweep!(sys, mcmc, n; kwargs...) = (for _ in 1:n; update!(sys, mcmc; kwargs...); end)
+function measured_sweeps!(sys, mcmc, meas, n)
+    for _ in 1:n
+        update!(sys, mcmc)
+        measure!(meas, sys)
     end
 end
 
 ## multicanonical with flat weights
 sys_muca0 = OUTrajectory(Xoshiro(123); x0 = x0, μ = μ, D = D, θ = θ, dt = dt, T = T)
-alg_muca0 = MulticanonicalAlgorithm(Xoshiro(100), BinnedObject(bins_T, 0.0))
-meas_muca0 = Measurements([:x_T => x_T => fit(Histogram, [], bins_T)], interval = 1)
-sweep!(sys_muca0, alg_muca0, n_therm)
-measured_sweeps!(sys_muca0, alg_muca0, meas_muca0, n_muca)
+mcmc_muca0 = MetropolisSampler(Xoshiro(100), MulticanonicalEnsemble(bins_T))
+meas_muca0 = Measurements((x_T = x_T => fit(Histogram, [], bins_T),))
+sweep!(sys_muca0, mcmc_muca0, n_therm)
+measured_sweeps!(sys_muca0, mcmc_muca0, meas_muca0, n_muca)
 dist_flat = density(meas_muca0[:x_T].data.weights)
 
 ## multicanonical iteration
 sys_iter = OUTrajectory(Xoshiro(42); x0 = x0, μ = μ, D = D, θ = θ, dt = dt, T = T)
-alg_iter = MulticanonicalAlgorithm(Xoshiro(42), BinnedObject(bins_T, 0.0))
+mcmc_iter = MetropolisSampler(Xoshiro(42), MulticanonicalEnsemble(bins_T))
 x_left  = first(bins_T) + std_T
 x_right = last(bins_T)  - std_T
-cs      = get_centers(logweight(alg_iter))
+cs      = centers(logweight(mcmc_iter))
 iter_hist   = zeros(length(centers_T), n_iter)
 iter_lw     = zeros(length(centers_T), n_iter)
 iter_accept = zeros(n_iter)
 for it in 1:n_iter
-    sweep!(sys_iter, alg_iter, n_therm; δ = 0.5)
-    reset!(alg_iter)
-    sweep!(sys_iter, alg_iter, n_iter_steps; δ = 0.5)
-    update_logweight!(ensemble(alg_iter); mode = :simple)
-    set_logweight!(ensemble(alg_iter), (first(cs), x_left),  x -> logweight(alg_iter)(x_left)  + (x - x_left)  * 2.0)
-    set_logweight!(ensemble(alg_iter), (x_right, last(cs)),  x -> logweight(alg_iter)(x_right) - (x - x_right) * 2.0)
-    iter_hist[:, it]  = ensemble(alg_iter).histogram.values
-    iter_lw[:, it]    = logweight(alg_iter).values
-    iter_accept[it]   = acceptance_rate(alg_iter)
+    sweep!(sys_iter, mcmc_iter, n_therm; δ = 0.5)
+    reset!(mcmc_iter)
+    sweep!(sys_iter, mcmc_iter, n_iter_steps; δ = 0.5)
+    lw_iter = logweight(mcmc_iter)
+    adapt!(lw_iter; mode = :simple)
+    set_values!(lw_iter, (first(cs), x_left),  x -> lw_iter(x_left)  + (x - x_left)  * 2.0)
+    set_values!(lw_iter, (x_right, last(cs)), x -> lw_iter(x_right) - (x - x_right) * 2.0)
+    iter_hist[:, it]  = Histogram(mcmc_iter).weights
+    iter_lw[:, it]    = values(logweight(mcmc_iter))
+    iter_accept[it]   = acceptance_rate(mcmc_iter)
 end
 
 theader = permutedims(["t"; "x_single"; "dW_single";                       # hide

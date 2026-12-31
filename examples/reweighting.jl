@@ -18,7 +18,11 @@
 using Random, StatsBase, Plots, DelimitedFiles
 using MonteCarloX, MCXSpins
 
-outdir = isempty(ARGS) ? nothing : ARGS[1]
+# Positional argument only: skip flags such as --rerun, which runners pass to every
+# example and which would otherwise be taken for an output directory and created.
+outdir = let pos = filter(a -> !startswith(a, "-"), ARGS)
+    isempty(pos) ? nothing : pos[1]
+end
 outdir === nothing || mkpath(outdir)
 
 function writetsv(name, header, data)
@@ -40,26 +44,26 @@ muca_iter    = 10
 muca_sweeps  = 100_000
 
 exact_logdos          = logdos_exact_ising2D(L)
-exact_logdos.values .-= exact_logdos[0]
-Es    = get_centers(exact_logdos)
-edges = get_edges(exact_logdos.bins[1])
+values(exact_logdos) .-= exact_logdos[0]
+E_centers = centers(exact_logdos)
+E_edges   = bin_edges(exact_logdos)
 
-finite = isfinite.(exact_logdos.values)
-Es_f   = Es[finite]
-logg_f = exact_logdos.values[finite]
+finite = isfinite.(values(exact_logdos))
+E_centers_f = E_centers[finite]
+logg_f      = values(exact_logdos)[finite]
 
 # exact canonical energy per spin from the exact density of states
 function exact_avgE(β)
-    lw = logg_f .- β .* Es_f
+    lw = logg_f .- β .* E_centers_f
     m  = maximum(lw)
     w  = exp.(lw .- m)
-    return sum(Es_f .* w) / sum(w) / N
+    return sum(E_centers_f .* w) / sum(w) / N
 end
 nothing #hide
 
 # reweight recorded energies from `source` to a Boltzmann target at β → ⟨E⟩/N
 avgE(energies, source, β) =
-    mean(energies, weights(reweight(energies, source, BoltzmannEnsemble(β = β)))) / N
+    mean(energies, weights(reweight(energies, source => BoltzmannEnsemble(β = β)))) / N
 
 βdense = collect(range(0.10, 0.60; length = 101))
 writetsv("reweighting_exact_avgE.tsv", ("beta", "avgE_exact"),
@@ -69,22 +73,21 @@ writetsv("reweighting_exact_avgE.tsv", ("beta", "avgE_exact"),
 # A canonical chain at β0 records energies; reweighting reaches nearby β, but the
 # effective sample size collapses away from β0.
 
-# One sweep = one attempted flip per site; function barriers keep the hot loops specialized.
-sweep!(sys, alg, n_sweeps) =
-    (for _ in 1:n_sweeps, _ in 1:length(sys.spins); spin_flip!(sys, alg); end)
-function measured_sweeps!(sys, alg, meas, n_sweeps)
-    for s in 1:n_sweeps
-        sweep!(sys, alg, 1)
-        measure!(meas, sys, s)
+sweep!(sys, mcmc, n_sweeps) =
+    (for _ in 1:n_sweeps, _ in 1:length(sys.spins); spin_flip!(sys, mcmc); end)
+function measured_sweeps!(sys, mcmc, meas, n_sweeps)
+    for _ in 1:n_sweeps
+        sweep!(sys, mcmc, 1)
+        measure!(meas, sys)
     end
 end
 
 β0    = 0.30
 sys_c = IsingSystem([L, L]); init!(sys_c, :random, rng = Xoshiro(seed))
-alg_c = MetropolisAlgorithm(Xoshiro(seed); β = β0)
-sweep!(sys_c, alg_c, sweeps_therm)
-meas_c = Measurements([:E => energy => Float64[]], interval = 1)
-measured_sweeps!(sys_c, alg_c, meas_c, sweeps_prod)
+mcmc_c = MetropolisSampler(Xoshiro(seed), BoltzmannEnsemble(β = β0))
+sweep!(sys_c, mcmc_c, sweeps_therm)
+meas_c = Measurements((E = energy,))
+measured_sweeps!(sys_c, mcmc_c, meas_c, sweeps_prod)
 energies_c = meas_c[:E].data
 
 # a thinned sample of the recorded energies, so the docs page can run the actual
@@ -95,7 +98,7 @@ writetsv("reweighting_energies_canonical.tsv", ("E",), reshape(thin(energies_c),
 source_c = BoltzmannEnsemble(β = β0)
 βwin     = collect(range(β0 - 0.08, β0 + 0.08; length = 33))
 E_sh     = [avgE(energies_c, source_c, β) for β in βwin]
-ess_sh   = [ess(reweight(energies_c, source_c, BoltzmannEnsemble(β = β))) / length(energies_c) for β in βwin]
+ess_sh   = [ess(reweight(energies_c, source_c => BoltzmannEnsemble(β = β))) / length(energies_c) for β in βwin]
 writetsv("reweighting_single_histogram.tsv", ("beta", "avgE_reweight", "ess_frac"),
          hcat(βwin, E_sh, ess_sh))
 
@@ -108,23 +111,23 @@ scatter!(p1, βwin, E_sh; ms = 3, color = 1, label = "reweighted")
 # whole spectrum and reweight to any β.
 
 sys_m = IsingSystem([L, L]); init!(sys_m, :random, rng = Xoshiro(seed))
-alg_m = MulticanonicalAlgorithm(Xoshiro(seed), Es)
+mcmc_m = MetropolisSampler(Xoshiro(seed), MulticanonicalEnsemble(E_centers))
 for _ in 1:muca_iter
-    sweep!(sys_m, alg_m, sweeps_therm)
-    reset!(alg_m)
-    sweep!(sys_m, alg_m, muca_sweeps)
-    update_logweight!(ensemble(alg_m); mode = :simple)
+    sweep!(sys_m, mcmc_m, sweeps_therm)
+    reset!(mcmc_m)
+    sweep!(sys_m, mcmc_m, muca_sweeps)
+    adapt!(logweight(mcmc_m); mode = :simple)
 end
-reset!(alg_m)
-meas_m = Measurements([:E => energy => Float64[]], interval = 1)
-measured_sweeps!(sys_m, alg_m, meas_m, sweeps_prod)
+reset!(mcmc_m)
+meas_m = Measurements((E = energy,))
+measured_sweeps!(sys_m, mcmc_m, meas_m, sweeps_prod)
 energies_m = meas_m[:E].data
 
-source_m = ensemble(alg_m)
+source_m = logweight(mcmc_m)
 # thinned muca energies + the converged multicanonical log-weights W(E), so the
 # docs page can reconstruct the muca source and reweight live
 writetsv("reweighting_energies_muca.tsv", ("E",), reshape(thin(energies_m), :, 1))
-writetsv("reweighting_muca_logweight.tsv", ("E", "logW"), hcat(Es, source_m.logweight.values))
+writetsv("reweighting_muca_logweight.tsv", ("E", "logW"), hcat(E_centers, values(logweight(source_m))))
 βscan    = collect(range(0.10, 0.60; length = 51))
 E_muca   = [avgE(energies_m, source_m, β) for β in βscan]
 writetsv("reweighting_muca_avgE.tsv", ("beta", "avgE_reweight"), hcat(βscan, E_muca))
@@ -138,18 +141,18 @@ scatter!(p2, βscan, E_muca; ms = 3, color = 3, label = "muca reweighted")
 # energy histogram proportional to g(E) — the density of states.
 
 iw_dos   = reweight(energies_m, source_m)
-hist_dos = fit(Histogram, energies_m, weights(iw_dos), edges)
-i0       = findfirst(==(0.0), Es)
+hist_dos = fit(Histogram, energies_m, weights(iw_dos), E_edges)
+i0       = findfirst(==(0.0), E_centers)
 nz       = hist_dos.weights .> 0
-logg_est = fill(NaN, length(Es))
+logg_est = fill(NaN, length(E_centers))
 logg_est[nz]  = log.(hist_dos.weights[nz])
 logg_est[nz] .-= logg_est[i0]
 writetsv("reweighting_dos.tsv", ("E", "logg_est", "logg_exact"),
-         hcat(Es[nz], logg_est[nz], exact_logdos.values[nz]))
+         hcat(E_centers[nz], logg_est[nz], values(exact_logdos)[nz]))
 
-p3 = plot(Es, exact_logdos.values; lw = 3, color = :black, label = "exact log g(E)",
+p3 = plot(E_centers, values(exact_logdos); lw = 3, color = :black, label = "exact log g(E)",
           xlabel = "E", ylabel = "log g(E)", title = "muca → density of states")
-scatter!(p3, Es[nz], logg_est[nz]; ms = 3, color = 4, label = "reweighted")
+scatter!(p3, E_centers[nz], logg_est[nz]; ms = 3, color = 4, label = "reweighted")
 
 # %% (interactive) overview
 plot(p1, p2, p3; layout = (1, 3), size = (1200, 320), margin = 5Plots.mm)

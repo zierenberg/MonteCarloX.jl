@@ -25,7 +25,7 @@ Derived (never override):
 x_new = constrain(env, x_old + Δ)
 is_valid(env, x_new) || return nothing
 ΔE = local_energy(sys, idx, x_new) - local_energy(sys, idx, x_old)
-accept!(alg, ΔE) && (positions[idx] = x_new; ...)
+accept!(sampler, ΔE) && (positions[idx] = x_new; ...)
 ```
 
 - `constrain` always returns a position (wrapping for PBC, identity otherwise).

@@ -18,16 +18,16 @@ using MonteCarloX
 λ = 1.2
 T = 10.0
 
-alg = Gillespie(Xoshiro(7))
+kmc = KineticSampler(Xoshiro(7))
 arrivals = Float64[]
 
-while alg.time < T
-    t_new, event = step!(alg, [λ])
+while time(kmc) < T
+    t_new, event = step!(kmc, [λ])
     push!(arrivals, t_new)
 end
 
 inter_arrival = diff([0.0; arrivals])
-println("Events          : ", alg.steps)
+println("Events          : ", kmc.steps)
 println("Mean inter-arrival — simulation : ", round(mean(inter_arrival); digits=3))
 println("Mean inter-arrival — exact      : ", round(1/λ;                 digits=3))
 
@@ -38,10 +38,10 @@ println("Mean inter-arrival — exact      : ", round(1/λ;                 digi
 
 println("\nBenchmark: step! interface")
 @btime begin
-    alg = Gillespie(Xoshiro(7))
+    kmc = KineticSampler(Xoshiro(7))
     arr = Float64[]
-    while alg.time < $T
-        t_new, _ = step!(alg, [$λ])
+    while time(kmc) < $T
+        t_new, _ = step!(kmc, [$λ])
         push!(arr, t_new)
     end
 end
@@ -59,9 +59,14 @@ end
 
 # ## Inhomogeneous Poisson process via thinning
 #
-# When the rate varies with time, exact sampling uses **thinning** (Lewis & Shedler 1979): 
-# propose candidate times from a dominating homogeneous process at rate ``\lambda_\text{max}``, then accept each candidate with probability  ``\lambda(t) / \lambda_\text{max}``. 
-# **MonteCarloX.jl** implements this internally when `step!` receives a `Function` as its event source — the function is called as `rates(t)` at the proposed time to evaluate acceptance.
+# When the rate varies with time, exact sampling uses **thinning** (Lewis & Shedler 1979):
+# propose candidate times from a dominating homogeneous process at rate ``\lambda_\text{max}``, then accept each candidate with probability  ``\lambda(t) / \lambda_\text{max}``.
+# **MonteCarloX.jl** does this when `step!` is given both the rate and a bound,
+# `step!(kmc, λ, λ_max)`. The rate is read in absolute time, since the sampler owns the clock.
+#
+# Handing `step!` the rate *alone* would instead freeze it at the start of the step and draw a
+# plain exponential — exact when the rate changes only at events (i.e. with the state), but
+# biased here, which is why the bound is not optional.
 #
 # Here we have two channels with sinusoidal rates:
 #
@@ -72,21 +77,26 @@ end
 rate_fn(t)       = [0.6 + 0.3*sin(t),  0.7 + 0.2*cos(t)]
 rate_max         = [1.0, 1.0]           ## dominating rates per channel
 
-alg    = Gillespie(Xoshiro(21))
+kmc    = KineticSampler(Xoshiro(7))
 T      = 20.0
 counts = zeros(Int, 2)
 event_times = Float64[]
+event_channels = Int[]
 
-while alg.time < T
-    t_new, event = step!(alg, rate_fn)
+while time(kmc) < T
+    t_new, event = step!(kmc, rate_fn, rate_max)
     isnothing(event) && break
     counts[event] += 1
     push!(event_times, t_new)
+    push!(event_channels, event)
 end
 
-println("Total events    : ", alg.steps)
-println("Channel counts  : ", counts)
-println("Final time      : ", round(alg.time; digits=3))
+## over a run this short the counts are dominated by noise; the mean is the thing to check
+expected = [0.6, 0.7] .* T
+
+println("Total events    : ", kmc.steps)
+println("Channel counts  : ", counts, "  (expected ", expected, ")")
+println("Final time      : ", round(time(kmc); digits=3))
 
 # ## Visualisation
 #
@@ -107,7 +117,7 @@ t_grid = range(0, T; length=300)
 p2 = plot(t_grid, [r[1] for r in rate_fn.(t_grid)]; lw=2, label="λ₁(t)",
           xlabel="Time", ylabel="Rate", title="Time-varying rates")
 plot!(p2, t_grid, [r[2] for r in rate_fn.(t_grid)]; lw=2, label="λ₂(t)")
-vline!(p2, event_times[findall(x -> x == 1, counts)]; alpha=0.15, color=:gray, label="")
+vline!(p2, event_times[event_channels .== 1]; alpha=0.15, color=:gray, label="")
 
 plot(p1, p2; layout=(1,2), size=(900, 280), margin=5Plots.mm)
 

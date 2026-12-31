@@ -1,33 +1,17 @@
-"""
-    Parallel backends for MonteCarloX.
-
-Two backends determine how parallel algorithms are constructed:
-
-- `ThreadsBackend`: shared-memory parallelism via Julia threads (single node).
-- `MPIBackend`: distributed-memory parallelism via MPI (multi-node / HPC).
-
-The backend is passed to parallel algorithm constructors (e.g. `ParallelChains`,
-`ParallelMulticanonical`, `ParallelTempering`) to select the concrete variant.
-"""
-
-import Base: size, merge!
-function rank end
+import Base: size
+import LinearAlgebra: rank   # a rank index and a matrix rank are disjoint types, one generic
 
 """
-    ThreadsBackend(nthreads::Int)
     ThreadsBackend()
 
-Shared-memory backend. Defaults to `Threads.nthreads()` chains, but can be
-overridden to run more (or fewer) chains than available threads.
+Shared-memory backend over the threads Julia was started with. It carries no member count:
+every member lives in this process, so `with_parallel` can spread any number of them over
+`Threads.nthreads()`.
 """
-struct ThreadsBackend
-    nthreads::Int
-end
-
-ThreadsBackend() = ThreadsBackend(Threads.nthreads())
+struct ThreadsBackend end
 
 @inline rank(::ThreadsBackend) = 0
-@inline size(backend::ThreadsBackend) = backend.nthreads
+@inline size(::ThreadsBackend) = Threads.nthreads()
 @inline is_root(::ThreadsBackend) = true
 
 """
@@ -36,7 +20,7 @@ ThreadsBackend() = ThreadsBackend(Threads.nthreads())
 
 MPI-backed parallelism. The keyword constructor initializes MPI on first use.
 
-Parallel algorithm variants access `backend.comm` directly for MPI collective
+Parallel sampler variants access `backend.comm` directly for MPI collective
 operations (e.g. `MPI.Allreduce!`, `MPI.Bcast!`).
 """
 struct MPIBackend{C}
@@ -57,7 +41,8 @@ function MPIBackend(; comm=MPI.COMM_WORLD, root::Int=0, required_thread_level=no
         else
             provided = MPI.Init_thread(required_thread_level)
             provided < required_thread_level && throw(ArgumentError(
-                "MPI thread support insufficient: required $(required_thread_level), got $(provided)"))
+                "MPI thread support insufficient: required " *
+                "$(required_thread_level), got $(provided)"))
         end
     end
     return MPIBackend(comm; root=root)
@@ -79,16 +64,16 @@ Supported modes:
 Examples:
 - `init(:MPI)`
 - `init(:threads)`
-- `init(:threads; nthreads=8)`
 """
 function init(mode::Symbol; kwargs...)
     m = Symbol(lowercase(String(mode)))
     if m == :mpi
         return MPIBackend(; kwargs...)
     elseif m == :threads
-        kw = (; kwargs...)
-        n = get(kw, :nthreads, Threads.nthreads())
-        return ThreadsBackend(n)
+        isempty(kwargs) || throw(ArgumentError(
+            "init(:threads) takes no keywords: the thread count comes from Julia (-t) and the " *
+            "member count from the Population. Got $(keys((; kwargs...)))."))
+        return ThreadsBackend()
     else
         throw(ArgumentError("unknown backend mode $(mode); use :MPI or :threads"))
     end

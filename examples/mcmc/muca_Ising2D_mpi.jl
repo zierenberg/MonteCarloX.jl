@@ -14,7 +14,6 @@ Pkg.instantiate()                                   #src
 include(joinpath(@__DIR__, "..", "defaults.jl"))    #src
 
 using Random, StatsBase, Plots
-using MonteCarloX: update!
 using MonteCarloX, MCXSpins
 using MPI
 
@@ -26,60 +25,59 @@ sweeps_record = 100_000
 
 # Validation and visualization
 exact_logdos          = logdos_exact_ising2D(L)
-exact_logdos.values .-= exact_logdos[0]
-mask                  = .!isnan.(exact_logdos.values)
+values(exact_logdos) .-= exact_logdos[0]
+mask                  = .!isnan.(values(exact_logdos))
 
 function rmse_exact(lw)
-    est = -deepcopy(lw.values) .+ lw[0]
-    return sqrt(mean((est[mask] .- exact_logdos.values[mask]).^2))
+    est = -deepcopy(values(lw)) .+ lw[0]
+    return sqrt(mean((est[mask] .- values(exact_logdos)[mask]).^2))
 end
 nothing #hide
 
-# Setup
-backend = init(:MPI)
-alg = MulticanonicalAlgorithm(Xoshiro(1000 + rank(backend)), get_centers(exact_logdos))
-pmuca = ParallelMulticanonical(backend, alg)
+# Setup: one replica per rank. `distribute` says which members this rank owns, so the same
+# script runs unchanged over a ThreadsBackend.
+backend   = init(:MPI)
+nreplicas = size(backend)
+chains  = [MetropolisSampler(Xoshiro(1000 + i - 1),
+                                         MulticanonicalEnsemble(centers(exact_logdos)))
+             for i in distribute(nreplicas, backend)]
+sys_list  = [init!(IsingSystem([L, L]), :random; rng = mcmc.rng) for mcmc in chains]
+pop       = Population(backend, chains, sys_list)
 
-sys = IsingSystem([L, L])
-init!(sys, :random, rng=alg.rng)
-
-on_root(pmuca) do
+on_root(pop) do i, sys, mcmc
     println("════════════════════════════════════════")
     println(" MPI Multicanonical Ising (L = $(L))    ")
-    println(" Ranks = $(size(pmuca)), Iterations = $n_iter")
+    println(" Members = $(size(pop)), Iterations = $n_iter")
     println("════════════════════════════════════════")
     println("Starting simulation...")
 end
 
 # One sweep = one attempted flip per site (function barrier keeps the hot loop specialized)
-sweep!(sys, alg, n_sweeps) =
-    (for _ in 1:n_sweeps, _ in 1:length(sys.spins); spin_flip!(sys, alg); end)
+sweep!(sys, mcmc, n_sweeps) =
+    (for _ in 1:n_sweeps, _ in 1:length(sys.spins); spin_flip!(sys, mcmc); end)
 
 # Main iteration loop
-mpi_hists, mpi_lws = BinnedObject[], BinnedObject[]
+mpi_lws = BinnedLogWeight[]
 for iter in 1:n_iter
-    sweep!(sys, alg, sweeps_therm)
-    reset!(alg)
-
-    # Each rank does 1/nprocs of the total sweeps
-    sweep!(sys, alg, sweeps_record ÷ size(pmuca))
-
-    merge_histograms!(pmuca)
-
-    on_root(pmuca) do
-        update_logweight!(ensemble(alg); mode=:simple)
-        rmse = rmse_exact(ensemble(alg).logweight)
-        push!(mpi_hists, deepcopy(ensemble(alg).histogram))
-        push!(mpi_lws, deepcopy(ensemble(alg).logweight))
+    with_parallel(pop) do i, sys, mcmc
+        sweep!(sys, mcmc, sweeps_therm)
+        reset!(mcmc)
+        sweep!(sys, mcmc, sweeps_record ÷ size(pop))   # each member: 1/n of the sweeps
     end
 
-    distribute_logweight!(pmuca)
+    merge_statistics!(pop)                            # histograms -> root
+
+    on_root(pop) do i, sys, mcmc
+        adapt!(logweight(mcmc); mode = :simple)
+        push!(mpi_lws, BinnedLogWeight(logweight(mcmc)))
+    end
+
+    distribute_logweight!(pop)                        # refined weights -> everyone
 end
 
-on_root(pmuca) do
+on_root(pop) do i, sys, mcmc
     println("Simulation finished!")
-    final_rmse = rmse_exact(mpi_lws[end])
-    println("Final RMSE (vs exact Beale): $(round(final_rmse, digits=4))")
+    println("Final RMSE (vs exact Beale): $(round(rmse_exact(mpi_lws[end]), digits=4))")
 end
 finalize!(backend)
 

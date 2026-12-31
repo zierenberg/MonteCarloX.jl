@@ -1,0 +1,371 @@
+\documentclass[aspectratio=169]{beamer}
+
+\usetheme{default}
+\setbeamertemplate{navigation symbols}{}
+\usefonttheme{professionalfonts}
+\setbeamertemplate{footline}[frame number]
+
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta, positioning, fit, backgrounds}
+\usepackage{amsmath}
+\usepackage{listings}
+\lstset{
+  basicstyle=\ttfamily\scriptsize,
+  keywordstyle=\bfseries,
+  showstringspaces=false,
+  columns=fullflexible,
+  extendedchars=true,
+  literate={μ}{{$\mu$}}1 {θ}{{$\theta$}}1 {δ}{{$\delta$}}1 {β}{{$\beta$}}1,
+}
+
+\title{MonteCarloX.jl}
+\subtitle{Compact, modular Monte Carlo building blocks}
+\author{Johannes Zierenberg and Martin Weigel}
+\date{}
+
+\begin{document}
+
+\begin{frame}
+  \titlepage
+\end{frame}
+
+% ---------------------------------------------------------------------------
+\begin{frame}{Why a framework?}
+  \begin{center}
+  \resizebox{0.9\textwidth}{!}{%
+  \begin{tikzpicture}
+    \node[font=\Huge, color=black!85] at (0,0.3) {Metropolis};
+    \node[font=\huge, color=black!75] at (-3.6,1.7) {Multicanonical};
+    \node[font=\LARGE, color=black!65] at (3.8,1.6) {Parallel tempering};
+    \node[font=\Large, color=black!65] at (-4.6,-1.3) {Glauber};
+    \node[font=\Large, color=black!65] at (4.3,-1.3) {Wang--Landau};
+    \node[font=\LARGE, color=black!65] at (0,-2.3) {Replica exchange};
+    \node[font=\large, color=black!55] at (-2.3,2.9) {Heat bath};
+    \node[font=\large, color=black!55] at (2.5,2.9) {Microcanonical};
+    \node[font=\normalsize, color=black!45] at (-5.1,0.3) {Grand-canonical};
+    \node[font=\normalsize, color=black!45] at (5.0,0.3) {Simulated annealing};
+    \node[font=\normalsize, color=black!45] at (-2.1,-3.3) {Gillespie};
+    \node[font=\normalsize, color=black!45] at (2.2,-3.3) {$n$-fold way};
+  \end{tikzpicture}%
+  }
+  \end{center}
+\end{frame}
+
+% ---------------------------------------------------------------------------
+\begin{frame}{The design goal: separate concerns, retain control}
+  \begin{columns}[c]
+    \begin{column}{0.46\textwidth}
+      \textbf{System / model}
+      \begin{itemize}
+        \item state representation
+        \item state update
+        \item observables
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.46\textwidth}
+      \textbf{MonteCarloX}
+      \begin{itemize}
+        \item target ensemble / statistics 
+        \item transition through phase space
+        \item tools and simplifications
+      \end{itemize}
+    \end{column}
+  \end{columns}
+  \vfill
+  \begin{center}
+    \Large
+    One interface with modular components to create best solution for present problem.
+  \end{center}
+\end{frame}
+
+% ---------------------------------------------------------------------------
+\begin{frame}[fragile]{Example: Metropolis for Ising}
+\begin{columns}[c]
+  \begin{column}{0.52\textwidth}
+  \begin{lstlisting}[basicstyle=\ttfamily\scriptsize]
+# locally defined model and update
+sys = IsingSystem([8,8])
+init!(sys, :random)
+function spin_flip!(sys, alg)
+    E_old = energy(sys)
+    i = rand(alg.rng, eachindex(sys.spins))
+    set!(sys,i, sys.spins[i]*(-1)) 
+    accept!(alg, energy(sys), E_old) ||
+        set!(sys,i, sys.spins[i]*(-1)) 
+end
+  \end{lstlisting}
+  \end{column}
+  \begin{column}{0.45\textwidth}
+  \begin{lstlisting}[basicstyle=\ttfamily\scriptsize]
+# algorithmic template
+alg = MetropolisAlgorithm(
+    rng, BoltzmannEnsemble(beta=0.44))
+for _ in 1:N
+    spin_flip!(sys, alg)
+end
+  \end{lstlisting}
+  \end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{Example: Glauber for Ising}
+\begin{columns}[c]
+  \begin{column}{0.52\textwidth}
+  \begin{lstlisting}[basicstyle=\ttfamily\scriptsize]
+# locally defined model and update
+sys = IsingSystem([8,8])
+init!(sys, :random)
+function spin_flip!(sys, alg)
+    E_old = energy(sys)
+    i = rand(alg.rng, eachindex(sys.spins))
+    set!(sys,i, sys.spins[i]*(-1)) 
+    accept!(alg, energy(sys), E_old) ||
+        set!(sys,i, sys.spins[i]*(-1)) 
+end
+  \end{lstlisting}
+  \end{column}
+  \begin{column}{0.45\textwidth}
+  \begin{lstlisting}[basicstyle=\ttfamily\scriptsize]
+# algorithmic template
+alg = GlauberAlgorithm(
+    rng, BoltzmannEnsemble(beta=0.44))
+for _ in 1:N
+    spin_flip!(sys, alg)
+end
+  \end{lstlisting}
+  \end{column}
+\end{columns}
+\end{frame}
+
+%---------------------------------------------------------------------------
+\begin{frame}{Three transition kernels, one stationary distribution}
+  \begin{center}
+    \includegraphics[width=0.88\textwidth]{fig_ising_algorithms.png}
+  \end{center}
+  \small
+\end{frame}
+
+% ---------------------------------------------------------------------------
+\begin{frame}{Equilibrium sampling: weight-based ensemble view}
+  \small
+  \renewcommand{\arraystretch}{1.35}
+  \begin{tabular}{l l l}
+    \textbf{Ensemble} & \textbf{weight} & \textbf{add-on} \\ \hline
+    Microcanonical & $\delta_{E,E^\prime}$ & - \\
+    Canonical     & $e^{-\beta E}$ & - \\
+    Grand-canonical & $e^{-\beta(E-\mu N)}$ & - \\ \hline
+    Multicanonical & $W(E)\to \Omega^{-1}(E)$ & weight updates, histogram, reweighting, ... \\
+    Wang-Landau & $W(E)\to \Omega^{-1}(E)$ & accept! tracks history, ... \\
+    Parallel tempering & $\prod_i e^{-\beta_i E_i}$ & replica exchange, ladder selection, ...
+  \end{tabular}
+\end{frame}
+
+
+% ---------------------------------------------------------------------------
+\begin{frame}{Parallel chains: exchange or share}
+  \begin{center}
+  \resizebox{0.94\textwidth}{!}{%
+  \begin{tikzpicture}[
+      box/.style={draw, rounded corners, minimum height=1.0cm, minimum width=2.4cm, align=center, font=\small},
+      >={Stealth[length=2.5mm]}
+    ]
+    \node[box] (exi) at (-3.2,0.9) {chain $i$\\$W_i$};
+    \node[box] (exj) at (0.8,0.9) {chain $j$\\$W_j$};
+    \draw[<->] (exi) -- node[above, font=\scriptsize] {swap ensembles} (exj);
+    \node[font=\small\itshape] at (-1.2,2.0) {exchange};
+
+    \node[box] (sh1) at (5.4,1.5) {replica\\$W$};
+    \node[box] (sh2) at (8.6,1.5) {replica\\$W$};
+    \node[box] (merge) at (7.0,-0.4) {merge histories\\refine $W$};
+    \draw[->] (sh1) -- (merge);
+    \draw[->] (sh2) -- (merge);
+    \draw[->] (merge) to[bend left=20] (sh1);
+    \draw[->] (merge) to[bend right=20] (sh2);
+    \node[font=\small\itshape] at (7.0,2.5) {share};
+  \end{tikzpicture}
+  }
+  \end{center}
+\end{frame}
+
+% ---------------------------------------------------------------------------
+\begin{frame}[fragile]{Parallel tempering}
+  \begin{columns}[c]
+    \begin{column}{0.46\textwidth}
+  \begin{lstlisting}[basicstyle=\ttfamily\scriptsize]
+betas = set_betas(
+    nreplicas, inv(Tmax),
+    inv(Tmin), :uniform)
+pt = ParallelTempering(
+    betas; seed=seed,
+    rng=Xoshiro, backend=backend)
+
+# any ensemble, any algorithm:
+algs = [MetropolisHastingsAlgorithm(
+        rng,
+        BoltzmannEnsemble(beta=beta))
+        fpr beta in betas]
+pt=ReplicaExchange(backend, algs)
+  \end{lstlisting}
+    \end{column}
+    \begin{column}{0.51\textwidth}
+      \includegraphics[width=\textwidth]{fig_pt_energies.png}\footnotemark
+    \end{column}
+  \end{columns}
+  \footnotetext{\scriptsize Shown for threads; the MPI API only differs in directly creating and passing the
+    algorithm for each rank. R.~H.~Swendsen, J.-S.~Wang, Phys. Rev. Lett. \textbf{57}, 2607 (1986);
+    K.~Hukushima, K.~Nemoto, J. Phys. Soc. Jpn. \textbf{65}, 1604 (1996).}
+\end{frame}
+
+% ---------------------------------------------------------------------------
+\begin{frame}[fragile]{Replica Exchange Wang-Landau}
+  \begin{columns}[c]
+    \begin{column}{0.38\textwidth}
+  \begin{lstlisting}[basicstyle=\ttfamily\scriptsize]
+algs = [MetropolisHastingsAlgorithm(
+    Xoshiro(seed+r),
+    WangLandauEnsemble(
+        windows[r];
+        boundary=NegInfBoundary()))
+        for r in 1:n_wins]
+
+rewl = ReplicaExchange(
+    backend, algs)
+  \end{lstlisting}
+    \end{column}
+    \begin{column}{0.58\textwidth}
+      \includegraphics[width=\textwidth]{fig_rewl_dos.png}\footnotemark
+    \end{column}
+  \end{columns}
+  \footnotetext{\scriptsize T.~Vogel, Y.~W.~Li, T.~W\"ust, D.~P.~Landau, Phys. Rev. Lett. \textbf{110}, 210603 (2013).}
+\end{frame}
+
+% ---------------------------------------------------------------------------
+\begin{frame}[fragile]{Parallel multicanonical sampling}
+  \begin{columns}[c]
+    \begin{column}{0.42\textwidth}
+  \begin{lstlisting}[basicstyle=\ttfamily\scriptsize]
+backend = init(:MPI)
+alg = MulticanonicalAlgorithm(
+    Xoshiro(1000 + rank(backend)),
+    get_centers(exact_logdos))
+pmuca = ParallelMulticanonical(
+    backend, alg)
+
+sys = IsingSystem([L, L])
+init!(sys, :random, rng=alg.rng)
+  \end{lstlisting}
+    \end{column}
+    \begin{column}{0.44\textwidth}
+      \includegraphics[width=\textwidth]{fig_muca_ising.png}\footnotemark
+    \end{column}
+  \end{columns}
+  \footnotetext{\scriptsize J.~Zierenberg, M.~Marenz, W.~Janke, Comput. Phys. Commun. \textbf{184}, 1155 (2013); J.~Gross, J.~Zierenberg, M.~Weigel, W.~Janke, Comput. Phys. Commun. \textbf{224}, 387 (2018).}
+\end{frame}
+
+
+% ---------------------------------------------------------------------------
+\begin{frame}[fragile]{Flexible: flat histogram in Blume Capel}
+  \begin{columns}[c]
+    \begin{column}{0.46\textwidth}
+  \begin{lstlisting}[basicstyle=\ttfamily\scriptsize]
+struct CustomEnsemble <: AbstractEnsemble
+    pair  :: BoltzmannEnsemble
+    spin2 :: MulticanonicalEnsemble
+end
+
+logweight(e::CustomEnsemble, H) =
+  logweight(e.pair, H[1]) +
+  logweight(e.spin2, H[2])
+
+sys = BlumeCapelSystem([L, L])
+ens = CustomEnsemble(
+    BoltzmannEnsemble(T = T),
+    MulticanonicalEnsemble(
+        0:1:length(sys.spins)), true)
+rng = Xoshiro(42)
+alg = MetropolisHastingsAlgorithm(rng, ens)
+for iter in 1:n_iter
+    sweep!(sys, alg)
+end
+  \end{lstlisting}
+    \end{column}
+    \begin{column}{0.44\textwidth}
+      \includegraphics[width=\textwidth]{fig_bc_muca.png}\footnotemark
+    \end{column}
+  \end{columns}
+  \footnotetext{\scriptsize J.~Zierenberg, N.~G.~Fytas, W.~Janke, Phys. Rev. E \textbf{91}, 032126 (2015).}
+\end{frame}
+
+% ---------------------------------------------------------------------------
+\begin{frame}[fragile]{Large-deviations in stochastic processes}
+  Ornstein--Uhlenbeck process: $\ dx_t = \theta(\mu - x_t)\,dt + \sigma\,dW_t$
+  \begin{columns}[c]
+    \begin{column}{0.46\textwidth}
+  \begin{lstlisting}[basicstyle=\ttfamily\scriptsize]
+sys = OUTrajectory(Xoshiro(42);
+    x0=x0, μ=μ, D=D, θ=θ, dt=dt, T=T)
+alg = MulticanonicalAlgorithm(
+    Xoshiro(42),
+    BinnedObject(bins_T, 0.0))
+
+for it in 1:n_iter
+    sweep!(sys, alg, n_therm; δ=0.5)
+    reset!(alg)
+    sweep!(sys, alg, n_iter_steps; δ=0.5)
+    update_logweight!(
+        ensemble(alg); mode=:simple)
+end
+  \end{lstlisting}
+    \end{column}
+    \begin{column}{0.45\textwidth}
+      \includegraphics[width=\textwidth]{fig_ou_largedev.png}\footnotemark
+    \end{column}
+  \end{columns}
+  \footnotetext{\scriptsize A.~K.~Hartmann, S.~N.~Majumdar, A.~Rosso, Phys. Rev. E \textbf{88}, 022119 (2013); A.~K.~Hartmann, Phys. Rev. E \textbf{89}, 052103 (2014).}
+\end{frame}
+
+% ---------------------------------------------------------------------------
+\begin{frame}{Scope and open work}
+  \begin{columns}[t]
+    \begin{column}{0.48\textwidth}
+      \textbf{Works today}
+      \begin{itemize}
+        \item Metropolis/Glauber and heat bath
+        \item multicanonical and Wang--Landau
+        \item parallel tempering / replica exchange
+        \item Gillespie and event infrastructure
+        \item measurements, reweighting, checkpointing
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \textbf{Ongoing work}
+      \begin{itemize}
+        \item Nonreciprocal Blume--Capel
+        \item KPZ scaling
+        \item Bayesian sampling
+        \item Replica exchange for DQMC
+        \item Wolff cluster updates
+        \item Dynamics and conductance on solid-state surfaces
+        \item Your project?
+      \end{itemize}
+    \end{column}
+  \end{columns}
+  \vfill
+  \begin{center}
+    \textbf{Keep the core concise, modular, and model-agnostic.}
+  \end{center}
+\end{frame}
+
+% ---------------------------------------------------------------------------
+\begin{frame}
+  \begin{center}
+    {\Large\texttt{Pkg.add("MonteCarloX")}}
+    \vfill
+    Separate system, target ensemble, and transition rule.\\
+    Compose the smallest reusable pieces.
+    \vfill
+    \url{https://zierenberg.github.io/MonteCarloX.jl/dev}
+  \end{center}
+\end{frame}
+
+\end{document}

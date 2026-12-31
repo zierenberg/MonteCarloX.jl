@@ -1,14 +1,11 @@
-# Static structure factor at the smallest nonzero wavevector of a periodic hypercubic lattice.
-
-# Lattice dimensions from the system's passive `geometry` metadata (must be a dims tuple).
 _lattice_dims(sys::SpinSystem) = geometry(sys) isa NTuple{N,Int} where N ? geometry(sys) :
     error("lattice observable requires dims-tuple geometry; got $(typeof(geometry(sys)))")
 
 """
     structure_factor(sys, d) -> Float64
 
-Static structure factor `|Σ_j σ_j e^{i k·r_j}|²` at the smallest wavevector along axis `d`
-(`k = 2π/L_d`). These are the `cos`/`sin` Fourier sums used for the correlation length.
+Static structure factor `|Σ_j σ_j e^{i k·r_j}|²` at the smallest nonzero wavevector along axis
+`d` of a periodic hypercubic lattice (`k = 2π/L_d`), and `0` for `L_d < 2`.
 """
 function structure_factor(sys::SpinSystem, d::Int)
     dims = _lattice_dims(sys)
