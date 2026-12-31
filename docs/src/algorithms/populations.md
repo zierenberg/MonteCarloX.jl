@@ -170,6 +170,7 @@ broadcast_from_root!
 gather_to_root
 merge_statistics!(pop::Population)
 distribute_logweight!
+resample!
 ```
 
 ### Backends

@@ -37,7 +37,13 @@ prescribes neither their names nor their signatures.
 Pass a bare change only when every target term on that observable is linear. Otherwise pass the
 old and new observable values:
 
-```julia
+```@setup byo
+using Random, MonteCarloX
+sampler = MetropolisSampler(Xoshiro(1), BoltzmannEnsemble(β = 0.5))
+old_observable, new_observable = 1.0, 0.7
+```
+
+```@example byo
 accept!(sampler, old_observable => new_observable)
 ```
 

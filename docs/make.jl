@@ -27,10 +27,13 @@ include(joinpath(@__DIR__, "..", "examples", "defaults.jl"))
 # includes them.
 if get(ENV, "DOCS_SKIP_GENERATED", "false") != "true"
     example_dir = joinpath(@__DIR__, "..", "examples")
-    skip_files  = ("reweighting.jl", "defaults.jl", "runtests.jl", "precompute.jl")
+    skip_files  = ("reweighting.jl", "defaults.jl", "runtests.jl", "precompute.jl",
+                   "benchtimes.jl")   # a timing harness, not an example: it `include`s runtests.jl
     skip_dirs   = ("todos", "external")
     for (root, dirs, files) in walkdir(example_dir)
-        basename(root) in skip_dirs && continue
+        # `continue` on a parent does not prune its children: walkdir still yields
+        # external/sunny, whose basename is not in skip_dirs. Test the whole relative path.
+        any(in(skip_dirs), splitpath(relpath(root, example_dir))) && continue
         for file in files
             endswith(file, ".jl")         || continue
             endswith(file, "_mpi.jl")     && continue
@@ -54,7 +57,9 @@ end
 # walkdir above skips them), so users can copy and run them as-is on a cluster.
 
 # --- Documenter ---
-strict_docs = get(ENV, "DOCS_STRICT", "false") == "true"
+# Strict by default: a failed `@example`, a dangling `@ref` or an undocumented export is an
+# error, not a warning. `DOCS_STRICT=false` relaxes it for fast local iteration.
+strict_docs = get(ENV, "DOCS_STRICT", "true") != "false"
 draft_docs  = get(ENV, "DOCS_DRAFT",  "false") == "true"
 
 makedocs(;

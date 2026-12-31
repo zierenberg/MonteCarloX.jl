@@ -16,9 +16,11 @@ edge. [`accept!`](@ref) enforces this rather than guessing — the bare-delta fo
 names the endpoint form.
 
 **Start inside.** With `old` inside the shell `logweight(lw, old)` is `0`, so the acceptance
-ratio reduces to the new state's value. Start *outside* and both ends give `-Inf`, the ratio is
-`NaN`, and every proposal is rejected: the chain freezes in place and reports nothing. Check it
-once, before the loop.
+ratio reduces to the new state's value. Start *outside* and both ends give `-Inf`, making the
+ratio `NaN` -- [`accept!`](@ref) refuses that rather than rejecting it, since a `NaN` ratio would
+turn away every proposal and still report an acceptance rate of zero. A move from outside back
+*into* the shell stays well defined and is taken; it is only outside-to-outside that has no
+meaning.
 
 ## A shell with a known answer
 
@@ -39,7 +41,7 @@ mcmc = MetropolisSampler(rng, shell)
 
 function walk_shell(mcmc, rng, n)
     p = [sqrt(2 * E₀), 0.0]                   # on the shell by construction
-    @assert abs(energy(p) - E₀) <= halfwidth  # start inside, or every ratio is NaN
+    @assert abs(energy(p) - E₀) <= halfwidth  # start inside; outside-to-outside has no ratio
     angles, energies = Float64[], Float64[]
     for _ in 1:n
         q = p .+ 0.3 .* randn(rng, 2)

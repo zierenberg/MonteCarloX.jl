@@ -33,8 +33,14 @@ from a proposal ``q``. If ``q \ne p``, the importance identity
 recovers expectations under the target. Rejection sampling instead obtains unweighted target
 draws by keeping ``x`` with probability ``p(x)/(M q(x))`` for a global envelope bound.
 
-```julia
+```@setup indep
+using Random, Distributions, MonteCarloX
+rng, proposal, target, n_attempts = Xoshiro(1), Normal(0, 2), Normal(), 100
+```
+
+```@example indep
 samples, weights = sample!(ImportanceSampling(rng, proposal => target), n_attempts)
+nothing # hide
 ```
 
 ### Variants

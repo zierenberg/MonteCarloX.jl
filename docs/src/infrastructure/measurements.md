@@ -73,7 +73,18 @@ whatever you count in — sweeps, steps, or a physical time — and the first ca
 intervening entries and the trace stays on the requested grid. [`is_complete`](@ref) reports
 when the last checkpoint has passed, which is the natural stopping criterion:
 
-```julia
+```@setup kmc
+using Random, MonteCarloX
+mutable struct Counter
+    N :: Int
+end
+modify!(sys::Counter, event, t) = (sys.N += 1)      # one birth per event
+sys = Counter(0)
+kmc = KineticSampler(Xoshiro(1), _ -> 2.0)          # a constant rate: a Poisson process
+T   = 10.0
+```
+
+```@example kmc
 measurements = Measurements((population = (s -> s.N),), collect(0.0:0.5:T))
 measure!(measurements, sys, time(kmc))          # record the initial state
 
@@ -112,14 +123,40 @@ In a [replica-exchange](../algorithms/catalogue/replica_exchange.md) run, a memb
 parameter changes under it as the schedule permutes, so a bare trace mixes rungs. Pass
 `label` and each tick records where it came from:
 
-```julia
+```@setup labels
+using Random, StatsBase, MonteCarloX
+mutable struct Position
+    x :: Float64
+end
+β = 2.0
+U(x) = x^4 / 4 - β * x^2 / 2                 # two wells at ±√β, barrier β²/4
+energy(p::Position) = U(p.x)
+sweep!(sys, sampler, n) = for _ in 1:n
+    x′ = sys.x + 0.4 * randn(sampler.rng)
+    accept!(sampler, energy(sys) => U(x′)) && (sys.x = x′)
+end
+pop = Population(init(:threads), 4) do k
+    (MetropolisSampler(Xoshiro(k), BoltzmannEnsemble(β = 0.5k)), Position(-sqrt(β)))
+end
+i   = 1
+sys = first(systems(pop))
+obs = Measurements((E = energy,); interval = 1)
+for s in 1:4_000                              # a run already in progress
+    sweep!(sys, samplers(pop)[i], 1)
+    measure!(obs, sys, s; label = indices(pop)[i])
+    s % 100 == 0 && exchange!(pop, energy)    # the rung under member i changes
+end
+sweep = 4_001
+```
+
+```@example labels
 measure!(obs, sys, sweep; label = indices(pop)[i])     # which rung this member now holds
 ```
 
 Afterwards [`sort_samples`](@ref) sorts the trace back into one series per rung. It reads the
 `Measurements` itself, so the labels never travel apart from the values they belong to:
 
-```julia
+```@example labels
 sorted = sort_samples(obs, :E, size(pop))               # one Measurements, or a vector of them
 taus   = autocorrelation_time(sorted)                                # one τ per schedule index
 ```
@@ -133,12 +170,14 @@ Labels are stored only on ticks where you passed one.
 A `Measurements` holds no notion of parallelism: give each member its own, and combine the
 traces explicitly when you want a population-wide answer.
 
-```julia
+```@example labels
 obs = [Measurements((E = energy,)) for _ in 1:size(pop)]
 
-with_parallel(pop) do i, sys, sampler
-    sweep!(sys, sampler, 1)
-    measure!(obs[i], sys)
+for _ in 1:1_000
+    with_parallel(pop) do i, sys, sampler
+        sweep!(sys, sampler, 1)
+        measure!(obs[i], sys)
+    end
 end
 
 traces = gather_to_root(pop, [data(o, :E) for o in obs])

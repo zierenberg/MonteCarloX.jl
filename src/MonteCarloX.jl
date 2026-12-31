@@ -46,7 +46,7 @@ export  BoxLogWeight
 
 include("logweights/adaptive.jl")
 export  AdaptiveLogWeight,
-        indomain,
+        allowed,
         sampled,
         extend!,
         smooth!,

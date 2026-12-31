@@ -27,9 +27,18 @@ cannot be proved by checking sampled points.
 Use an accept sampler when the model naturally proposes transitions. Pass a bare difference only
 for a linear log-weight; otherwise pass endpoints:
 
-```julia
+```@setup choose
+using Random, MonteCarloX
+sampler   = MetropolisSampler(Xoshiro(1), BoltzmannEnsemble(β = 0.5))
+composite = MetropolisSampler(Xoshiro(2),
+                BoltzmannEnsemble(:E; β = 0.5) + MulticanonicalEnsemble(:M, 0:1.0:4))
+old, proposed, ΔE, M_old, M_new = 1.0, 0.7, -0.3, 1.5, 2.5
+```
+
+```@example choose
 accept!(sampler, old => proposed)
-accept!(sampler, (E = ΔE, M = M_old => M_new))
+accept!(composite, (E = ΔE, M = M_old => M_new))
+nothing # hide
 ```
 
 For asymmetric proposals, provide the reverse/forward proposal log-ratio through `correction`.

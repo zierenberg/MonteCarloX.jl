@@ -106,13 +106,17 @@ function test_microcanonical_sampling()
     @test inside                                         # never leaves the shell
     @test 0.1 < acceptance_rate(mcmc) < 0.6
 
-    frozen = MetropolisSampler(Xoshiro(42), shell)
-    outside = [10.0, 0.0]
-    for _ in 1:100
-        q = outside .+ 0.3 .* randn(rng, 2)
-        @test !accept!(frozen, energy(outside) => energy(q))
-    end
-    @test accepted(frozen) == 0                          # started outside: frozen, silently
+    # started outside: both endpoints forbidden, so the ratio is NaN and the move is refused
+    # loudly rather than rejected forever in silence
+    outside = MetropolisSampler(Xoshiro(42), shell)
+    far = [10.0, 0.0]
+    err = try; accept!(outside, energy(far) => energy(far .+ 0.3)); nothing; catch e; e; end
+    @test err isa ArgumentError
+    @test occursin("NaN", err.msg)
+    @test steps(outside) == 0                            # refused before any counter moved
+
+    # a move from outside back into the shell is still well defined, and taken
+    @test accept!(outside, energy(far) => E0)
 end
 
 function test_multicanonical_ensemble_constructor()

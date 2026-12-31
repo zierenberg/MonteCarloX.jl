@@ -8,8 +8,9 @@
 #     julia benchmarks/regression.jl --no-tests  # skip the unit suites (examples/benchmarks only)
 #
 # One entry point for "did the API change break anything". It drives the two harnesses that
-# already exist (examples/benchtimes.jl, benchmarks/benchmark_all.jl) and keeps their output
-# as a git-tracked reference under benchmarks/regression/.
+# already exist (examples/benchtimes.jl, benchmarks/benchmark_all.jl) and keeps their PHYSICS
+# output as a git-tracked reference under benchmarks/regression/. Timing references are per
+# machine and stay local -- see below.
 #
 # TWO CLASSES OF CHECK, deliberately separated.
 #
@@ -33,8 +34,16 @@
 # the work on efficiency cores), which is larger than every tolerance below. So record and
 # check from the SAME kind of shell; the recorded context is printed on a mismatch.
 #
-# Committing after --record is what makes a reference. Only benchmarks/regression/*.tsv are
-# tracked; the run logs and benchmarks/timings/<machine>.tsv are per-run output.
+# The PHYSICS reference IS the published artifact: docs/src/data/bench_*.tsv and benchmarks.tsv,
+# which the benchmark pages read. `--record` rewrites those, so there is exactly one tracked copy
+# and the page can never disagree with the gate. (It used to keep a second snapshot under
+# benchmarks/regression/, and the two drifted two weeks apart.)
+#
+# Everything timing is per machine and deliberately NOT tracked: the run logs,
+# benchmarks/timings/<machine>.tsv, and the hostname-tagged examples-<machine>.tsv /
+# context-<machine>.tsv. A committed timing reference referees nobody else's machine, so each
+# user runs `--record` once locally; until they do, the timing comparison SKIPs and correctness
+# still decides the exit code.
 
 const REPO    = normpath(joinpath(@__DIR__, ".."))
 const REFDIR  = joinpath(@__DIR__, "regression")
@@ -52,9 +61,9 @@ const TOL_TOTAL, TOL_HEAVY, TOL_FACTOR = 3.0, 5.0, 7.0   # per cent
 # Which columns of each bench_*.tsv are CORRECTNESS (MCX physics + the exact referee).
 # The reference packages' own columns legitimately drift — their versions are not pinned to
 # ours — and the timing columns are not portable, so neither is compared here.
-const PHYSICS_COLS = ["bench_montecarlo"   => [1, 3, 4],   # T, e_mcx, e_exact
-                      "bench_carlo"        => [1, 3, 4],
-                      "bench_sunny_ising"  => [1, 3, 4],
+const PHYSICS_COLS = ["bench_montecarlo"   => [1, 3, 4, 5],   # T, e_mcx, e_exact, de_mcx
+                      "bench_carlo"        => [1, 3, 4, 5],
+                      "bench_sunny_ising"  => [1, 3, 4, 5],
                       "bench_spinmc"       => [1, 4, 5],   # T, m_mcx, dm_mcx
                       "bench_cceiling"     => [3]]         # c_e_site
 
@@ -186,9 +195,10 @@ function do_record(quick, notests)
             return 1
         end
         for f in readdir(scratch)
-            endswith(f, ".tsv") && cp(joinpath(scratch, f), joinpath(REFDIR, f); force = true)
+            endswith(f, ".tsv") && cp(joinpath(scratch, f), joinpath(DATADIR, f); force = true)
         end
-        println("  recorded ", count(endswith(".tsv"), readdir(scratch)), " files")
+        println("  recorded ", count(endswith(".tsv"), readdir(scratch)),
+                " files into docs/src/data (the published artifact IS the reference)")
     end
 
     open(joinpath(REFDIR, "context-$TAG.tsv"), "w") do io
@@ -213,12 +223,8 @@ end
 # Returns (nfail, nwarn); prints one line per gate.
 function check_examples()
     nfail = nwarn = 0
-    refp = joinpath(REFDIR, "examples-$TAG.tsv")
-    isfile(refp) || (println("  FAIL  no example reference for $TAG — run --record first"); return 1, 0)
-
     ex = run_examples()
     new = read_timings(ex.timings)
-    ref = Dict(r[1] => r[2] for r in read_timings(refp))
     cache = read_cache_verdict(ex.text)
 
     failed = [r[1] for r in new if r[3] != "ok"]
@@ -235,19 +241,27 @@ function check_examples()
         foreach(f -> println("          ", f), cache.differing); nfail += 1
     end
 
-    tnew = sum(r[2] for r in new; init = 0.0)
-    tref = sum(values(ref); init = 0.0)
-    d = pct(tref, tnew)
-    tag = abs(d) <= TOL_TOTAL ? "PASS" : (nwarn += 1; "WARN")
-    println("  $tag  total ", round(tnew; digits = 1), " s vs ", round(tref; digits = 1),
-            " s (", sprint(show, round(d; digits = 1)), " %, tol ±$TOL_TOTAL %)")
+    # Timings are per-machine and stay local: the reference is gitignored, so a fresh clone has
+    # none. Its absence must never touch the exit code -- correctness above already ran.
+    refp = joinpath(REFDIR, "examples-$TAG.tsv")
+    if !isfile(refp)
+        println("  SKIP  no local timing reference for $TAG — `--record` writes one (gitignored)")
+    else
+        ref = Dict(r[1] => r[2] for r in read_timings(refp))
+        tnew = sum(r[2] for r in new; init = 0.0)
+        tref = sum(values(ref); init = 0.0)
+        d = pct(tref, tnew)
+        tag = abs(d) <= TOL_TOTAL ? "PASS" : (nwarn += 1; "WARN")
+        println("  $tag  total ", round(tnew; digits = 1), " s vs ", round(tref; digits = 1),
+                " s (", sprint(show, round(d; digits = 1)), " %, tol ±$TOL_TOTAL %)")
 
-    for (name, secs, _) in new
-        name in COMPUTE_HEAVY && haskey(ref, name) || continue
-        d = pct(ref[name], secs)
-        abs(d) <= TOL_HEAVY && continue
-        println("  WARN  ", name, " ", round(d; digits = 1), " % (tol ±$TOL_HEAVY %)")
-        nwarn += 1
+        for (name, secs, _) in new
+            name in COMPUTE_HEAVY && haskey(ref, name) || continue
+            dd = pct(ref[name], secs)
+            abs(dd) <= TOL_HEAVY && continue
+            println("  WARN  ", name, " ", round(dd; digits = 1), " % (tol ±$TOL_HEAVY %)")
+            nwarn += 1
+        end
     end
     write(joinpath(REFDIR, "last-check.log"), ex.text)
     return nfail, nwarn
@@ -255,8 +269,8 @@ end
 
 function check_benchmarks()
     nfail = nwarn = 0
-    isfile(joinpath(REFDIR, "benchmarks.tsv")) ||
-        (println("  SKIP  no benchmark reference (recorded with --quick?)"); return 0, 0)
+    isfile(joinpath(DATADIR, "benchmarks.tsv")) ||
+        (println("  SKIP  no benchmark reference in docs/src/data"); return 0, 0)
 
     scratch = mktempdir()
     bm = run_benchmarks(scratch)
@@ -267,13 +281,20 @@ function check_benchmarks()
     end
 
     for (stem, keep) in PHYSICS_COLS
-        rp, np = joinpath(REFDIR, stem * ".tsv"), joinpath(scratch, stem * ".tsv")
+        rp, np = joinpath(DATADIR, stem * ".tsv"), joinpath(scratch, stem * ".tsv")
         if !isfile(rp) || !isfile(np)
             println("  SKIP  $stem (missing)"); continue
         end
         a, b = read_table(rp), read_table(np)
         if length(a) != length(b)
             println("  FAIL  $stem row count ", length(a), " -> ", length(b)); nfail += 1; continue
+        end
+        # A column added or removed is a schema change, not a physics change: say so rather than
+        # indexing past the end of the older table.
+        ncol = minimum(length, a), minimum(length, b)
+        if any(j -> j > minimum(ncol), keep)
+            println("  FAIL  $stem column count ", ncol[1], " -> ", ncol[2],
+                    " (physics cols ", join(keep, ","), " need re-recording)"); nfail += 1; continue
         end
         bad = [(i, j) for i in 2:length(a) for j in keep if a[i][j] != b[i][j]]
         if isempty(bad)

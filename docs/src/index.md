@@ -76,11 +76,20 @@ from Markov-chain decisions:
 
 [`accept!`](@ref) takes what your move can cheaply report:
 
-```julia
+```@setup accept
+using Random, MonteCarloX
+sampler   = MetropolisSampler(Xoshiro(1), BoltzmannEnsemble(β = 0.5))
+composite = MetropolisSampler(Xoshiro(2),
+                BoltzmannEnsemble(:E; β = 0.5) + MulticanonicalEnsemble(:M2, 0:1.0:4))
+ΔE, E_old, E_new, m, m_new, logq = -0.3, 1.0, 0.7, 1.5, 2.5, 0.1
+```
+
+```@example accept
 accept!(sampler, ΔE)                          # a difference — needs a linear log-weight
 accept!(sampler, E_old => E_new)              # endpoints — works for any log-weight
-accept!(sampler, (E = ΔE, M2 = m => m_new))   # one field per observable
+accept!(composite, (E = ΔE, M2 = m => m_new)) # one field per observable
 accept!(sampler, ΔE; correction = logq)       # asymmetric proposal
+nothing # hide
 ```
 
 The pair reads in flow order: where the chain *is* ``\Rightarrow`` where it would *go*.
@@ -92,7 +101,23 @@ A [`Population`](@ref) coordinates several targets and their samplers over a bac
 [`distribute`](@ref) says which members this worker owns, and
 [`with_parallel`](@ref) runs the per-member work.
 
-```julia
+```@setup pop
+using Random, MonteCarloX
+mutable struct Position
+    x :: Float64
+end
+U(x, β) = x^4 / 4 - β * x^2 / 2          # pitchfork at β = 0: one well below, two at ±√β above
+energy(p::Position) = U(p.x, 2.0)
+sweep!(sys, sampler, n) = for _ in 1:n
+    x′ = sys.x + 0.3 * randn(sampler.rng)
+    accept!(sampler, energy(sys) => U(x′, 2.0)) && (sys.x = x′)
+end
+pop = Population(init(:threads), 4) do i
+    (MetropolisSampler(Xoshiro(i), BoltzmannEnsemble(β = 0.5i)), Position(1.0))
+end
+```
+
+```@example pop
 with_parallel(pop) do i, sys, sampler
     sweep!(sys, sampler, 1)
 end

@@ -3,6 +3,7 @@
 #     julia --project=examples examples/precompute.jl                 # data and external pages
 #     julia --project=examples examples/precompute.jl --data          # only the cached data
 #     julia --project=examples examples/precompute.jl --external      # only the external pages
+#     julia --project=examples examples/precompute.jl --external --rerun   # and recompute them
 #     julia --project=examples examples/precompute.jl --filter muca   # a subset, by name
 #
 # Two kinds of artifact, both tracked in the repository, both read by `docs/make.jl` as they
@@ -69,15 +70,20 @@ end
 
 # The external pages are rendered, not just run: Literate executes each one in its own project
 # and writes the output into the page, which is what lets the docs build stay free of Sunny.
-function render_external(paths)
+# `--rerun` has to be forwarded: Literate runs each page in-process, so the page's own cache gate
+# reads the CHILD's ARGS. Without it `--external` can only ever re-render from the cached TSV,
+# never recompute the physics -- the cache had to be deleted by hand to force a real run.
+function render_external(paths; rerun = false)
     mkpath(PAGEDIR)
     script = """
+        $(rerun ? "push!(ARGS, \"--rerun\")" : "")
         using Literate
         for f in $(repr(paths))
             Literate.markdown(f, $(repr(PAGEDIR)); documenter = true, execute = true)
         end
         """
-    return success(pipeline(ignorestatus(child(`-e $(script)`, EXTERNAL))))
+    cmd = child(`-e $(script)`, EXTERNAL)
+    return success(pipeline(ignorestatus(cmd); stdout = stdout, stderr = stderr))
 end
 
 function main()
@@ -99,7 +105,8 @@ function main()
         for p in pages
             println("  ", relpath(p, EXAMPLES))
         end
-        isempty(pages) || render_external(pages) || push!(failures, "external pages")
+        rerun = "--rerun" in ARGS || "--reset" in ARGS
+        isempty(pages) || render_external(pages; rerun) || push!(failures, "external pages")
     end
 
     println()

@@ -39,13 +39,19 @@ function spinmc_m(T; L=8, therm=2_000, sweeps=5_000)
     return mean(mc.observables.magnetization), SpinMC.std_error(mc.observables.magnetization)
 end
 
-function mcx_heisenberg_m(T; L=8, therm=2_000, sweeps=5_000)
+# The error bar is autocorrelation-corrected, not guessed. `tau_int` here spans two orders of
+# magnitude over the temperature range -- 0.8 at T = 10, ~150 at T = 0.1 -- so the previous
+# `std(ms) / sqrt(length(ms) / 100)`, which assumed tau = 100 everywhere, was ~8x too large at high
+# T and ~2x too small at the lowest, where it also produced a 4.9-sigma disagreement with SpinMC.
+# 20_000 sweeps keeps the effective sample size above ~70 even at T = 0.1 (it was 16 at 5_000).
+function mcx_heisenberg_m(T; L=8, therm=2_000, sweeps=20_000)
     sys = HeisenbergSystem([L, L, L]); N = L^3
     init!(sys, :random, rng=MersenneTwister(3))
     sampler = MetropolisSampler(Xoshiro(4), BoltzmannEnsemble(β=1 / T))
     mcx_sweep!(sys, sampler, therm * N)
     ms = [(mcx_sweep!(sys, sampler, N); sqrt(sum(abs2, magnetization(sys))) / N) for _ in 1:sweeps]
-    return mean(ms), std(ms) / sqrt(length(ms) / 100)
+    # qualified: SpinMC.jl exports `autocorrelation_time` too, so the bare name is ambiguous
+    return mean(ms), sqrt(2 * MonteCarloX.autocorrelation_time(ms)) * std(ms) / sqrt(length(ms))
 end
 
 function main()

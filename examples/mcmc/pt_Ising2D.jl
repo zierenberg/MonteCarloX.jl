@@ -168,7 +168,7 @@ for exch in 1:(nmeasurements ÷ sweeps_between_exchange)
     end
     exchange!(pt, energy)                                 # the log-weights move
 end
-# One collective over the pairs, so a label cannot arrive without its value. A no-op here.
+## One collective over the pairs, so a label cannot arrive without its value. A no-op here.
 traces = gather_to_root(pt, [(labels(o), data(o, :E)) for o in obs])
 meanE  = mean.(sort_samples(traces, size(pt)))        # sort by β, then average
 writedlm(pt_threads_file, ["beta" "meanE"; hcat(betas_p, meanE)], '\t')  # hide

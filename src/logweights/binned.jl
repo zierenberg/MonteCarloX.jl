@@ -4,7 +4,7 @@
 A log-weight tabulated over a [`BinnedObject`](@ref): [`BinnedLogWeight`](@ref) for a fixed
 table, [`AdaptiveLogWeight`](@ref) for one that learns. Both answer `_binned_object`, and
 everything below is written against that -- indexing by coordinate, `values`, `centers`,
-`bin_edges`, `domain` and [`indomain`](@ref).
+`bin_edges`, `domain` and [`allowed`](@ref).
 """
 abstract type AbstractBinnedLogWeight <: AbstractLogWeight end
 
@@ -15,8 +15,8 @@ Tabulated log-weight over a [`BinnedObject`](@ref); `logweight` may also be bin 
 and `values` / `centers` reach the values, so the weights can be read and set in place.
 Nonlinear: acceptance needs both endpoints.
 """
-struct BinnedLogWeight{name,BO<:BinnedObject} <: AbstractBinnedLogWeight
-    logweight::BO
+struct BinnedLogWeight{name,W<:BinnedObject} <: AbstractBinnedLogWeight
+    logweight::W
 end
 
 BinnedLogWeight(obs::Symbol, logweight::BinnedObject) =
@@ -42,12 +42,12 @@ BinnedLogWeight(bins; kwargs...) = BinnedLogWeight(DEFAULT_OBSERVABLE, bins; kwa
 @inline bin_edges(lw::AbstractBinnedLogWeight, dim::Int) = bin_edges(_binned_object(lw), dim)
 
 """
-    indomain(lw) -> BitArray
+    allowed(lw) -> BitArray
 
-Mask over bins, `true` where the target allows the bin, meaning its log-weight is finite. Where
-`domain` is every bin the table covers, this is the narrower set the walker can actually reach: a
-bin at `-Inf` carries no weight, so no amount of sampling will fill it. A spin model whose
-spectrum has gaps (no state has `E = 2L^2 - 4`) says so by setting those bins to `-Inf`, one
+Mask over bins, `true` where the bin's log-weight is finite. Where `domain` is every bin the
+table covers, this is the narrower set the walker can actually reach: a bin at `-Inf` carries no
+weight, so no amount of sampling will fill it. A spin model whose spectrum has gaps (no state
+has `E = 2L^2 - 4`) says so by setting those bins to `-Inf`, one
 declaration in the weight that the sampler and every diagnostic then honour, rather than a mask
 the caller must remember to pass. Such bins drop out of [`flatness`](@ref) and of anything else
 that asks what was expected.
@@ -57,14 +57,13 @@ indexed together:
 
 ```julia
 lw = logweight(sampler)
-m  = indomain(lw)
+m  = allowed(lw)
 plot(centers(lw)[m], Histogram(sampler).weights[m])
 ```
 
-Not to be confused with [`sampled`](@ref), which says where the walker *has been*; this says
-where it is *allowed*.
+Pairs with [`sampled`](@ref): that says where the walker *has been*, this where it may go.
 """
-@inline indomain(lw::AbstractBinnedLogWeight) = isfinite.(values(lw))
+@inline allowed(lw::AbstractBinnedLogWeight) = isfinite.(values(lw))
 @inline domain(lw::AbstractBinnedLogWeight) = domain(_binned_object(lw))
 @inline domain(lw::AbstractBinnedLogWeight, dim::Int) = domain(_binned_object(lw), dim)
 

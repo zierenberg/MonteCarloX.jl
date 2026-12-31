@@ -137,7 +137,7 @@ log-weight; `extend!` writes linear tails within the existing bins, preserving
 the anchor value. It does not add bins. `centers`, `values`, and
 `sampled` inspect the log-weight and what was reached; `smooth!` smooths its slopes.
 `flatness` measures how even the counts are over the bins the target allows — the finite
-entries returned by `indomain`, or over a `domain` you pass. Empty bins count, so
+entries returned by `allowed`, or over a `domain` you pass. Empty bins count, so
 `:mean_over_min` gives `Inf` until every allowed bin has been reached. A model with gaps in
 its spectrum sets those bins to `-Inf` and they drop out on their own.
 Repeat sampling and updating until suitably converged. The example is one
@@ -304,7 +304,7 @@ StatsBase.Histogram(lw::AdaptiveLogWeight)
 MonteCarloX.histogram
 MonteCarloX.visited
 sampled
-indomain
+allowed
 flatness
 MulticanonicalEnsemble
 WangLandauEnsemble

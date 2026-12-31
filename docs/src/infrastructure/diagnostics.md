@@ -128,11 +128,26 @@ replica climbing the temperature schedule and returning. Round trips are the hon
 of a flat-histogram run: a flat histogram built from a walker that reached each end once is
 not converged.
 
-```julia
-rt = Roundtrips(-2L^2, 0.0)
+```@setup rt
+using Random, MonteCarloX
+mutable struct Position
+    x :: Float64
+end
+β = 2.0
+U(x) = x^4 / 4 - β * x^2 / 2                 # two wells at ±√β, barrier β²/4
+move!(sys, sampler) = let x′ = sys.x + 0.4 * randn(sampler.rng)
+    accept!(sampler, U(sys.x) => U(x′)) && (sys.x = x′)
+end
+sys  = Position(-sqrt(β))
+mcmc = MetropolisSampler(Xoshiro(1), FunctionLogWeight(:x, x -> -U(x)))
+n_sweeps = 200_000
+```
+
+```@example rt
+rt = Roundtrips(-sqrt(β), sqrt(β))        # the two wells
 for _ in 1:n_sweeps
-    spin_flip!(sys, mcmc)
-    record!(rt, energy(sys))
+    move!(sys, mcmc)
+    record!(rt, sys.x)
 end
 rt.count
 ```
@@ -156,14 +171,28 @@ it adds the counts before forming the rate, which is the only correct order.
 proposal's magnitude from each accept/reject decision (Robbins–Monro), driving the running
 rate towards `target`.
 
-```julia
-step = AdaptiveStep(0.1; target = 0.234)
-for i in 1:(warmup + n)
-    θ′  = θ .+ step_size(step) .* randn(rng, length(θ))
-    acc = accept!(sampler, θ => θ′)
-    acc && (θ = θ′)
-    i <= warmup && adapt!(step, acc)      # warm-up only
+```@setup adaptstep
+using Random, MonteCarloX
+logtarget(θ) = -sum(abs2, θ) / 2
+rng = Xoshiro(1)
+sampler = MetropolisSampler(rng, logtarget)
+warmup, n = 200, 1_000
+```
+
+```@example adaptstep
+function tune(sampler, rng, warmup, n)
+    step = AdaptiveStep(0.1; target = 0.234)
+    θ = [0.0, 0.0]
+    for i in 1:(warmup + n)
+        θ′  = θ .+ step_size(step) .* randn(rng, length(θ))
+        acc = accept!(sampler, θ => θ′)
+        acc && (θ = θ′)
+        i <= warmup && adapt!(step, acc)      # warm-up only
+    end
+    return step
 end
+
+step_size(tune(sampler, rng, warmup, n))
 ```
 
 **Stop calling `adapt!` when warm-up ends.** A proposal that keeps adapting depends on the

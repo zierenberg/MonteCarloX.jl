@@ -46,7 +46,7 @@ nothing # hide
 # from the statistics accumulated at each ``\ln f``.
 function isflat(mcmc; threshold = 1.2, min_counts = 200)
     lw = logweight(mcmc)
-    minimum(Histogram(mcmc).weights[indomain(lw)]) >= min_counts || return false
+    minimum(Histogram(mcmc).weights[allowed(lw)]) >= min_counts || return false
     return flatness(lw; criterion = :mean_over_min) <= threshold
 end
 nothing # hide

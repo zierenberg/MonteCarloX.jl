@@ -111,8 +111,8 @@ end
         @test Histogram(wl).weights == h.weights
 
         @test sampled(wl) == Bool[1, 1, 0, 1, 0]                    # live, before any reset!
-        @test indomain(wl) == trues(5)                              # the target allows every bin
-        @test centers(wl)[indomain(wl)] == [0.5, 1.5, 2.5, 3.5, 4.5]
+        @test allowed(wl) == trues(5)                              # the target allows every bin
+        @test centers(wl)[allowed(wl)] == [0.5, 1.5, 2.5, 3.5, 4.5]
         @test centers(wl)[sampled(wl)] == [0.5, 1.5, 3.5]
         @test domain(wl) == 0.5:1.0:4.5
 
@@ -144,8 +144,8 @@ end
         for x in (0.5, 0.5, 0.5, 0.5, 1.5, 3.5)
             record!(wl, x)
         end
-        @test indomain(wl) == Bool[1, 1, 0, 1, 1]
-        @test centers(wl)[indomain(wl)] == [0.5, 1.5, 3.5, 4.5]
+        @test allowed(wl) == Bool[1, 1, 0, 1, 1]
+        @test centers(wl)[allowed(wl)] == [0.5, 1.5, 3.5, 4.5]
         @test domain(wl) == 0.5:1.0:4.5                            # full storage grid
 
         # bin 5 is allowed and empty, so the run is not converged

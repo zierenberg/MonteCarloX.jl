@@ -19,7 +19,7 @@ import MCXSpins: logdos_exact_ising2D
 SEED = 42
 L = 20
 n_wins = 4                 # energy windows / replicas
-win_overlap = 0.8
+win_overlap = 0.7          # see below: the floor is Sunny's, not ours
 n_iters = 20               # Wang-Landau iterations (matches sunny_wl.jl's refinement)
 max_hchecks_per_iter = 100 # max flatness checks per iteration
 hcheck_interval = 1000     # sweeps between flatness checks
@@ -27,6 +27,13 @@ exch_interval = 100        # sweeps between exchange attempts
 flatness_p = 0.8
 max_drive_sweeps = 10_000  # cap on stage 1
 nothing #hide
+
+# `win_overlap` is as small as the comparison allows, not as small as replica-exchange Wang-Landau
+# wants. Sunny's `ParallelWangLandau` drives every replica up from the all-up ground state and
+# throws `Failed to drive system to energy bounds` at overlap 0.6 and below, so 0.7 is the floor
+# here -- windows still ~53 % of the spectrum each. The MCX side has no such limit: it reaches
+# 31 %-wide windows (overlap 0.25) and converges to the exact Beale density of states there in
+# half the time, because narrow windows are the entire point of the method.
 
 # ## 1. Sunny native
 #
@@ -94,13 +101,15 @@ function run_rewl_mcx(backend = init(:threads))
     ## Stage 1 — drive each replica into its window
     with_parallel(pop) do m, sys, mcmc
         lo, hi = extrema(domain(logweight(mcmc)))
-        heat = MetropolisSampler(mcmc.rng, BoltzmannEnsemble(β = 0.0))
+        heat = MetropolisSampler(mcmc.rng, BoltzmannEnsemble(β = -100.0))
         cool = MetropolisSampler(mcmc.rng, BoltzmannEnsemble(β = 100.0))
         for _ in 1:max_drive_sweeps
             lo <= MCXSpins.energy(sys) <= hi && break
             sweep!(sys, MCXSpins.energy(sys) < lo ? heat : cool, 1)
         end
-        lo <= MCXSpins.energy(sys) <= hi || error("member $m never reached its window [$lo, $hi]")
+        lo <= MCXSpins.energy(sys) <= hi ||
+            error("member $m never reached its window [$lo, $hi] in $max_drive_sweeps sweeps; " *
+                  "raise max_drive_sweeps or widen the windows with win_overlap")
     end
 
     ## Stage 2 — Wang-Landau with exchanges

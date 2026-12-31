@@ -4,7 +4,7 @@
 .DS_Store
 /dev/
 /plan.md
-benchmarks/regression/*.log
+/benchmarks/regression/
 benchmarks/timings/*.tsv
 /docs/build/
 /docs/site/

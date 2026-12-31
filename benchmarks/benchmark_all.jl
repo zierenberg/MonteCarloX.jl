@@ -92,8 +92,8 @@ end                                                                             
 
 if !isfile(bench_file("cceiling"))                                                # hide
 status("regenerating cceiling")                                                   # hide
-c_ns, c_e = c_ceiling()                                                           # hide
 mcx_ns = mcx_ising_time_seq(64, 0.44)                                             # hide
+c_ns, c_e = c_ceiling()                                                           # hide
 recfactor("optimized C kernel (2D Ising 64×64)", "cont/xoshiro", c_ns, mcx_ns)   # hide
 writedlm(bench_file("cceiling"), [["c_ns" "mcx_ns" "c_e_site"]; [c_ns mcx_ns c_e]], '\t')  # hide
 else                                                                              # hide
@@ -132,6 +132,8 @@ plot!(d[:, 1], d[:, 3]; marker=:diamond, ls=:dash, lw=2, label="MCX", subplot=1)
 plot!(d[:, 1], d[:, 4]; ls=:dot, color=:gray, lw=2, label="exact", subplot=1)     # hide
 plot!(d[:, 1], d[:, 2] .- d[:, 4]; marker=:circle, lw=2,                          # hide
       label="MonteCarlo.jl − exact", xlabel="T", ylabel="Δe vs exact", subplot=2) # hide
+plot!(d[:, 1], d[:, 3] .- d[:, 4]; yerror=d[:, 5], marker=:diamond, ls=:dash,     # hide
+      lw=2, label="MCX − exact", subplot=2)                                       # hide
 plot!(d[:, 1], d[:, 3] .- d[:, 4]; marker=:diamond, lw=2, label="MCX − exact", subplot=2)  # hide
 
 # ## Carlo.jl
@@ -158,6 +160,8 @@ plot!(d[:, 1], d[:, 3]; marker=:diamond, ls=:dash, lw=2, label="MCX", subplot=1)
 plot!(d[:, 1], d[:, 4]; ls=:dot, color=:gray, lw=2, label="exact", subplot=1)     # hide
 plot!(d[:, 1], d[:, 2] .- d[:, 4]; marker=:circle, lw=2, label="Carlo.jl − exact",  # hide
       xlabel="T", ylabel="Δe vs exact", subplot=2)                                # hide
+plot!(d[:, 1], d[:, 3] .- d[:, 4]; yerror=d[:, 5], marker=:diamond, ls=:dash,     # hide
+      lw=2, label="MCX − exact", subplot=2)                                       # hide
 plot!(d[:, 1], d[:, 3] .- d[:, 4]; marker=:diamond, lw=2, label="MCX − exact", subplot=2)  # hide
 
 # ## SpinMC.jl
@@ -213,4 +217,6 @@ plot!(d[:, 1], d[:, 3]; marker=:diamond, ls=:dash, lw=2, label="MCX", subplot=1)
 plot!(d[:, 1], d[:, 4]; ls=:dot, color=:gray, lw=2, label="exact", subplot=1)     # hide
 plot!(d[:, 1], d[:, 2] .- d[:, 4]; marker=:circle, lw=2,                          # hide
       label="Sunny.jl − exact", xlabel="T", ylabel="Δe vs exact", subplot=2)      # hide
+plot!(d[:, 1], d[:, 3] .- d[:, 4]; yerror=d[:, 5], marker=:diamond, ls=:dash,     # hide
+      lw=2, label="MCX − exact", subplot=2)                                       # hide
 plot!(d[:, 1], d[:, 3] .- d[:, 4]; marker=:diamond, lw=2, label="MCX − exact", subplot=2)  # hide

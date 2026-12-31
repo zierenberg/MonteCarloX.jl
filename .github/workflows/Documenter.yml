@@ -38,3 +38,4 @@
             GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
             DOCUMENTER_KEY: ${{ secrets.DOCUMENTER_KEY }}
             GKS_WSTYPE: "100"
+            DOCS_STRICT: "true"      # explicit: it is also the default in docs/make.jl

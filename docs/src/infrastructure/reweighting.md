@@ -67,8 +67,15 @@ reweight(energies, BoltzmannEnsemble(β = 0.40) => BoltzmannEnsemble(β = 0.44))
 With no target the source bias is simply **stripped**, `wᵢ ∝ exp(-logweight(source, argᵢ))`,
 which recovers the unbiased density — the density of states from a multicanonical run:
 
-```julia
+```@setup rwmuca
+using Random, StatsBase, MonteCarloX
+muca_weight = MulticanonicalEnsemble(-3.0:0.5:3.0)
+coordinates = randn(Xoshiro(1), 500)
+```
+
+```@example rwmuca
 iw = reweight(coordinates, muca_weight)
+nothing # hide
 ```
 
 The `args` are whatever coordinate the ensembles' `logweight` consumes: energies for a
@@ -76,9 +83,20 @@ The `args` are whatever coordinate the ensembles' `logweight` consumes: energies
 log-density reweights per bin instead of per sample, which is how an exact or estimated
 log-DOS turns into a canonical distribution at any ``\beta``:
 
-```julia
-logdos = logdos_exact_ising2D(L)
-E      = centers(logdos)
+```@setup rwdos
+using Random, StatsBase, MonteCarloX
+β = 1.0
+U(x) = x^4 / 4 - x^2 / 2                        # two wells at ±1
+grid  = range(-2.0, 2.0; length = 400_001)      # g(E) is the x-measure per energy bin
+Es    = U.(grid)
+edges = range(minimum(Es), maximum(Es); length = 41)
+counts = fit(BinnedObject, Es, edges)
+logdos = BinnedObject(edges, 0.0)
+values(logdos) .= log.(max.(values(counts), 1))
+```
+
+```@example rwdos
+E      = centers(logdos)                      # `logdos` is a binned log-DOS, however obtained
 P      = weights(reweight(logdos, -β .* E))   # P(E), sums to 1
 mean_E = mean(E, P)
 ```
@@ -99,7 +117,46 @@ Z_i = \sum_x g(x)\exp[b_i(x)],
 which MonteCarloX iterates to self-consistency in log space. The ``\log Z_i`` are **fitted**
 nuisance normalizations — nothing has to be supplied or manually matched between histograms.
 
-```julia
+```@setup wham3
+using Random, StatsBase, MonteCarloX
+mutable struct Position
+    x :: Float64
+end
+U(x) = x^4 / 4 - x^2 / 2
+energy(p::Position) = U(p.x)
+bins  = range(-0.3, 1.2; length = 31)
+betas = [0.5, 1.0, 2.0]
+n     = length(betas)
+
+function trace_at(b, seed)
+    sys = Position(1.0)
+    mcmc = MetropolisSampler(Xoshiro(seed), BoltzmannEnsemble(β = b))
+    h = fit(BinnedObject, Float64[], bins)
+    for _ in 1:20_000
+        x′ = sys.x + 0.4 * randn(mcmc.rng)
+        accept!(mcmc, energy(sys) => U(x′)) && (sys.x = x′)
+        push!(h, energy(sys))
+    end
+    return h
+end
+
+histograms = [trace_at(b, 10i) for (i, b) in enumerate(betas)]
+sources    = [BoltzmannEnsemble(β = b) for b in betas]
+source_1, source_2, source_3 = sources
+
+obs = [Measurements((E = energy,); labeltype = Int) for _ in 1:n]
+for (k, b) in enumerate(betas)
+    sys = Position(1.0)
+    mcmc = MetropolisSampler(Xoshiro(100k), BoltzmannEnsemble(β = b))
+    for s in 1:5_000
+        x′ = sys.x + 0.4 * randn(mcmc.rng)
+        accept!(mcmc, energy(sys) => U(x′)) && (sys.x = x′)
+        measure!(obs[k], sys; label = k)
+    end
+end
+```
+
+```@example wham3
 x, log_g = wham(histograms, [source_1, source_2, source_3])
 x, log_g = wham(histograms, [BoltzmannEnsemble(β = β) for β in betas])     # a β schedule
 x, log_g = wham([fit(BinnedObject, g, bins) for g in sort_samples(obs, :E, n)], sources)

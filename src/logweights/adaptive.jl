@@ -15,9 +15,12 @@ end
 """
     onvisit!(protocol, table, x)
 
-Per-visit table update. A no-op for batch protocols.
+Per-visit table update. Every protocol defines it, a batch protocol with an explicit no-op: there
+is no permissive fallback, so a misspelled method is an error rather than a run that never adapts.
 """
-@inline onvisit!(::AbstractProtocol, _table, _x) = nothing
+onvisit!(p::AbstractProtocol, _table, _x) = throw(ArgumentError(
+    "$(nameof(typeof(p))) defines no onvisit!; a protocol that updates nothing per visit says so " *
+    "with an explicit no-op method, as Multicanonical does."))
 
 gain(p::AbstractProtocol) = throw(ArgumentError(
     "$(nameof(typeof(p))) has no gain: only protocols that lower the visited bin as they go " *
@@ -41,6 +44,9 @@ end
 
 Multicanonical(n::Integer) =
     Multicanonical(Vector{Float64}(undef, max(n - 1, 0)), fill(-Inf, max(n - 1, 0)))
+
+# Batch: the reshaping happens in `adapt!`, so a visit updates nothing.
+@inline onvisit!(::Multicanonical, _table, _x) = nothing
 
 """
     WangLandau(; logf = 1.0, power = 0.5)
@@ -102,23 +108,23 @@ sampler.
 """
 mutable struct AdaptiveLogWeight{
     name,
-    BO<:BinnedObject,
-    HBO<:BinnedObject,
-    MBO<:BinnedObject,
+    W<:BinnedObject,
+    H<:BinnedObject,
+    V<:BinnedObject,
     P<:AbstractProtocol,
 } <: AbstractBinnedLogWeight
-    logweight :: BO
-    histogram :: HBO
-    visited   :: MBO
+    logweight :: W
+    histogram :: H
+    visited   :: V
     protocol  :: P
 end
 
-function AdaptiveLogWeight(obs::Symbol, logweight::BO, histogram::HBO, protocol::P) where
-        {BO<:BinnedObject,HBO<:BinnedObject,P<:AbstractProtocol}
+function AdaptiveLogWeight(obs::Symbol, logweight::W, histogram::H, protocol::P) where
+        {W<:BinnedObject,H<:BinnedObject,P<:AbstractProtocol}
     _assert_same_domain(logweight, histogram)
     visited = similar(histogram, Bool)
     values(visited) .= values(histogram) .> 0
-    lw = AdaptiveLogWeight{obs,BO,HBO,typeof(visited),P}(logweight, histogram, visited, protocol)
+    lw = AdaptiveLogWeight{obs,W,H,typeof(visited),P}(logweight, histogram, visited, protocol)
     protocol isa Multicanonical && _differentiate!(lw)
     return lw
 end
@@ -181,7 +187,7 @@ end
     flatness(lw::AdaptiveLogWeight[, window]; criterion = :max_over_mean)
 
 [`flatness`](@ref) of the recorded counts, measured over the bins the target allows
-([`indomain`](@ref)) -- so a bin the model forbids by a `-Inf` weight is not held against the
+([`allowed`](@ref)) -- so a bin the model forbids by a `-Inf` weight is not held against the
 run, while an allowed bin it never reached is.
 
 ```julia
@@ -190,12 +196,12 @@ flatness(lw, -2L^2:0)                                          # the low-energy 
 ```
 """
 flatness(lw::AdaptiveLogWeight; kwargs...) =
-    flatness(view(values(histogram(lw)), indomain(lw)); kwargs...)
+    flatness(view(values(histogram(lw)), allowed(lw)); kwargs...)
 
 function flatness(lw::AdaptiveLogWeight, window; kwargs...)
     lo, hi = _window(window)
     cs = centers(lw)
-    selected = indomain(lw) .& (lo .<= cs) .& (cs .<= hi)
+    selected = allowed(lw) .& (lo .<= cs) .& (cs .<= hi)
     any(selected) || throw(ArgumentError(
         "no bin the target allows lies in [$lo, $hi]"))
     return flatness(view(values(histogram(lw)), selected); kwargs...)

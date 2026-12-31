@@ -54,6 +54,14 @@ Return the [`BalanceFunction`](@ref) (Metropolis, Glauber, …) governing the ac
 """
 @inline balance(sampler::AcceptSampler) = getfield(sampler, :balance)
 
+# Out of line: the message never belongs in the inlined hot path, and a NaN ratio is always a bug
+# -- `-Inf - (-Inf)`, a chain outside the region its log-weight allows. Left alone it rejects every
+# proposal and reports an acceptance rate of zero, having still consumed the random draws.
+@noinline _throw_nan_logratio() = throw(ArgumentError(
+    "acceptance log-ratio is NaN, so every proposal would be rejected with nothing reported. " *
+    "The usual cause is `-Inf - (-Inf)`: both endpoints forbidden, because the chain is outside " *
+    "the region its log-weight allows. Start it inside -- see `allowed`."))
+
 """
     accept_logratio!(sampler::AcceptSampler, logR) -> Bool
 
@@ -63,8 +71,14 @@ acceptance-ratio
     logR = log( [π(x′) q(x′→x)] / [π(x) q(x→x′)] ),
 
 update the counters, and return whether the move is accepted.
+
+A `NaN` ratio is an error, not a rejection. It means `-Inf - (-Inf)`: both endpoints forbidden,
+because the chain is outside the region its log-weight allows -- a hard window, a box, a `-Inf`
+bin. Rejecting it would turn away every proposal and still report an acceptance rate of zero, so
+it throws instead. Starting inside is the caller's job; [`allowed`](@ref) says where that is.
 """
 @inline function accept_logratio!(sampler::AcceptSampler, logR::Real)
+    isnan(logR) && _throw_nan_logratio()
     sampler.steps += 1
     accepted = _sample_accept(sampler.balance, sampler.rng, logR)
     sampler.accepted += accepted

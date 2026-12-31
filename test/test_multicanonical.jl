@@ -387,7 +387,31 @@ function test_extend_after_recursive_precision()
     @test all(≈(-0.5), ens.protocol.d_logweight[1:3])
 end
 
+# Every protocol says what a visit does. A batch protocol declares an explicit no-op; anything
+# that declares nothing is a mistake, not a protocol that adapts silently.
+struct SilentProtocol <: MonteCarloX.AbstractProtocol end
+
+function test_protocol_onvisit_contract()
+    table = BinnedObject(0:3, 0.0)
+
+    # the three in-tree protocols each define it
+    @test MonteCarloX.onvisit!(MonteCarloX.Multicanonical(4), table, 1) === nothing
+    @test values(table) == zeros(4)                      # batch: a visit changes nothing
+    MonteCarloX.onvisit!(MonteCarloX.WangLandau(logf = 1.0), table, 1)
+    @test values(table)[2] == -1.0                       # per-visit: the bin is lowered
+    MonteCarloX.onvisit!(MonteCarloX.SAMC(t0 = 1.0), table, 2)
+    @test values(table)[3] < 0.0
+
+    # a protocol that declares none is an error, naming itself
+    err = try; MonteCarloX.onvisit!(SilentProtocol(), table, 1); nothing
+          catch e; e; end
+    @test err isa ArgumentError
+    @test occursin("SilentProtocol", err.msg)
+    @test occursin("onvisit!", err.msg)
+end
+
 @testset "Multicanonical" begin
+    test_protocol_onvisit_contract()
     @testset "accept and reset" begin
         test_multicanonical_accept_and_reset()
     end

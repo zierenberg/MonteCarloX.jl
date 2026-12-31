@@ -6,7 +6,8 @@
            (logweight(lw_j, x_i) - logweight(lw_j, x_j))
 end
 
-@inline _accept_exchange(log_ratio::Real, u::Real) = (log_ratio > 0) || (u < exp(log_ratio))
+@inline _accept_exchange(log_ratio::Real, u::Real) =
+    (isnan(log_ratio) && _throw_nan_logratio(); (log_ratio > 0) || (u < exp(log_ratio)))
 
 # position[schedule_index] = member holding it. Built once per exchange in O(n), so pair lookups are
 # O(1) rather than a findfirst scan.

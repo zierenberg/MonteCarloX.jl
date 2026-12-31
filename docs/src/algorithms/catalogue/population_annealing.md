@@ -42,7 +42,7 @@ using Random, StatsBase, MonteCarloX
 
 const L = 5.0
 
-mutable struct Walker
+mutable struct Position
     x :: Float64
 end
 energy(w) = w.x^2 / 2
@@ -50,7 +50,7 @@ energy(w) = w.x^2 / 2
 function anneal(R, βs, nsweeps)
     pop = Population(init(:threads), R) do i
         rng = Xoshiro(1000 + i)
-        (MetropolisSampler(rng, BoltzmannEnsemble(β = first(βs))), Walker(L * (2rand(rng) - 1)))
+        (MetropolisSampler(rng, BoltzmannEnsemble(β = first(βs))), Position(L * (2rand(rng) - 1)))
     end
 
     logZ = log(2L)                                        # Z(0) is the box

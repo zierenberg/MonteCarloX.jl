@@ -12,17 +12,30 @@ how a progress counter advances without anything mutating the stored tuple.
 
 ## Lifecycle
 
-```julia
+```@setup ckpt
+using Random, MonteCarloX
+mutable struct Position
+    x :: Float64
+end
+sys     = Position(0.0)
+sampler = MetropolisSampler(Xoshiro(42), BoltzmannEnsemble(β = 2.0))
+obs     = Measurements((x = (s -> s.x),))
+sweep, sample, nchains = 100, 0, 4
+run_dir   = mktempdir()
+ckpt_file = joinpath(run_dir, "ckpt.mcx")
+```
+
+```@example ckpt
 using MonteCarloX
 
 # 1. Create the session — this already writes an initial checkpoint
-ckpt = init_checkpoint("run/ckpt.mcx", (sys = sys, sampler = sampler); sweep = 0)
+ckpt = init_checkpoint(ckpt_file, (sys = sys, sampler = sampler); sweep = 0)
 
 # 2. Inside the loop — rolling checkpoints
 checkpoint!(ckpt; sweep = sweep)
 
 # 3. On restart — restore, and continue from where it stopped
-ckpt  = restore_checkpoint("run/ckpt.mcx")
+ckpt  = restore_checkpoint(ckpt_file)
 sys, sampler = ckpt.sys, ckpt.sampler
 start = ckpt.sweep + 1
 
@@ -49,8 +62,8 @@ An adaptive target is part of the sampler, so a multicanonical or Wang–Landau 
 visit histogram, and its current gain are all captured by storing the sampler. Measurement
 containers are not — add them explicitly if the trace itself should survive a restart:
 
-```julia
-ckpt = init_checkpoint("run/ckpt.mcx", (sys = sys, sampler = sampler, obs = obs); sweep = 0)
+```@example ckpt
+ckpt = init_checkpoint(ckpt_file, (sys = sys, sampler = sampler, obs = obs); sweep = 0)
 ```
 
 ## Parallel chains with threads
@@ -58,17 +71,17 @@ ckpt = init_checkpoint("run/ckpt.mcx", (sys = sys, sampler = sampler, obs = obs)
 Threads share memory, so the whole [`Population`](@ref) plus its systems can go into one
 checkpoint:
 
-```julia
+```@example ckpt
 backend  = init(:threads)
 samplers_local = [MetropolisSampler(Xoshiro(42 + i), BoltzmannEnsemble(β = 2.0))
                   for i in distribute(nchains, backend)]
-sys_list = [System(0.0) for _ in distribute(nchains, backend)]
+sys_list = [Position(0.0) for _ in distribute(nchains, backend)]
 pop      = Population(backend, samplers_local, sys_list)
 
-ckpt = init_checkpoint("run/ckpt.mcx", (sys = sys_list, pop = pop); sample = 0)
+ckpt = init_checkpoint(ckpt_file, (sys = sys_list, pop = pop); sample = 0)
 checkpoint!(ckpt; sample = sample)
 
-ckpt     = restore_checkpoint("run/ckpt.mcx")
+ckpt     = restore_checkpoint(ckpt_file)
 pop      = ckpt.pop
 sys_list = ckpt.sys
 start    = ckpt.sample + 1
