@@ -101,12 +101,13 @@ function main()
 
     if want.external
         pages = selected(filter(f -> endswith(f, ".jl"), readdir(EXTERNAL; join = true)), pattern)
-        println("\n── external pages → $(relpath(PAGEDIR, REPO)) ($(length(pages)) pages)")
+        println("\n── external data → $(relpath(DATADIR, REPO)) ($(length(pages)) scripts)")
         for p in pages
             println("  ", relpath(p, EXAMPLES))
         end
         rerun = "--rerun" in ARGS || "--reset" in ARGS
-        isempty(pages) || render_external(pages; rerun) || push!(failures, "external pages")
+        ok = all(run_example(p, EXTERNAL) for p in pages)
+        ok || push!(failures, "external data")
     end
 
     println()

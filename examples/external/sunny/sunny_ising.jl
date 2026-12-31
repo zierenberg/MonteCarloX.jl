@@ -18,9 +18,17 @@
 
 using Random, Statistics, Plots, Printf, DelimitedFiles, Markdown
 using StatsBase: weights, mean
-using Sunny, MonteCarloX, MCXSpins
+using MonteCarloX, MCXSpins
 import MCXSpins: logdos_exact_ising2D, IsingSystem, energy, spin_flip!
 import MonteCarloX: reweight, centers
+
+## Sunny is needed to SIMULATE, never to plot. Gating the import on the same flag as the cache
+## lets the docs build render this page from the cached TSV with no Sunny in its environment --
+## the same arrangement every other heavy example uses.
+rerun = "--rerun" in ARGS || "--reset" in ARGS   #hide
+if rerun                                         #hide
+    using Sunny                                  #hide
+end                                              #hide
 
 SEED = 42
 L, therm, prod = 20, 20_000, 500_000
@@ -153,7 +161,6 @@ end
 datadir     = get(ENV, "MCX_EXAMPLE_DATA", normpath(joinpath(@__DIR__, "..", "..", "..", "docs", "src", "data")))  #hide
 energy_file = joinpath(datadir, "sunny_ising_L$(L)_energy.tsv")   #hide
 timing_file = joinpath(datadir, "sunny_ising_L$(L)_timing.tsv")   #hide
-rerun       = "--rerun" in ARGS || "--reset" in ARGS  # pass --rerun to overwrite the cached results  #hide
 
 runstage(label, f) = (print(stderr, label, " ... "); flush(stderr); r = f(); println(stderr, "done"); r)  #hide
 if rerun || !isfile(energy_file)                                            #hide
@@ -206,5 +213,4 @@ plt = plot(Tgrid, e_exact_curve; lw=2, ls=:dot, color=:black, label="exact",    
 scatter!(plt, energydata[:, 1], energydata[:, 3]; marker=:o, label="Sunny")                  #hide
 scatter!(plt, energydata[:, 1], energydata[:, 4]; marker=:d, label="MCX bridge")             #hide
 scatter!(plt, energydata[:, 1], energydata[:, 5]; marker=:s, label="MCX native")             #hide
-savefig(plt, joinpath(@__DIR__, "sunny_ising_energy.png"))                                   #hide
 plt                                                                                           #hide

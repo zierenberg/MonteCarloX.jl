@@ -13,8 +13,16 @@
 # (append `--rerun` to overwrite the cached results instead of reloading them)
 
 using Random, Statistics, Plots, Printf, DelimitedFiles, Markdown
-using Sunny, MonteCarloX, MCXSpins
+using MonteCarloX, MCXSpins
 import MCXSpins: logdos_exact_ising2D
+
+## Sunny is needed to SIMULATE, never to plot. Gating the import on the same flag as the cache
+## lets the docs build render this page from the cached TSV with no Sunny in its environment --
+## the same arrangement every other heavy example uses.
+rerun = "--rerun" in ARGS || "--reset" in ARGS   #hide
+if rerun                                         #hide
+    using Sunny                                  #hide
+end                                              #hide
 
 SEED = 42
 L = 20
@@ -132,7 +140,6 @@ end
 datadir     = get(ENV, "MCX_EXAMPLE_DATA", normpath(joinpath(@__DIR__, "..", "..", "..", "docs", "src", "data")))  #hide
 dos_file    = joinpath(datadir, "sunny_wl_L$(L)_dos.tsv")     #hide
 timing_file = joinpath(datadir, "sunny_wl_L$(L)_timing.tsv")  #hide
-rerun       = "--rerun" in ARGS || "--reset" in ARGS  # pass --rerun to overwrite the cached results  #hide
 
 ## Restrict each ln-DoS to the common energy window and anchor it to zero at the E=0 bin (the   #hide
 ## peak of the density), so every curve runs negative; `Emax` optionally caps the upper energy. #hide
@@ -207,5 +214,4 @@ for j in 2:size(dosdata, 2)                                                     
     plot!(plt, E, dosdata[:, j]; label=doshdr[j], lw=2,                                         #hide
           ls=(doshdr[j] == "exact" ? :dash : :solid), lc=(doshdr[j] == "exact" ? :black : :auto))  #hide
 end                                                                                             #hide
-savefig(plt, joinpath(@__DIR__, "sunny_wl_dos.png"))                                            #hide
 plt                                                                                             #hide

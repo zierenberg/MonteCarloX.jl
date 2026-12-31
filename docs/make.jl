@@ -21,15 +21,14 @@ include(joinpath(@__DIR__, "..", "examples", "defaults.jl"))
 # Every runnable example lives in the top-level examples/. Light ones execute at
 # build; heavy ones cache their outcome into docs/src/data/ and only reload. Skipped:
 # parallel (_mpi/_threads) reference scripts, incomplete todos/, the smoke runner, the
-# plotting defaults, and reweighting (kept as a script — no docs page yet). external/ needs
-# Sunny, so its pages are rendered with their output baked in by
-# `examples/precompute.jl --external` and committed under docs/src/external/; this build only
-# includes them.
+# plotting defaults, and reweighting (kept as a script — no docs page yet). external/sunny gates
+# `using Sunny` on its `--rerun` flag, so those pages render here from their cached TSVs exactly
+# like every other heavy example — the docs environment needs no Sunny.
 if get(ENV, "DOCS_SKIP_GENERATED", "false") != "true"
     example_dir = joinpath(@__DIR__, "..", "examples")
     skip_files  = ("reweighting.jl", "defaults.jl", "runtests.jl", "precompute.jl",
                    "benchtimes.jl")   # a timing harness, not an example: it `include`s runtests.jl
-    skip_dirs   = ("todos", "external")
+    skip_dirs   = ("todos",)
     for (root, dirs, files) in walkdir(example_dir)
         # `continue` on a parent does not prune its children: walkdir still yields
         # external/sunny, whose basename is not in skip_dirs. Test the whole relative path.
@@ -153,11 +152,11 @@ makedocs(;
             ],
             "External" => [
                 "Sunny.jl" => [
-                    "Heisenberg"                       => "external/sunny_heisenberg.md",
-                    "Ising"                             => "external/sunny_ising.md",
-                    "Parallel Tempering"                => "external/sunny_pt.md",
-                    "Wang-Landau"                       => "external/sunny_wl.md",
-                    "Replica-Exchange Wang-Landau"      => "external/sunny_rewl.md",
+                    "Heisenberg"                       => "generated/sunny_heisenberg.md",
+                    "Ising"                             => "generated/sunny_ising.md",
+                    "Parallel Tempering"                => "generated/sunny_pt.md",
+                    "Wang-Landau"                       => "generated/sunny_wl.md",
+                    "Replica-Exchange Wang-Landau"      => "generated/sunny_rewl.md",
                 ],
             ],
         ],

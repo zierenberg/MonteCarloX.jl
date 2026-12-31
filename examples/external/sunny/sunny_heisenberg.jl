@@ -12,8 +12,16 @@
 # (append `--rerun` to overwrite the cached results instead of reloading them)
 
 using Random, Statistics, Plots, Printf, DelimitedFiles, Markdown
-using Sunny, MonteCarloX, MCXSpins
+using MonteCarloX, MCXSpins
 import MCXSpins: HeisenbergSystem, energy, magnetization, spin_flip!
+
+## Sunny is needed to SIMULATE, never to plot. Gating the import on the same flag as the cache
+## lets the docs build render this page from the cached TSV with no Sunny in its environment --
+## the same arrangement every other heavy example uses.
+rerun = "--rerun" in ARGS || "--reset" in ARGS   #hide
+if rerun                                         #hide
+    using Sunny                                  #hide
+end                                              #hide
 
 SEED = 42
 L, therm, prod = 20, 5000, 20_000
@@ -141,7 +149,6 @@ end
 datadir     = get(ENV, "MCX_EXAMPLE_DATA", normpath(joinpath(@__DIR__, "..", "..", "..", "docs", "src", "data")))  #hide
 obs_file    = joinpath(datadir, "sunny_heisenberg_L$(L)_observables.tsv")  #hide
 timing_file = joinpath(datadir, "sunny_heisenberg_L$(L)_timing.tsv")      #hide
-rerun       = "--rerun" in ARGS || "--reset" in ARGS  # pass --rerun to overwrite the cached results  #hide
 
 runstage(label, f) = (print(stderr, label, " ... "); flush(stderr); r = f(); println(stderr, "done"); r)  #hide
 if rerun || !isfile(obs_file)                                                    #hide
@@ -197,5 +204,4 @@ plot!(p2, obsdata[:, 1], obsdata[:, 6]; marker=:d, label="MCX bridge")   #hide
 plot!(p2, obsdata[:, 1], obsdata[:, 7]; marker=:s, label="MCX native")  #hide
 
 plt = plot(p1, p2; layout=(1, 2), size=(900, 380))               #hide
-savefig(plt, joinpath(@__DIR__, "sunny_heisenberg_observables.png"))  #hide
 plt                                                               #hide
